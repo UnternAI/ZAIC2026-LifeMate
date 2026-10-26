@@ -1,0 +1,57 @@
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+
+from .data import read_wav, user_audio_paths
+
+
+class PhoWhisper:
+    def __init__(self, model: str = "vinai/PhoWhisper-medium", device: str = "cuda", dtype: str = "float16",
+                 batch_size: int = 16, num_beams: int = 1):
+        import torch
+        from transformers import WhisperForConditionalGeneration, WhisperProcessor
+
+        self.torch = torch
+        self.device = device if torch.cuda.is_available() or device == "cpu" else "cpu"
+        self.dtype = getattr(torch, dtype) if self.device != "cpu" else torch.float32
+        self.processor = WhisperProcessor.from_pretrained(model)
+        self.model = WhisperForConditionalGeneration.from_pretrained(model, torch_dtype=self.dtype).to(self.device).eval()
+        self.batch_size = batch_size
+        self.num_beams = num_beams
+
+        self._forced = not getattr(self.model.generation_config, "lang_to_id", None)
+
+    def _generate(self, feats):
+        kw = dict(max_new_tokens=220, num_beams=self.num_beams, do_sample=False)
+        if not self._forced:
+            try:
+                return self.model.generate(feats, language="vi", task="transcribe", **kw)
+            except (ValueError, KeyError, TypeError):
+                self._forced = True
+        prompt_ids = self.processor.get_decoder_prompt_ids(language="vi", task="transcribe")
+        return self.model.generate(feats, forced_decoder_ids=prompt_ids, **kw)
+
+    def transcribe(self, arrays: list) -> list[str]:
+        out = []
+        for i in range(0, len(arrays), self.batch_size):
+            batch = arrays[i:i + self.batch_size]
+            feats = self.processor(batch, sampling_rate=16000, return_tensors="pt").input_features
+            feats = feats.to(self.device, self.dtype)
+            with self.torch.inference_mode():
+                ids = self._generate(feats)
+            out += [t.strip() for t in self.processor.batch_decode(ids, skip_special_tokens=True)]
+        return out
+
+    def close(self):
+        del self.model
+        if self.torch.cuda.is_available():
+            self.torch.cuda.empty_cache()
+
+
+def load_cache(path: Path) -> dict[str, str]:
+    if not path.is_file():
+        return {}
+    with open(path, encoding="utf-8") as f:
+        return {r["audio"]: r["text"] for r in map(json.loads, f) if r}

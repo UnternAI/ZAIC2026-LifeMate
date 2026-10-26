@@ -19,7 +19,7 @@ class Gipformer:
                 s.accept_waveform(16000, x)
                 streams.append(s)
             self.rec.decode_streams(streams)
-            out += [s.result.text.strip() for s in streams]
+            out += [s.result.text.strip().lower() for s in streams]
         return out
 
     def close(self):

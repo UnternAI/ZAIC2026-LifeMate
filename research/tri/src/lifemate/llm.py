@@ -1,6 +1,19 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
+
+
+def has_vision(model: str) -> bool:
+
+    cfg = Path(model) / "config.json"
+    if cfg.is_file():
+        return "vision_config" in json.loads(cfg.read_text(encoding="utf-8"))
+    try:
+        from transformers import AutoConfig
+        return hasattr(AutoConfig.from_pretrained(model), "vision_config")
+    except Exception:
+        return False
 
 
 class _ChatTemplate:
@@ -9,8 +22,8 @@ class _ChatTemplate:
     tok = None
     thinking = False
 
-    def render(self, messages: list[dict], tools: list[dict]) -> str:
-        kw = dict(tools=tools, add_generation_prompt=True, tokenize=False)
+    def render(self, messages: list[dict], tools: list[dict], add_generation_prompt: bool = True) -> str:
+        kw = dict(tools=tools, add_generation_prompt=add_generation_prompt, tokenize=False)
         try:
             return self.tok.apply_chat_template(messages, enable_thinking=self.thinking, **kw)
         except TypeError:
@@ -20,13 +33,25 @@ class _ChatTemplate:
         return len(self.tok(text, add_special_tokens=False)["input_ids"])
 
 
+class TokenizerOnly(_ChatTemplate):
+
+
+    def __init__(self, model: str, thinking: bool = False):
+        from transformers import AutoTokenizer
+        self.tok = AutoTokenizer.from_pretrained(model)
+        self.thinking = thinking
+
+
 class VLLMBackend(_ChatTemplate):
     def __init__(self, model: str, max_model_len: int = 16384, max_new_tokens: int = 512, gpu_memory_utilization: float = 0.85,
                  quantization: str | None = None, tensor_parallel_size: int = 1, seed: int = 0, thinking: bool = False):
         from vllm import LLM, SamplingParams
 
+        kw = {}
+        if has_vision(model):
+            kw["limit_mm_per_prompt"] = {"image": 0, "video": 0}
         self.llm = LLM(model=model, max_model_len=max_model_len, gpu_memory_utilization=gpu_memory_utilization,
-                       quantization=quantization, tensor_parallel_size=tensor_parallel_size, seed=seed)
+                       quantization=quantization, tensor_parallel_size=tensor_parallel_size, seed=seed, **kw)
         self.tok = self.llm.get_tokenizer()
         self.thinking = thinking
         self.params = SamplingParams(temperature=0.0, max_tokens=max_new_tokens, seed=seed, skip_special_tokens=False)
@@ -67,7 +92,7 @@ class HFBackend(_ChatTemplate):
 class GoldBackend:
 
 
-    def render(self, messages: list[dict], tools: list[dict]) -> str:
+    def render(self, messages: list[dict], tools: list[dict], add_generation_prompt: bool = True) -> str:
         return json.dumps({"messages": messages, "tools": tools}, ensure_ascii=False)
 
     def count_tokens(self, text: str) -> int:

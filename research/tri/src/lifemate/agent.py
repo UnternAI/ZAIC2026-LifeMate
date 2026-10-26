@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import re
 import time
 import traceback
 from dataclasses import dataclass, field
@@ -9,9 +8,7 @@ from dataclasses import dataclass, field
 from .data import allowed_tools
 from .prompt import dump_result, history_messages, system_prompt, tool_specs
 from .fewshot import format_examples
-
-
-THINK_RE = re.compile(r"<think>.*?</think>", re.S)
+from .toolcall import parse_output
 
 
 @dataclass
@@ -45,3 +42,14 @@ class Episode:
 class Agent:
     def __init__(self, llm, catalog: dict[str, dict], cfg: AgentConfig, bank=None, exclude_self: bool = False):
         self.llm, self.catalog, self.cfg, self.bank, self.exclude_self = llm, catalog, cfg, bank, exclude_self
+
+
+    def _render(self, ep: Episode) -> str | None:
+
+        budget = self.cfg.max_model_len - self.cfg.max_new_tokens
+        while ep.level <= 3:
+            prompt = self.llm.render(*self.messages(ep, ep.level))
+            if self.llm.count_tokens(prompt) <= budget:
+                return prompt
+            ep.level += 1
+        return None

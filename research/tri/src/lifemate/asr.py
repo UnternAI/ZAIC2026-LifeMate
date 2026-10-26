@@ -7,6 +7,33 @@ from pathlib import Path
 from .data import read_wav, user_audio_paths
 
 
+class Gipformer:
+
+
+    def transcribe(self, arrays: list) -> list[str]:
+        out = []
+        for i in range(0, len(arrays), self.batch_size):
+            streams = []
+            for x in arrays[i:i + self.batch_size]:
+                s = self.rec.create_stream()
+                s.accept_waveform(16000, x)
+                streams.append(s)
+            self.rec.decode_streams(streams)
+            out += [s.result.text.strip() for s in streams]
+        return out
+
+    def close(self):
+        del self.rec
+
+
+def build_asr(backend: str, **kw):
+    if backend == "gipformer":
+        return Gipformer(**kw)
+    if backend == "phowhisper":
+        return PhoWhisper(**{k: v for k, v in kw.items() if k in ("model", "device", "dtype", "batch_size", "num_beams")})
+    raise ValueError(backend)
+
+
 class PhoWhisper:
     def __init__(self, model: str = "vinai/PhoWhisper-medium", device: str = "cuda", dtype: str = "float16",
                  batch_size: int = 16, num_beams: int = 1):

@@ -59,6 +59,11 @@ def _lev(a: str, b: str) -> int:
 
 
 def _close(window: list[str], cand: list[str]) -> bool:
+    for source, target in zip(window, cand):
+        a, b = source.lower(), target.lower()
+        if a != b and (a in PROTECTED_CONTEXT or b in PROTECTED_CONTEXT or
+                       any(c.isdigit() for c in a + b)):
+            return False
     fw, fc = [fold(x) for x in window], [fold(x) for x in cand]
     if [x.lower() for x in window] == [x.lower() for x in cand]:
         return False

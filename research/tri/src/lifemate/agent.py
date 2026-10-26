@@ -5,7 +5,7 @@ import time
 import traceback
 from dataclasses import dataclass, field
 
-from .data import allowed_tools
+from .data import allowed_tools, user_audio_paths
 from .prompt import dump_result, history_messages, system_prompt, tool_specs
 from .fewshot import format_examples
 from .toolcall import parse_output
@@ -38,6 +38,7 @@ class Episode:
     error: str | None = None
     level: int = 0
     llm_s: float = 0.0
+    prompt_s: float = 0.0
 
 
 class Agent:

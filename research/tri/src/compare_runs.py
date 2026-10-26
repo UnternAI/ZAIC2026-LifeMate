@@ -21,17 +21,28 @@ def behaviour(calls) -> str:
     return "ask" if any(c["name"] == "sys.ask_missing_info" for c in calls) else "act"
 
 
+def target_apps(calls) -> set[str]:
+    apps = {c["name"].split(".")[0] for c in calls if c["name"].split(".")[0] != "sys"}
+    apps.update(c.get("arguments", {}).get("tool_name", "").split(".")[0]
+                for c in calls if c["name"] == "sys.ask_missing_info")
+    return apps - {""}
+
+
 def per_sample_scores(root: Path, preds: dict, ids: list[str], gold: dict, gold_hash: dict, catalog: dict) -> dict:
     out = {}
     for i in ids:
-        p = preds.get(i, {"tool_calls": [], "state_hash": None})
-        out[i] = score_sample(p["tool_calls"], p["state_hash"], gold[i]["label"]["tool_calls"], gold_hash[i], catalog)
+        p = preds.get(i)
+
+        out[i] = (score_sample(p["tool_calls"], p["state_hash"], gold[i]["label"]["tool_calls"], gold_hash[i], catalog)
+                  if p is not None else 0.0)
     return out
 
 
 def bootstrap(diffs: list[float], n_boot: int, seed: int) -> tuple[float, float, float]:
     rng = random.Random(seed)
     n = len(diffs)
+    if not n or n_boot < 40:
+        raise ValueError("bootstrap requires nonempty differences and at least 40 resamples")
     means = []
     for _ in range(n_boot):
         s = 0.0

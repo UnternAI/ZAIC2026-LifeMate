@@ -10,12 +10,14 @@ from .data import read_wav, user_audio_paths
 class Gipformer:
 
 
-    def transcribe(self, arrays: list) -> list[str]:
+    def transcribe(self, arrays: list, hotwords: list[str | None] | None = None) -> list[str]:
+
         out = []
         for i in range(0, len(arrays), self.batch_size):
             streams = []
-            for x in arrays[i:i + self.batch_size]:
-                s = self.rec.create_stream()
+            for k, x in enumerate(arrays[i:i + self.batch_size]):
+                hw = hotwords[i + k] if hotwords else None
+                s = self.rec.create_stream(hotwords=hw) if hw else self.rec.create_stream()
                 s.accept_waveform(16000, x)
                 streams.append(s)
             self.rec.decode_streams(streams)
@@ -24,6 +26,16 @@ class Gipformer:
 
     def close(self):
         del self.rec
+
+
+def export_bpe_vocab(model_dir: Path) -> Path:
+
+    out = Path(model_dir) / "bpe.vocab"
+    if not out.is_file():
+        import sentencepiece as spm
+        sp = spm.SentencePieceProcessor(model_file=str(Path(model_dir) / "bpe.model"))
+        out.write_text("".join(f"{sp.id_to_piece(i)}\t{sp.get_score(i)}\n" for i in range(sp.vocab_size())), encoding="utf-8")
+    return out
 
 
 def build_asr(backend: str, **kw):

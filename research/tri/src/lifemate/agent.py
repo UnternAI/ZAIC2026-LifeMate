@@ -37,6 +37,7 @@ class Episode:
     seen: dict = field(default_factory=dict)
     error: str | None = None
     level: int = 0
+    llm_s: float = 0.0
 
 
 class Agent:

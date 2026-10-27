@@ -6,6 +6,8 @@ from collections import Counter
 from typing import Any, Callable, Optional
 
 from codemode import RUN_CODE, CodeRun, CodeTool, signatures
+from fewshot import FewShotBank, format_examples
+from timetable import time_table
 
 ASK = "sys.ask_missing_info"
 SEP = "__"
@@ -94,3 +96,28 @@ def history_messages(history: list[dict], user_text: Callable[[int, dict], str])
 def oracle_text(i, turn) -> str:
 
     return turn["audio_text"]
+
+
+def _usage(trajectory: list) -> dict:
+
+    us = [(m.raw or {}) for m in trajectory if isinstance(m, AssistantMessage) and isinstance(m.raw, dict)]
+    prompts = [u.get("usage", {}).get("prompt_tokens") or 0 for u in us]
+    return {"prompt_tokens_max": max(prompts, default=0),
+            "completion_tokens": sum(u.get("usage", {}).get("completion_tokens") or 0 for u in us),
+            "truncated": sum(u.get("finish_reason") == "length" for u in us)}
+
+
+def coerce_args(props: dict, args: dict) -> dict:
+
+    out = {}
+    for k, v in args.items():
+        t = (props.get(k) or {}).get("type")
+        if t == "string" and isinstance(v, (int, float)) and not isinstance(v, bool):
+            v = str(v)
+        elif t in ("integer", "number") and isinstance(v, str):
+            try:
+                v = int(v) if t == "integer" else float(v)
+            except ValueError:
+                pass
+        out[k] = v
+    return out

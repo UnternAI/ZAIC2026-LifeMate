@@ -43,8 +43,8 @@ def turn_collapse(gate_name: str, g, tl, calls, sample):
     return gates.collapse_dups(g, tl, calls, text, gates.context_text(sample))
 
 
-def dev_table(gates: list[str]) -> list[dict]:
-    rows = [json.loads(l) for l in open(DEV_ROWS)]
+def dev_table(gates: list[str], rows_path=DEV_ROWS) -> list[dict]:
+    rows = [json.loads(l) for l in open(rows_path)]
     base = dev_replay([], rows)
     orig = {r["id"]: r["score"] for r in rows}
     drift = sum(abs(base["scores"][i] - orig[i]) > 1e-6 for i in orig)
@@ -66,11 +66,26 @@ def dev_table(gates: list[str]) -> list[dict]:
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("mode", choices=["gold", "dev", "all"])
+    ap.add_argument("mode", choices=["gold", "dev", "all", "replay"])
     ap.add_argument("--gates", default=",".join(GATES))
     ap.add_argument("--show", action="store_true", help="dev: print every fire")
     ap.add_argument("--out", help="also write the tables as JSON")
+    ap.add_argument("--rows", default=str(DEV_ROWS), help="dev/replay: model rows to replay (non-holdout ids only)")
+    ap.add_argument("--flags", default="", help="replay: hook flags to turn on (space separated), e.g. '--gate2-x'")
+    ap.add_argument("--modules", default="gates", help="replay: extra module files to load (comma list)")
     a = ap.parse_args()
+    if a.mode == "replay":
+        rows = [json.loads(l) for l in open(a.rows)]
+        base = dev_replay([], rows, a.modules)
+        arm = dev_replay(a.flags.split(), rows, a.modules)
+        d = {i: arm["scores"][i] - base["scores"][i] for i in base["scores"]}
+        print(f"replay {a.flags!r} on {Path(a.rows).name}: n={len(rows)} base {100 * sum(base['scores'].values()) / len(rows):.2f} "
+              f"delta {100 * sum(d.values()) / len(rows):+.3f} better {sum(x > 1e-6 for x in d.values())} "
+              f"worse {sum(x < -1e-6 for x in d.values())} fires {arm['fires']}")
+        if a.out:
+            json.dump({"base": base["scores"], "arm": arm["scores"], "fires": arm["fires"], "detail": arm["detail"]},
+                      open(a.out, "w"), ensure_ascii=False, indent=1)
+        return
     gates = a.gates.split(",")
     result: dict = {}
     if a.mode in ("gold", "all"):
@@ -82,7 +97,7 @@ def main():
                   f"all {r['all']['changed']:3d} score {r['all']['score']}")
     if a.mode in ("dev", "all"):
         print("== dev rows (static replay of the model's final calls)")
-        result["dev"] = dev_table(gates)
+        result["dev"] = dev_table(gates, a.rows)
         for r in result["dev"]:
             print(f"{r['gate']:18s} fires {r['fires']} samples {r['n_fire_samples']} better {r['better']} "
                   f"worse {r['worse']} delta_mean {r['delta_mean']:+.3f}")

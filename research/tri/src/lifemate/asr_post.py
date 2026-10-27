@@ -109,6 +109,26 @@ def context_fix(text: str, item: dict) -> tuple[str, list[tuple[str, str]]]:
     return " ".join(out), log
 
 
+_VI_SYL = re.compile(r"(ngh|ng|nh|ch|gh|gi|kh|ph|qu|th|tr|[bcdghklmnprstvx])?[aeiouy]{1,3}(ch|ng|nh|[cmnpt])?")
+
+
+def join_codes(text: str) -> str:
+
+    toks = text.split()
+    out, i = [], 0
+    while i < len(toks):
+        t = toks[i]
+        nxt = toks[i + 1] if i + 1 < len(toks) else ""
+        if (nxt.isdigit() and t.isascii() and t.isalpha() and 1 <= len(t) <= 4
+                and not _VI_MARK.search(t) and not _VI_SYL.fullmatch(t.lower())):
+            out.append(t.upper() + nxt)
+            i += 2
+            continue
+        out.append(t)
+        i += 1
+    return " ".join(out)
+
+
 def post(text: str, item: dict | None = None, steps: tuple[str, ...] = ("itn", "variants", "context")) -> str:
     return post_with_log(text, item, steps)[0]
 
@@ -123,4 +143,6 @@ def post_with_log(text: str, item: dict | None = None, steps: tuple[str, ...] = 
             log += l
         elif st == "itn":
             text = itn(text)
+        elif st == "codes":
+            text = join_codes(text)
     return text, log

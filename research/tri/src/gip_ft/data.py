@@ -39,6 +39,25 @@ def load_wave(path: str) -> np.ndarray:
     return x
 
 
+def make_mixed_batches(main: list[dict], replay: list[dict], max_sec: float, ratio: float, seed: int,
+                       max_utts: int = 64) -> list[list[dict]]:
+
+    mb = make_batches(main, max_sec * (1 - ratio), True, seed, max_utts)
+    rs = sorted(replay, key=lambda u: u["dur"])
+    total = sum(u["dur"] for u in rs)
+    chunks, cur, acc, k = [], [], 0.0, 1
+    for u in rs:
+        cur.append(u)
+        acc += u["dur"]
+        if acc >= total * k / len(mb) and len(chunks) < len(mb) - 1:
+            chunks.append(cur)
+            cur, k = [], k + 1
+    chunks.append(cur)
+    chunks += [[] for _ in range(len(mb) - len(chunks))]
+    random.Random(seed + 1).shuffle(chunks)
+    return [b + c for b, c in zip(mb, chunks)]
+
+
 def make_batches(utts: list[dict], max_sec: float, shuffle: bool, seed: int, max_utts: int = 64) -> list[list[dict]]:
 
     s = sorted(utts, key=lambda u: u["dur"])

@@ -5,6 +5,7 @@ import time
 from collections import Counter
 from typing import Any, Callable, Optional
 
+from codemode import RUN_CODE, CodeRun, CodeTool, signature
 
 ASK = "sys.ask_missing_info"
 SEP = "__"
@@ -62,6 +63,11 @@ def catalog_tools(sample: dict, catalog: dict, env) -> list[CatalogTool]:
 class LifeMateAgent(LLMAgent):
     agent_instruction = LIFEMATE_INSTRUCTION
 
+    def __init__(self, *args, agent_instruction: Optional[str] = None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if agent_instruction:
+            self.agent_instruction = agent_instruction
+
     def is_stop(self, message: AssistantMessage) -> bool:
         return not message.is_tool_call() or super().is_stop(message)
 
@@ -88,9 +94,3 @@ def history_messages(history: list[dict], user_text: Callable[[int, dict], str])
 def oracle_text(i, turn) -> str:
 
     return turn["audio_text"]
-
-
-def _pair(msg: AssistantMessage, traj: list):
-
-    by_id = {m.id: m for m in traj if isinstance(m, ToolMessage)}
-    return [(tc, by_id.get(tc.id)) for tc in msg.tool_calls or []]

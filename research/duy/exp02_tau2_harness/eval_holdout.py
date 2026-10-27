@@ -16,6 +16,7 @@ from common.env import load_catalog, load_samples, new_env
 from common.scoring import evaluate
 from common.seed import set_seed
 
+from backends import GoldBackend
 from lifemate import GatedEnvironment, run_episode
 
 

@@ -6,7 +6,9 @@ import json
 import sys
 from contextlib import redirect_stdout
 
-from tau2_core import BaseTool, ToolCall
+import tau2_setup
+from tau2.data_model.message import ToolCall
+from tau2.environment.tool import BaseTool
 
 RUN_CODE = "run_code"
 
@@ -66,13 +68,14 @@ class CodeRun:
             raise CodeError(f"call limit {self.max_calls} reached")
         tc = ToolCall(id=f"{self.call_id}.{len(self.log)}", name=name, arguments=kwargs)
         msg = self.genv.get_response(tc)
-        self.log.append((tc, msg))
+        why = self.genv.last_block if msg.execution_status == "rejected" else None
+        self.log.append((tc, msg, why))
         try:
             out = json.loads(msg.content)
         except ValueError:
             out = msg.content
-        if msg.note:
-            out = {"blocked": msg.note}
+        if why:
+            out = {"blocked": why}
         elif name in self.stop_names:
             self.stopped = True
             raise _Stop
@@ -104,19 +107,18 @@ class CodeRun:
             error = f"{type(e).__name__}: {e}"
         return {"stdout": stdout.getvalue()[-4000:], "error": error,
                 "calls": [{"tool": tc.name, "arguments": tc.arguments,
-                           **({"blocked": m.note} if m.note else {"result": _short(m.content)})} for tc, m in self.log]}
+                           **({"blocked": why} if why else {"result": _short(m.content)})} for tc, m, why in self.log]}
 
 
 class CodeTool(BaseTool):
 
 
-    name = RUN_CODE
+    name: str = RUN_CODE
+    signatures: str
+    straight: bool = False
 
-    def __init__(self, signatures: str, straight: bool = False):
-        self.signatures, self.straight = signatures, straight
 
-
-    def __call__(self, arguments: dict):
+    def _call(self, **kwargs):
         raise RuntimeError("run_code is executed by GatedEnvironment")
 
 

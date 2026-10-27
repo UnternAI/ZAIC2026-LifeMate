@@ -5,7 +5,7 @@ import time
 from collections import Counter
 from typing import Any, Callable, Optional
 
-from codemode import RUN_CODE, CodeRun, CodeTool, signature
+from codemode import RUN_CODE, CodeRun, CodeTool, signatures
 
 ASK = "sys.ask_missing_info"
 SEP = "__"

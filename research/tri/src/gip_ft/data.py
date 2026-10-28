@@ -12,6 +12,26 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from lifemate.textnorm import norm
 
 
+def load_utts(root: Path, ids_file: Path, max_dur: float = 20.0) -> tuple[list[dict], int]:
+    ids = set(Path(ids_file).read_text(encoding="utf-8").split())
+    out, skipped = [], 0
+    with open(root / "train" / "train.jsonl", encoding="utf-8") as f:
+        for line in f:
+            x = json.loads(line)
+            if x["id"] not in ids:
+                continue
+            turns = [(x["audio"], x["audio_text"])] + [(h["audio"], h["audio_text"]) for h in x["history"] if h.get("role") == "user"]
+            for a, text in turns:
+                p = root / "train" / a
+                with wave.open(str(p), "rb") as w:
+                    dur = w.getnframes() / w.getframerate()
+                if dur > max_dur:
+                    skipped += 1
+                    continue
+                out.append({"id": x["id"], "audio": a, "path": str(p), "dur": dur, "label": " ".join(norm(text)).upper()})
+    return out, skipped
+
+
 def load_extra(manifest: Path, max_dur: float = 20.0) -> tuple[list[dict], int]:
 
     manifest = Path(manifest)
@@ -42,7 +62,7 @@ def load_wave(path: str) -> np.ndarray:
 def make_mixed_batches(main: list[dict], replay: list[dict], max_sec: float, ratio: float, seed: int,
                        max_utts: int = 64) -> list[list[dict]]:
 
-    mb = make_batches(main, max_sec * (1 - ratio), True, seed, max_utts)
+    mb = sorted(make_batches(main, max_sec * (1 - ratio), False, seed, max_utts), key=lambda b: max(u["dur"] for u in b))
     rs = sorted(replay, key=lambda u: u["dur"])
     total = sum(u["dur"] for u in rs)
     chunks, cur, acc, k = [], [], 0.0, 1
@@ -54,8 +74,9 @@ def make_mixed_batches(main: list[dict], replay: list[dict], max_sec: float, rat
             cur, k = [], k + 1
     chunks.append(cur)
     chunks += [[] for _ in range(len(mb) - len(chunks))]
-    random.Random(seed + 1).shuffle(chunks)
-    return [b + c for b, c in zip(mb, chunks)]
+    pairs = [b + c for b, c in zip(mb, chunks)]
+    random.Random(seed + 1).shuffle(pairs)
+    return pairs
 
 
 def make_batches(utts: list[dict], max_sec: float, shuffle: bool, seed: int, max_utts: int = 64) -> list[list[dict]]:

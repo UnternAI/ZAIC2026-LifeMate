@@ -24,10 +24,11 @@ class Ext:
     feedback: str = "off"
     time_resolver: str = "off"
     askgate_clean: bool = False
+    optdrop: str = "off"
 
     @property
     def any(self) -> bool:
-        return (self.askgate, self.feedback, self.time_resolver) != ("off", "off", "off")
+        return (self.askgate, self.feedback, self.time_resolver, self.optdrop) != ("off",) * 4
 
 
 class GatedEnvironment6(L.GatedEnvironment):

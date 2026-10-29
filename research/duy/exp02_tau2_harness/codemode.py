@@ -1,12 +1,10 @@
 from __future__ import annotations
 
 import ast
-import io
 import json
-import sys
-from contextlib import redirect_stdout
 
 import tau2_setup
+from smolagents.local_python_executor import LocalPythonExecutor
 from tau2.data_model.message import ToolCall
 from tau2.environment.tool import BaseTool
 
@@ -81,31 +79,20 @@ class CodeRun:
             raise _Stop
         return out
 
-    def execute(self, code: str, max_lines: int = 20000) -> dict:
-        stdout, error, lines = io.StringIO(), None, [0]
-
-        def tracer(frame, event, arg):
-            if event == "line" and frame.f_code.co_filename == "<run_code>":
-                lines[0] += 1
-                if lines[0] > max_lines:
-                    raise CodeError("line budget exceeded")
-            return tracer
-
+    def execute(self, code: str, timeout_s: int = 10) -> dict:
+        error = None
+        ex = LocalPythonExecutor(additional_authorized_imports=[], max_print_outputs_length=4000,
+                                 timeout_seconds=timeout_s)
+        ex.send_tools({})
+        ex.send_variables({"tools": _Tools(self)})
         try:
             check_ast(code, self.straight)
-            prog = compile(code, "<run_code>", "exec")
-            old = sys.gettrace()
-            sys.settrace(tracer)
-            try:
-                with redirect_stdout(stdout):
-                    exec(prog, {"__builtins__": SAFE_BUILTINS, "tools": _Tools(self)})
-            finally:
-                sys.settrace(old)
-        except _Stop:
-            pass
+            ex(code)
         except Exception as e:
-            error = f"{type(e).__name__}: {e}"
-        return {"stdout": stdout.getvalue()[-4000:], "error": error,
+            if not self.stopped:
+                error = f"{type(e).__name__}: {e}"
+        stdout = str(ex.state.get("_print_outputs", ""))
+        return {"stdout": stdout[-4000:], "error": error,
                 "calls": [{"tool": tc.name, "arguments": tc.arguments,
                            **({"blocked": why} if why else {"result": _short(m.content)})} for tc, m, why in self.log]}
 

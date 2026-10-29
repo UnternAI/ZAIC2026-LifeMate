@@ -17,7 +17,9 @@ from tau2.user.user_simulator import STOP, DummyUser
 from tau2.utils.llm_utils import to_litellm_messages
 
 from codemode import RUN_CODE, CodeRun, CodeTool, signatures
+from fewshot import FewShotBank, format_examples
 from textcalls import coerce_args, parse_text_calls
+from timetable import time_table
 
 ASK = "sys.ask_missing_info"
 SEP = "__"

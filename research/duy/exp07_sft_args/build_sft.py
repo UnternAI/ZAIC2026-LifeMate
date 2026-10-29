@@ -12,6 +12,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 OUT = REPO / "outputs"
 ASK = "sys__ask_missing_info"
+DONE = "Xong."
 
 
 def current_start(msgs: list[dict]) -> int:
@@ -29,6 +30,21 @@ def assistant_targets(msgs: list[dict]) -> list[int]:
 
 def strip_reasoning(m: dict) -> dict:
     return {k: v for k, v in m.items() if k != "reasoning"}
+
+
+def loss_calls(row: dict) -> list[dict]:
+
+    out = []
+    for j in row["targets"]:
+        for c in row["messages"][j].get("tool_calls") or []:
+            args = c["function"]["arguments"]
+            out.append({"name": c["function"]["name"].replace("__", ".", 1),
+                        "arguments": json.loads(args) if isinstance(args, str) else args})
+    return out
+
+
+def composition(rows: list[dict]) -> Counter:
+    return Counter({x["id"].split("#")[0]: x["behaviour"] for x in rows}.values())
 
 
 def for_template(msgs: list[dict]) -> list[dict]:

@@ -18,7 +18,8 @@ PH = re.compile(r"\{\{(P\d+(?:\.given|\.title)?|PHONE\d+|D[+-]\d+(?:T\d{2}:\d{2}
 def fill(obj, now: dt.datetime, people: People, rng: random.Random):
 
     if isinstance(obj, dict):
-        return {k: fill(v, now, people, rng) for k, v in obj.items()}
+
+        return {(fill(k, now, people, rng) if isinstance(k, str) else k): fill(v, now, people, rng) for k, v in obj.items()}
     if isinstance(obj, list):
         return [fill(v, now, people, rng) for v in obj]
     if not isinstance(obj, str) or "{{" not in obj:

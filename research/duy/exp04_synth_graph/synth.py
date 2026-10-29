@@ -33,8 +33,11 @@ POOLS = Path(os.environ.get("SYNTH_POOLS", OUT / "pools"))
 SYNTH_APPS = OUT / "apps"
 SOLVE_ROOT = Path(os.environ.get("SYNTH_SOLVE_ROOT", Path.home() / "lifemate_synth_solve"))
 SOLVER_MODEL = os.environ.get("SYNTH_SOLVER_MODEL", "sonnet")
+SOLVER2_MODEL = os.environ.get("SYNTH_SOLVER2_MODEL", "opus")
+SOLVE_TIMEOUT = int(os.environ.get("SYNTH_SOLVE_TIMEOUT", "600"))
 RENAME_RATE = float(os.environ.get("SYNTH_RENAME_RATE", "0.2"))
 TRACKB_RATE = float(os.environ.get("SYNTH_TRACKB_RATE", "0.3"))
+SWAP_RATE = float(os.environ.get("SYNTH_SWAP_RATE", "0.6"))
 ASK = "sys.ask_missing_info"
 TZ = dt.timezone(dt.timedelta(hours=7))
 
@@ -279,7 +282,7 @@ def swap_apps(sk, rng, usage):
     referenced = {r for s in used for r in PROFILES[s]["refs"] if r in used}
     mapping, taken = {}, set()
     for s in used:
-        if s in referenced or rng.random() >= 0.7:
+        if s in referenced or rng.random() >= SWAP_RATE:
             mapping[s] = s
             taken.add(s)
     for s in used:
@@ -391,7 +394,7 @@ def cmd_solve(a):
         sys.exit(3)
     ids = [i for i in a.ids if json.load(open(ep_dir(i) / "exec.json")).get("ok")] if a.ids else []
     with cf.ThreadPoolExecutor(a.jobs) as pool:
-        for eid, r in pool.map(solve_one, ids):
+        for eid, r in pool.map(lambda i: solve_one(i, a.second), ids):
             if "error" in r:
                 print(eid, "ERROR", r["error"], r.get("message", ""))
             else:
@@ -418,6 +421,7 @@ def main():
     p = sub.add_parser("show"); p.add_argument("id")
     p = sub.add_parser("exec"); p.add_argument("id")
     p = sub.add_parser("solve"); p.add_argument("ids", nargs="*"); p.add_argument("--jobs", type=int, default=4)
+    p.add_argument("--second", action="store_true", help=f"independent second solver ({SOLVER2_MODEL}) -> solve2.json")
     p = sub.add_parser("review-view"); p.add_argument("ids", nargs="+")
     p = sub.add_parser("verdict"); p.add_argument("id"); p.add_argument("verdict", choices=["accept", "reject"])
     p.add_argument("--reason", required=True); p.add_argument("--hard", action="store_true")

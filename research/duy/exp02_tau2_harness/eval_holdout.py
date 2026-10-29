@@ -6,6 +6,7 @@ import sys
 import time
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -18,6 +19,7 @@ from common.seed import set_seed
 
 from fewshot import FewShotBank
 from lifemate import GatedEnvironment, run_episode
+from router import Router
 
 
 def pct(xs, p):

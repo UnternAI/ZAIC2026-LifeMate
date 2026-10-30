@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 
 
@@ -89,6 +90,26 @@ class HFBackend(_ChatTemplate):
         return outs
 
 
+class RemoteBackend(_ChatTemplate):
+
+
+    def _one(self, prompt: str) -> str:
+        for attempt in range(4):
+            try:
+                r = self.session.post(self.url, json={**self.body, "prompt": prompt}, timeout=self.timeout)
+                r.raise_for_status()
+                return r.json()["choices"][0]["text"]
+            except Exception:
+                if attempt == 3:
+                    raise
+                time.sleep(5 * (attempt + 1))
+
+    def generate(self, prompts: list[str], episodes=None) -> list[str]:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(self.workers) as ex:
+            return list(ex.map(self._one, prompts))
+
+
 class GoldBackend:
 
 
@@ -98,25 +119,14 @@ class GoldBackend:
     def count_tokens(self, text: str) -> int:
         return len(text) // 3
 
-    def generate(self, prompts: list[str], episodes=None) -> list[str]:
-        outs = []
-        for ep in episodes:
-            calls = ep.item["label"]["tool_calls"]
-            i = getattr(ep, "_gold_i", 0)
-            ep._gold_i = i + 1
-            if i < len(calls):
-                outs.append("<tool_call>\n" + json.dumps({"name": calls[i]["name"], "arguments": calls[i]["arguments"]},
-                                                         ensure_ascii=False) + "\n</tool_call>")
-            else:
-                outs.append("Xong.")
-        return outs
-
 
 def build_backend(name: str, **kw):
     if name == "vllm":
         return VLLMBackend(**{k: v for k, v in kw.items() if k in VLLMBackend.__init__.__code__.co_varnames})
     if name == "hf":
         return HFBackend(**{k: v for k, v in kw.items() if k in HFBackend.__init__.__code__.co_varnames})
+    if name == "remote":
+        return RemoteBackend(**{k: v for k, v in kw.items() if k in RemoteBackend.__init__.__code__.co_varnames})
     if name == "gold":
         return GoldBackend()
     raise ValueError(name)

@@ -60,6 +60,8 @@ def main():
     ap.add_argument("--grad-accum", type=int, default=8)
     ap.add_argument("--max-steps", type=int, default=-1, help="smoke test, e.g. 5")
     ap.add_argument("--seed", type=int, default=3407)
+    ap.add_argument("--save-steps", type=int, default=25, help="checkpoint every N optimizer steps")
+    ap.add_argument("--resume", action="store_true", help="resume from the newest checkpoint under --out/checkpoints")
     ap.add_argument("--no-merge", action="store_true", help="save LoRA only, no merged 16-bit export")
     ap.add_argument("--list-modules", action="store_true", help="print linear module names and trainable count, exit")
     a = ap.parse_args()
@@ -95,7 +97,7 @@ def main():
         gradient_accumulation_steps=a.grad_accum, num_train_epochs=a.epochs, max_steps=a.max_steps,
         learning_rate=a.lr, warmup_steps=max(1, int(0.03 * total)), lr_scheduler_type="cosine", weight_decay=0.01,
         optim="adamw_8bit", bf16=is_bfloat16_supported(), fp16=not is_bfloat16_supported(), logging_steps=10,
-        save_strategy="epoch", save_total_limit=2, seed=a.seed, data_seed=a.seed, report_to="none",
+        save_strategy="steps", save_steps=a.save_steps, save_total_limit=2, seed=a.seed, data_seed=a.seed, report_to="none",
         group_by_length=True, remove_unused_columns=False, dataloader_num_workers=2)
     known = TrainingArguments.__dataclass_fields__
     dropped = sorted(k for k in targs if k not in known)
@@ -104,7 +106,7 @@ def main():
     trainer = Trainer(model=model, args=TrainingArguments(**{k: v for k, v in targs.items() if k in known}),
                       train_dataset=train,
                       data_collator=Collator(tok.pad_token_id if tok.pad_token_id is not None else tok.eos_token_id))
-    stats = trainer.train()
+    stats = trainer.train(resume_from_checkpoint=True if a.resume else None)
     print(stats)
 
     a.out.mkdir(parents=True, exist_ok=True)

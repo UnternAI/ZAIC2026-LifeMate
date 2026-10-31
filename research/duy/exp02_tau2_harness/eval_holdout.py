@@ -17,6 +17,7 @@ from common.scoring import evaluate
 from common.seed import set_seed
 
 from backends import GoldBackend
+from fewshot import FewShotBank
 from lifemate import GatedEnvironment, run_episode
 
 

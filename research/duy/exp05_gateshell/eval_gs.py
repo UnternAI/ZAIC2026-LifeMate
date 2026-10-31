@@ -5,6 +5,7 @@ import json
 import time
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import gs_common
 from gs_common import OUTPUTS, REPO, holdout0_ids, lao15_split
@@ -21,6 +22,18 @@ from gs_episode import run_episode_gs
 from lifemate import GatedEnvironment
 
 AUDIT_MAX_PCT = 0.5
+
+
+def load_asr(paths: str, samples: list[dict]) -> dict[str, str]:
+
+    asr = {Path(r["audio"]).name: r["text"] for p in paths.split(",") for r in map(json.loads, open(p, encoding="utf-8"))}
+    need = [s["audio"] for s in samples] + [t["audio"] for s in samples for t in s.get("history") or []
+                                            if t["role"] == "user"]
+    missing = [x for x in need if Path(x).name not in asr]
+    if missing:
+        raise SystemExit(f"--asr: {len(missing)} of {len(need)} clips not in the cache, e.g. {missing[:3]}")
+    print(f"ASR: {len(need)} clips ({len(samples)} requests) from {paths}")
+    return asr
 
 
 def resolve_ids(a, by_id: dict, lao: dict) -> list[str]:

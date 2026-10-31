@@ -12,6 +12,27 @@ from lifemate.data import load_catalog, load_split
 from lifemate.fewshot import FewShotBank
 from lifemate.llm import TokenizerOnly
 from lifemate.prompt import dump_result
+from lifemate.textnorm import align, key, norm
+from lifemate.speech_verify import SPEECH_SPEC, SPEECH_TOOL, SpeechVerifier, candidates_from_result
+
+
+def gold_fixes(asr: str, gold: str, limit: int = 3) -> list[dict]:
+
+    out, ra, rb = [], [], []
+
+    def flush():
+        if ra and rb and len(ra) <= 3 and len(rb) <= 3 and not ({*ra, *rb} & NUM_NEG):
+            out.append({"from": " ".join(ra), "to": " ".join(rb)})
+        ra.clear(); rb.clear()
+
+    for op, g, h in align(norm(gold), norm(asr), key):
+        if op == "=":
+            flush()
+        else:
+            if h: ra.append(h)
+            if g: rb.append(g)
+    flush()
+    return out[:limit]
 
 
 def merge(steps: list[tuple[str, str]]):

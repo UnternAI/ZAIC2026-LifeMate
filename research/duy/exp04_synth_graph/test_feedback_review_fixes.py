@@ -11,7 +11,7 @@ from feedback_harness.services import GateServices,semantic_dispatch,SavedTeache
 from feedback_harness.workflow import Controller
 from feedback_harness.curriculum import coverage_projection
 from feedback_harness.checkpoint import import_packet
-from test_feedback_teacher import case
+from test_feedback_teacher import case,fixture_capture_verifier
 from thinking_quality.causal import audit_input
 from feedback_harness.transport import RuntimeOracle
 

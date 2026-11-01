@@ -6,6 +6,15 @@ from thinking_quality.causal import AUDIT_INSTRUCTION
 
 def validate_context(proof,expected_messages=None,*,trusted_exports=None):
     if proof.get('context_mode')=='fork':return receipt('fail',['context_fork'])
+    if proof.get('origin')=='stateless_cli_capture':
+        if proof.get('context_mode')!='fresh'or proof.get('client_capture_complete')is not True or proof.get('capture_scope')!='complete_client_supplied_cli_context':return receipt('unknown',['cli_context_capture_incomplete'])
+        if digest(proof.get('messages'))!=proof.get('input_hash')or(expected_messages is not None and proof.get('messages')!=expected_messages):return receipt('fail',['unexpected_cli_model_input'])
+        profile=proof.get('profile');exchange=proof.get('exchange',{})
+        if not isinstance(profile,dict)or profile.get('profile_version')!='stateless-cli-resolved/v1'or digest(profile)!=proof.get('profile_hash')or proof.get('runtime_run_id')!=exchange.get('provider_run_id'):return receipt('fail',['cli_context_profile_or_identity_mismatch'])
+
+
+        if digest(proof)not in(trusted_exports or set()):return receipt('unknown',['context_export_not_collector_audited'])
+        return receipt('pass',proof_hash=digest(proof),runtime_run_id=proof['runtime_run_id'],capture_scope=proof['capture_scope'],profile_hash=proof['profile_hash'])
     if proof.get('origin')=='stateless_api_capture':
         from .explicit_terra import verify_capture
         try:verify_capture(proof,expected_messages)

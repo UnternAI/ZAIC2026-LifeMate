@@ -49,6 +49,8 @@ class Episode:
     n_review: int = 0
     evidence: str = ""
     xref_blocked: set = field(default_factory=set)
+    argfix_state: dict = field(default_factory=dict)
+    arg_fixes: list = field(default_factory=list)
     error: str | None = None
     level: int = 0
     llm_s: float = 0.0
@@ -57,10 +59,10 @@ class Episode:
 
 class Agent:
     def __init__(self, llm, catalog: dict[str, dict], cfg: AgentConfig, bank=None, exclude_self: bool = False,
-                 verifier=None, hinter=None, plans=None, hypo=None):
+                 verifier=None, hinter=None, plans=None, hypo=None, argfix=None):
 
         self.llm, self.catalog, self.cfg, self.bank, self.exclude_self = llm, catalog, cfg, bank, exclude_self
-        self.verifier, self.hinter, self.plans, self.hypo = verifier, hinter, plans or {}, hypo
+        self.verifier, self.hinter, self.plans, self.hypo, self.argfix = verifier, hinter, plans or {}, hypo, argfix
 
 
     def _render(self, ep: Episode) -> str | None:

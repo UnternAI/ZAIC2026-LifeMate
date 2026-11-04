@@ -26,6 +26,7 @@ class AgentConfig:
     max_verify: int = 2
     max_review: int = 1
     gates: frozenset = frozenset()
+    keep_reasoning: bool = False
 
 
 @dataclass

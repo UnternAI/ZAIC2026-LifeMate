@@ -64,7 +64,16 @@ def main():
     ap.add_argument("--resume", action="store_true", help="resume from the newest checkpoint under --out/checkpoints")
     ap.add_argument("--no-merge", action="store_true", help="save LoRA only, no merged 16-bit export")
     ap.add_argument("--list-modules", action="store_true", help="print linear module names and trainable count, exit")
+    ap.add_argument("--merge-only", action="store_true", help="export --out/lora (a --no-merge run) to --out/merged_16bit")
     a = ap.parse_args()
+    if a.merge_only:
+        if not a.out:
+            ap.error("--merge-only needs --out")
+        model, processor = FastLanguageModel.from_pretrained(model_name=str(a.out / "lora"), max_seq_length=a.max_len,
+                                                             dtype=None, load_in_4bit=False, load_in_16bit=True)
+        model.save_pretrained_merged(str(a.out / "merged_16bit"), processor, save_method="merged_16bit")
+        print(f"[done] merged -> {a.out / 'merged_16bit'}")
+        return
     if not a.list_modules and not (a.data and a.out):
         ap.error("--data and --out are required unless --list-modules")
 

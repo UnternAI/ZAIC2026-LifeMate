@@ -109,6 +109,25 @@ class RemoteBackend(_ChatTemplate):
         with ThreadPoolExecutor(self.workers) as ex:
             return list(ex.map(self._one, prompts))
 
+    def _one_lp(self, prompt: str, top: int) -> tuple[str, dict]:
+
+        for attempt in range(4):
+            try:
+                r = self.session.post(self.url, json={**self.body, "prompt": prompt, "logprobs": top}, timeout=self.timeout)
+                r.raise_for_status()
+                ch = r.json()["choices"][0]
+                return ch["text"], ch.get("logprobs") or {}
+            except Exception:
+                if attempt == 3:
+                    raise
+                time.sleep(5 * (attempt + 1))
+
+    def generate_with_logprobs(self, prompts: list[str], top: int = 5) -> list[tuple[str, dict]]:
+
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(self.workers) as ex:
+            return list(ex.map(lambda p: self._one_lp(p, top), prompts))
+
 
 class GoldBackend:
 

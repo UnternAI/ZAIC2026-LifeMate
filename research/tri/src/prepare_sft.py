@@ -8,7 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from lifemate.agent import Agent, AgentConfig
 from lifemate.asr import load_cache
-from lifemate.data import load_catalog, load_split
+from lifemate.data import load_catalog, load_split, tools_from_catalog
 from lifemate.fewshot import FewShotBank
 from lifemate.llm import TokenizerOnly
 from lifemate.prompt import dump_result
@@ -35,10 +35,10 @@ def gold_fixes(asr: str, gold: str, limit: int = 3) -> list[dict]:
     return out[:limit]
 
 
-def merge(steps: list[tuple[str, str]]):
+def merge(steps: list[tuple]):
 
     segs, pos = [], 0
-    for i, (p, c) in enumerate(steps):
+    for i, (p, c, *_) in enumerate(steps):
         prev = p[:pos]
         if i and not p.startswith(prev):
             return None

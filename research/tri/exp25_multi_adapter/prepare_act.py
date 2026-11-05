@@ -21,11 +21,14 @@ def h01(s: str) -> float:
     return int(hashlib.sha256(s.encode()).hexdigest()[:12], 16) / 16 ** 12
 
 
-def texts_of(x: dict, ex: dict) -> dict:
+def texts_of(x: dict, ex: dict, conv=lambda s: s) -> dict:
 
     users = [h for h in x.get("history", []) if h["role"] == "user"]
     said = [d["text"] for d in ex["input"]["dialogue"] if d["role"] == "user"]
-    return {**{h["audio"]: t for h, t in zip(users, said)}, x["audio"]: ex["input"]["utterance_text"]}
+    return {**{h["audio"]: conv(t) for h, t in zip(users, said)}, x["audio"]: conv(ex["input"]["utterance_text"])}
+
+
+CONV = lambda s: s
 
 
 if __name__ == "__main__":

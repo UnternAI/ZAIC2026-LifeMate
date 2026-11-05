@@ -7,7 +7,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 from .data import allowed_tools, user_audio_paths
-from .prompt import dump_result, history_messages, system_prompt, tool_specs
+from .prompt import dump_result, history_messages, installed_apps_block, system_prompt, tool_specs
 from .fewshot import format_examples
 from .speech_verify import SPEECH_TOOL
 from .toolcall import parse_output
@@ -26,7 +26,11 @@ class AgentConfig:
     max_verify: int = 2
     max_review: int = 1
     gates: frozenset = frozenset()
+
     keep_reasoning: bool = False
+    app_block: bool = False
+    rules: str = "v1"
+    trace_full: bool = False
 
 
 @dataclass
@@ -50,12 +54,17 @@ class Episode:
     n_review: int = 0
     evidence: str = ""
     xref_blocked: set = field(default_factory=set)
+    ctx_evidence: str = ""
+    app_evidence: dict = field(default_factory=dict)
+    n_xref_app: int = 0
     argfix_state: dict = field(default_factory=dict)
     arg_fixes: list = field(default_factory=list)
     error: str | None = None
     level: int = 0
     llm_s: float = 0.0
     prompt_s: float = 0.0
+    prompt_tokens: int = 0
+    trace_rounds: list = field(default_factory=list)
 
 
 class Agent:
@@ -71,7 +80,8 @@ class Agent:
         budget = self.cfg.max_model_len - self.cfg.max_new_tokens
         while ep.level <= 3:
             prompt = self.llm.render(*self.messages(ep, ep.level))
-            if self.llm.count_tokens(prompt) <= budget:
+            ep.prompt_tokens = self.llm.count_tokens(prompt)
+            if ep.prompt_tokens <= budget:
                 return prompt
             ep.level += 1
         return None
@@ -104,3 +114,8 @@ class Agent:
                 if json.dumps(vv, ensure_ascii=False) not in ep.evidence:
                     return f"{k}={json.dumps(vv, ensure_ascii=False)}"
         return None
+
+    @staticmethod
+    def _add_app_evidence(ep: Episode, name: str, result) -> None:
+        app = name.split(".")[0]
+        ep.app_evidence[app] = ep.app_evidence.get(app, "") + json.dumps(result, ensure_ascii=False)

@@ -9,6 +9,8 @@ def resolve_pointer(root, pointer):
         raise ValueError('Evidence must be a non-root JSON pointer into visible_input')
     obj = root
     for part in pointer[1:].split('/'):
+        if re.search(r'~(?![01])', part):
+            raise ValueError('Invalid JSON pointer escape')
         part = part.replace('~1', '/').replace('~0', '~')
         if isinstance(obj, list):
             if not re.fullmatch(r'0|[1-9]\d*', part): raise ValueError('Invalid list index')

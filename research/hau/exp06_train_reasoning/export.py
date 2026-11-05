@@ -11,6 +11,20 @@ from validate import check_candidate, check_review
 from generate import strict_json
 
 
+def check_request_capabilities(request, profile):
+    if any(k in request for k in ('previous_response_id', 'conversation_id')):
+        raise ValueError('Unexpected conversation capability')
+    if any(k in request for k in ('tools', 'tool_choice')):
+        adapter = profile.get('adapter')
+        if adapter == 'exp06-blind-reviewer/v2.2':
+            from reviewer_v2 import disabled_review_tools
+            allowed = request.get('tools') == disabled_review_tools()
+        else:
+            allowed = adapter == 'exp06-blind-reviewer/v2.1' and request.get('tools') == []
+        if not allowed or request.get('tool_choice') != 'none':
+            raise ValueError('Unexpected tool capability')
+
+
 def audit_response(out, key, payload, receipt):
     raw = out/'raw'/key
     request, response, transport = (load(raw/n) for n in ('request.json','response.json','transport.json'))
@@ -22,10 +36,12 @@ def audit_response(out, key, payload, receipt):
         raise ValueError('Unexpected conversation state')
     if strict_json(messages[1]['content']) != payload: raise ValueError('Caller context mismatch')
     if digest(messages[0]['content']) != transport['profile']['system_sha256']: raise ValueError('System prompt mismatch')
-    if any(k in request for k in ('tools','tool_choice','previous_response_id','conversation_id')):
-        raise ValueError('Unexpected tool/conversation capability')
+    check_request_capabilities(request, transport['profile'])
     if response['model'] != request['model'] or response['choices'][0]['finish_reason'] != 'stop':
         raise ValueError('Invalid model/finish reason')
+    message = response['choices'][0]['message']
+    if message.get('tool_calls') or message.get('function_call'):
+        raise ValueError('Unexpected returned tool call')
     for k in ('request_sha256','response_sha256','routing_session_id'):
         if receipt[k] != transport[k]: raise ValueError('Receipt binding mismatch')
     if file_hash(raw/'reasoning.txt') != receipt['reasoning_sha256']: raise ValueError('Reasoning changed')

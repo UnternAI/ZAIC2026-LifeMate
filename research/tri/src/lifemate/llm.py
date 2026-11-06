@@ -61,6 +61,12 @@ class VLLMBackend(_ChatTemplate):
         outs = self.llm.generate(prompts, self.params, use_tqdm=False)
         return [o.outputs[0].text for o in outs]
 
+    def generate_capped(self, prompts: list[str], max_tokens: int) -> list[str]:
+
+        from vllm import SamplingParams
+        p = SamplingParams(temperature=0.0, max_tokens=max_tokens, seed=self.params.seed, skip_special_tokens=False)
+        return [o.outputs[0].text for o in self.llm.generate(prompts, p, use_tqdm=False)]
+
 
 class HFBackend(_ChatTemplate):
     def __init__(self, model: str, max_new_tokens: int = 512, load_4bit: bool = False, seed: int = 0, thinking: bool = False):
@@ -93,10 +99,11 @@ class HFBackend(_ChatTemplate):
 class RemoteBackend(_ChatTemplate):
 
 
-    def _one(self, prompt: str) -> str:
+    def _one(self, prompt: str, max_tokens: int | None = None) -> str:
+        body = {**self.body, "prompt": prompt, **({"max_tokens": max_tokens} if max_tokens else {})}
         for attempt in range(4):
             try:
-                r = self.session.post(self.url, json={**self.body, "prompt": prompt}, timeout=self.timeout)
+                r = self.session.post(self.url, json=body, timeout=self.timeout)
                 r.raise_for_status()
                 return r.json()["choices"][0]["text"]
             except Exception:
@@ -108,6 +115,11 @@ class RemoteBackend(_ChatTemplate):
         from concurrent.futures import ThreadPoolExecutor
         with ThreadPoolExecutor(self.workers) as ex:
             return list(ex.map(self._one, prompts))
+
+    def generate_capped(self, prompts: list[str], max_tokens: int) -> list[str]:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(self.workers) as ex:
+            return list(ex.map(lambda p: self._one(p, max_tokens), prompts))
 
     def _one_lp(self, prompt: str, top: int) -> tuple[str, dict]:
 
@@ -127,6 +139,40 @@ class RemoteBackend(_ChatTemplate):
         from concurrent.futures import ThreadPoolExecutor
         with ThreadPoolExecutor(self.workers) as ex:
             return list(ex.map(lambda p: self._one_lp(p, top), prompts))
+
+
+THINK_CLOSE = "\n</think>\n\n"
+
+
+class BudgetForcing:
+
+
+    def render(self, *a, **k):
+        return self.base.render(*a, **k)
+
+    def count_tokens(self, text: str) -> int:
+        return self.base.count_tokens(text)
+
+    def generate(self, prompts: list[str], episodes=None) -> list[str]:
+        outs = self.base.generate_capped(prompts, self.think_budget)
+        redo = []
+        for i, (p, o) in enumerate(zip(prompts, outs)):
+            self.stats["rounds"] += 1
+            if not p.endswith("<think>\n"):
+                continue
+            if "</think>" not in o:
+                redo.append((i, o.rstrip() + THINK_CLOSE))
+                self.stats["forced_close"] += 1
+                if episodes is not None and i < len(episodes):
+                    episodes[i].hint_state["budget_forced"] = episodes[i].hint_state.get("budget_forced", 0) + 1
+            elif self.count_tokens(o) >= self.think_budget - 1:
+                redo.append((i, o))
+                self.stats["action_continue"] += 1
+        if redo:
+            conts = self.base.generate_capped([prompts[i] + pre for i, pre in redo], self.action_budget)
+            for (i, pre), c in zip(redo, conts):
+                outs[i] = pre + c
+        return outs
 
 
 class GoldBackend:

@@ -23,7 +23,7 @@ class LossCfg:
     delta: float = 0.5
 
 
-def token_loss(logp_new, logp_old, adv, mask, cfg: LossCfg = LossCfg()):
+def token_loss(logp_new, logp_old, adv, mask, cfg: LossCfg = LossCfg(), n_norm: float | None = None):
 
     import torch
     mask = mask.to(logp_new.dtype)
@@ -34,7 +34,7 @@ def token_loss(logp_new, logp_old, adv, mask, cfg: LossCfg = LossCfg()):
     clipped = torch.clamp(ratio, 1 - cfg.eps_low, 1 + cfg.eps_high)
     per_tok = -torch.minimum(ratio * a, clipped * a)
     n_tok = mask.sum().clamp_min(1.0)
-    loss = (per_tok * keep).sum() / n_tok
+    loss = (per_tok * keep).sum() / (n_norm if n_norm else n_tok)
     with torch.no_grad():
         is_clip = ((ratio < 1 - cfg.eps_low) | (ratio > 1 + cfg.eps_high)).to(mask.dtype) * keep
         stats = {"n_tok": float(mask.sum()), "dppo_mask_frac": float(((mask - keep).sum() / n_tok)),

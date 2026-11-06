@@ -141,6 +141,12 @@ class RemoteBackend(_ChatTemplate):
             return list(ex.map(lambda p: self._one_lp(p, top), prompts))
 
 
+    def generate_capped_tok(self, prompts: list[str], max_tokens: int) -> list[dict]:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(self.workers) as ex:
+            return list(ex.map(lambda p: self._one_tok(p, max_tokens), prompts))
+
+
 THINK_CLOSE = "\n</think>\n\n"
 
 
@@ -154,7 +160,12 @@ class BudgetForcing:
         return self.base.count_tokens(text)
 
     def generate(self, prompts: list[str], episodes=None) -> list[str]:
-        outs = self.base.generate_capped(prompts, self.think_budget)
+        if self.record:
+            first = self.base.generate_capped_tok(prompts, self.think_budget)
+            outs = [r["text"] for r in first]
+            self.last_pieces = [[{"ctx": "", **r}] for r in first]
+        else:
+            outs = self.base.generate_capped(prompts, self.think_budget)
         redo = []
         for i, (p, o) in enumerate(zip(prompts, outs)):
             self.stats["rounds"] += 1
@@ -169,7 +180,13 @@ class BudgetForcing:
                 redo.append((i, o))
                 self.stats["action_continue"] += 1
         if redo:
-            conts = self.base.generate_capped([prompts[i] + pre for i, pre in redo], self.action_budget)
+            if self.record:
+                rs = self.base.generate_capped_tok([prompts[i] + pre for i, pre in redo], self.action_budget)
+                for (i, pre), r in zip(redo, rs):
+                    self.last_pieces[i].append({"ctx": pre, **r})
+                conts = [r["text"] for r in rs]
+            else:
+                conts = self.base.generate_capped([prompts[i] + pre for i, pre in redo], self.action_budget)
             for (i, pre), c in zip(redo, conts):
                 outs[i] = pre + c
         return outs

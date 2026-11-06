@@ -31,6 +31,7 @@ class AgentConfig:
     app_block: bool = False
     rules: str = "v1"
     trace_full: bool = False
+    rollout_dump: bool = False
 
 
 @dataclass
@@ -65,6 +66,7 @@ class Episode:
     prompt_s: float = 0.0
     prompt_tokens: int = 0
     trace_rounds: list = field(default_factory=list)
+    rollout: list = field(default_factory=list)
 
 
 class Agent:

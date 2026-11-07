@@ -32,6 +32,7 @@ class AgentConfig:
     rules: str = "v1"
     trace_full: bool = False
     rollout_dump: bool = False
+    oracle_ledger: bool = False
 
 
 @dataclass
@@ -67,6 +68,7 @@ class Episode:
     prompt_tokens: int = 0
     trace_rounds: list = field(default_factory=list)
     rollout: list = field(default_factory=list)
+    done_calls: list = field(default_factory=list)
 
 
 class Agent:

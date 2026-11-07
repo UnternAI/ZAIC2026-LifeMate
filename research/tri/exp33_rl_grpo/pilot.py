@@ -24,6 +24,21 @@ class Learner:
         return torch.log_softmax(logits, -1).gather(1, torch.tensor(ids, device="cuda")[:, None])[:, 0], len(ctx) + len(ids)
 
 
+    def update(self, items: list[tuple], shared: bool = False) -> dict:
+        torch = self.torch
+        for g in self.opt.param_groups:
+            g["lr"] = self.lr * min(1.0, (self.n_update + 1) / self.warmup)
+        self.opt.zero_grad(set_to_none=True)
+        st, _ = self.accumulate(items, shared, chunk=1024)
+        torch.cuda.empty_cache()
+        st["peak_gb"] = round(torch.cuda.max_memory_allocated() / 2**30, 1)
+        torch.cuda.reset_peak_memory_stats()
+        gn = torch.nn.utils.clip_grad_norm_(self.lora, 1.0)
+        self.opt.step()
+        self.n_update += 1
+        return {**st, "grad_norm": round(float(gn), 4), "lr": self.opt.param_groups[0]["lr"]}
+
+
 def think_len(rows) -> float:
 
     xs = []

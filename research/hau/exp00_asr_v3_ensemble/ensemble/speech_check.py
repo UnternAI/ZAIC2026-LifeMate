@@ -56,3 +56,14 @@ def pick_slot(m, w, evidence, raw_wh, lex, ctx):
     if latin_proper(raw_wh, w) and any(foreign_token(t) for t in w.split()): return 'R-C'
     if choose_en(m, w, lex, ctx, PROTECT, gated=True): return 'R-C3'
     return None
+
+
+def lang_tags(b, evidence=(), lex: Lexicon | None = None):
+
+    from lang_tag import tag, summary, get_lm
+    lex = lex or Lexicon({}, {}, {}); ctx = ctx_terms(evidence); lm = get_lm(lex); out = {}
+    for s_ in b['sources']:
+        other = b['tokens']['main'] if s_ != 'main' else (b['tokens'].get('alt_whisper') or None)
+        tg = tag(b['tokens'][s_], lm, ctx, other)
+        out[s_] = dict(tags=[(t, lab, cand) for t, lab, cand, _ in tg], en_vi=summary(tg)[1])
+    return out

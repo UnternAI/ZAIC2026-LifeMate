@@ -147,6 +147,12 @@ class RemoteBackend(_ChatTemplate):
             return list(ex.map(lambda p: self._one_tok(p, max_tokens), prompts))
 
 
+    def generate_capped_loop(self, prompts: list[str], max_tokens: int, n: int, k: int, w: int) -> list[dict]:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(self.workers) as ex:
+            return list(ex.map(lambda p: self._one_stream_loop(p, max_tokens, n, k, w), prompts))
+
+
 THINK_CLOSE = "\n</think>\n\n"
 
 
@@ -164,12 +170,26 @@ class BudgetForcing:
             first = self.base.generate_capped_tok(prompts, self.think_budget)
             outs = [r["text"] for r in first]
             self.last_pieces = [[{"ctx": "", **r}] for r in first]
+        elif self.loop:
+            first = self.base.generate_capped_loop(prompts, self.think_budget, *self.loop)
+            outs = [r["text"] for r in first]
         else:
             outs = self.base.generate_capped(prompts, self.think_budget)
         redo = []
         for i, (p, o) in enumerate(zip(prompts, outs)):
             self.stats["rounds"] += 1
             if not p.endswith("<think>\n"):
+                continue
+            lp = first[i]["loop"] if self.loop else None
+            if lp is not None and "</think>" in self.tok.decode(first[i]["ids"][:lp["detected_at"]]):
+                lp = None
+            if lp is not None:
+                cut = lp["kth_start"] if self.loop_cut == "kth" else lp["repeat_start"]
+                pre = self.tok.decode(first[i]["ids"][:cut]).rstrip()
+                redo.append((i, pre + THINK_CLOSE))
+                self.stats["loop_cut"] += 1
+                if episodes is not None and i < len(episodes):
+                    episodes[i].hint_state.setdefault("loop_cut", []).append({**lp, "cut_at": cut, "mode": self.loop_cut})
                 continue
             if "</think>" not in o:
                 redo.append((i, o.rstrip() + THINK_CLOSE))

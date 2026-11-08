@@ -28,6 +28,14 @@ def _iso(d: datetime) -> str:
     return s
 
 
+def resolve(expr: str) -> str | None:
+
+    try:
+        return _resolve(expr)
+    except (ValueError, OverflowError, KeyError, IndexError, TypeError):
+        return None
+
+
 def last_expr(text: str) -> str | None:
 
     if not text.endswith(CLOSE):

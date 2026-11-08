@@ -25,6 +25,10 @@ class GateHook(Hook):
 
         return content
 
+    def block_reply(self, gate: "GSGate", call: ToolCall, why: str, msg: ToolMessage) -> Optional[ToolMessage]:
+
+        return None
+
 
 class GSGate(GatedEnvironment):
     def __init__(self, *a, hooks: Optional[list[GateHook]] = None, **kw):

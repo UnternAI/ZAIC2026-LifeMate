@@ -1,0 +1,62 @@
+from __future__ import annotations
+
+import re
+from datetime import datetime, timedelta, timezone
+
+
+DT = r"(\d{4}-\d{2}-\d{2})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2}))?)?\s*(Z|[+-]\d{2}:?\d{2})?"
+DT_RE = re.compile(DT)
+
+
+def _dt(m) -> datetime:
+    d, hh, mm, ss, tz = m.groups()
+    base = datetime.fromisoformat(d)
+    if hh is not None:
+        base = base.replace(hour=int(hh), minute=int(mm), second=int(ss or 0))
+    if tz in (None, ""):
+        off = timedelta(hours=7)
+    elif tz == "Z":
+        off = timedelta(0)
+    else:
+        t = tz.replace(":", "")
+        off = (1 if t[0] == "+" else -1) * timedelta(hours=int(t[1:3]), minutes=int(t[3:5]))
+    return base.replace(tzinfo=timezone(off))
+
+
+def _iso(d: datetime) -> str:
+    s = d.isoformat()
+    return s
+
+
+def resolve(expr: str) -> str | None:
+
+    try:
+        return _resolve(expr)
+    except (ValueError, OverflowError, KeyError, IndexError, TypeError):
+        return None
+
+
+def rewrite_last(text: str, solver=None) -> str | None:
+
+    solver = solver or resolve
+    if not text.endswith(CLOSE):
+        return None
+    i = text.rfind(OPEN)
+    if i < 0:
+        return None
+    inner = text[i + 1:-1]
+
+    m = re.search(r"(?<![<>=!])=(?!=)", inner)
+    expr = inner[:m.start()] if m else inner
+    res = solver(expr)
+    if res is None:
+        return None
+    return f"{text[:i]}{OPEN}{expr.strip()}{CLOSE} = {res}"
+
+
+def last_expr(text: str) -> str | None:
+
+    if not text.endswith(CLOSE):
+        return None
+    i = text.rfind(OPEN)
+    return text[i + 1:-1] if i >= 0 else None

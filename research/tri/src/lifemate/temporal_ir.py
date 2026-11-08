@@ -39,6 +39,17 @@ def resolve(expr: str) -> str | None:
 TIME_RE = re.compile(r"(\d{1,2})\s*[:h]\s*(\d{2})(?!\d)")
 
 
+def resolve_ctx(expr: str, now: datetime | None) -> str | None:
+
+    r = resolve(expr)
+    if r is not None or now is None:
+        return r
+    try:
+        return _resolve_spoken(expr, now)
+    except (ValueError, OverflowError, KeyError, IndexError, TypeError):
+        return None
+
+
 def rewrite_last(text: str, solver=None) -> str | None:
 
     solver = solver or resolve

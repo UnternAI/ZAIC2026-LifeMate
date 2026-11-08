@@ -117,6 +117,13 @@ def post(text: str, item: dict | None = None, steps: tuple[str, ...] = ("itn", "
 
 
 def post_with_log(text: str, item: dict | None = None, steps: tuple[str, ...] = ("itn", "variants", "context")):
+    if "\n" in text:
+        out, log = [], []
+        for line in text.split("\n"):
+            t, l = post_with_log(line, item, steps)
+            out.append(t)
+            log += l
+        return "\n".join(out), log
     log = []
     for st in steps:
         if st == "variants":
@@ -128,4 +135,6 @@ def post_with_log(text: str, item: dict | None = None, steps: tuple[str, ...] = 
             text = itn(text)
         elif st == "codes":
             text = join_codes(text)
+        elif st == "lam":
+            text = lam_fix(text)
     return text, log

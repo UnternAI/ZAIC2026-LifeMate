@@ -7,6 +7,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from common.scoring import call_match
 from lifemate.toolcall import parse_output
 
 
@@ -17,7 +19,7 @@ def judge(it, row):
     g = it["gold"]
     if not g:
         return not calls
-    return len(calls) == 1 and calls[0][0] == g["name"] and calls[0][1] == (g.get("arguments") or {})
+    return len(calls) == 1 and call_match({"name": calls[0][0], "arguments": calls[0][1]}, g, it["catalog"])
 
 
 if __name__ == "__main__":

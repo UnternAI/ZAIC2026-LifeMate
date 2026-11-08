@@ -33,6 +33,7 @@ class AgentConfig:
     trace_full: bool = False
     rollout_dump: bool = False
     oracle_ledger: bool = False
+    temporal_ir: bool = False
     keep_mode: str = "all"
 
 

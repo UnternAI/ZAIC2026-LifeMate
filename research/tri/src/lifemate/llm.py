@@ -116,6 +116,7 @@ class RemoteBackend(_ChatTemplate):
         with ThreadPoolExecutor(self.workers) as ex:
             return list(ex.map(self._one, prompts))
 
+
     def generate_capped(self, prompts: list[str], max_tokens: int) -> list[str]:
         from concurrent.futures import ThreadPoolExecutor
         with ThreadPoolExecutor(self.workers) as ex:
@@ -154,6 +155,25 @@ class RemoteBackend(_ChatTemplate):
 
 
 THINK_CLOSE = "\n</think>\n\n"
+
+
+class TemporalIR:
+
+
+    def render(self, *a, **k):
+        return self.base.render(*a, **k)
+
+    def count_tokens(self, text: str) -> int:
+        return self.base.count_tokens(text)
+
+
+    def generate_capped(self, prompts: list[str], max_tokens: int) -> list[str]:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(self.base.workers) as ex:
+            return list(ex.map(lambda p: self._one(p, max_tokens), prompts))
+
+    def generate(self, prompts: list[str], episodes=None) -> list[str]:
+        return self.generate_capped(prompts, self.base.body["max_tokens"])
 
 
 class BudgetForcing:

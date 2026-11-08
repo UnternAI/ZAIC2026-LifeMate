@@ -139,4 +139,6 @@ def post_with_log(text: str, item: dict | None = None, steps: tuple[str, ...] = 
             text = lam_fix(text)
         elif st == "email":
             text = email_fix(text)
+        elif st == "kem":
+            text = kem_fix(text)
     return text, log

@@ -36,6 +36,24 @@ def resolve(expr: str) -> str | None:
         return None
 
 
+def rewrite_last(text: str, solver=None) -> str | None:
+
+    solver = solver or resolve
+    if not text.endswith(CLOSE):
+        return None
+    i = text.rfind(OPEN)
+    if i < 0:
+        return None
+    inner = text[i + 1:-1]
+
+    m = re.search(r"(?<![<>=!])=(?!=)", inner)
+    expr = inner[:m.start()] if m else inner
+    res = solver(expr)
+    if res is None:
+        return None
+    return f"{text[:i]}{OPEN}{expr.strip()}{CLOSE} = {res}"
+
+
 def last_expr(text: str) -> str | None:
 
     if not text.endswith(CLOSE):

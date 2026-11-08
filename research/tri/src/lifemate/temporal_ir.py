@@ -36,6 +36,9 @@ def resolve(expr: str) -> str | None:
         return None
 
 
+TIME_RE = re.compile(r"(\d{1,2})\s*[:h]\s*(\d{2})(?!\d)")
+
+
 def rewrite_last(text: str, solver=None) -> str | None:
 
     solver = solver or resolve

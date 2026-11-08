@@ -20,8 +20,9 @@ def tail(rng, s):
     return v0.tail(rng, s)
 
 
-def plate(rng):
-    return f"{rng.randrange(29, 99)}{rng.choice('ABCDEFGH')}-{rng.randrange(100, 999)}.{rng.randrange(10, 99)}"
+def zones(rng):
+    st = rng.sample(STREETS, 3)
+    return [{"id": f"zone_{rng.randrange(10, 99)}{i}", "street": s} for i, s in enumerate(st)]
 
 
 if __name__ == "__main__":

@@ -172,6 +172,12 @@ class TemporalIR:
         with ThreadPoolExecutor(self.base.workers) as ex:
             return list(ex.map(lambda p: self._one(p, max_tokens), prompts))
 
+
+    def generate_capped_loop(self, prompts: list[str], max_tokens: int, n: int, k: int, w: int) -> list[dict]:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(self.base.workers) as ex:
+            return list(ex.map(lambda p: self._one_loop(p, max_tokens, n, k, w), prompts))
+
     def generate(self, prompts: list[str], episodes=None) -> list[str]:
         return self.generate_capped(prompts, self.base.body["max_tokens"])
 

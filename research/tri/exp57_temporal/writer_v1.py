@@ -15,7 +15,7 @@ from lifemate.spoken import to_spoken
 
 def cmd_assemble(a):
     best = {}
-    for c in map(json.loads, open(a.checked, encoding="utf-8")):
+    for c in map(json.loads, filter(str.strip, open(a.checked, encoding="utf-8-sig"))):
         if c["ok"] and (c["key"] not in best or c["attempt"] < best[c["key"]]["attempt"]):
             best[c["key"]] = c
     st = collections.Counter()

@@ -19,14 +19,34 @@ def jl(p):
     return [json.loads(l) for l in open(p, encoding="utf-8") if l.strip()]
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("kind", choices=["time_ir", "freetext"])
-    ap.add_argument("--packet", type=Path, required=True)
-    ap.add_argument("--thinking", type=Path, required=True)
-    ap.add_argument("--out", type=Path, required=True)
-    a = ap.parse_args()
-    (cmd_time if a.kind == "time_ir" else cmd_free)(a)
+def same_value(claimed: str, res: str) -> bool:
+
+    c, r = claimed.split()[0] if claimed else "", res
+    dc, dr = re.search(r"\d{4}-\d{2}-\d{2}", claimed), re.search(r"\d{4}-\d{2}-\d{2}", r)
+    hc, hr = re.search(r"(?<![\d:])(\d{1,2}):(\d{2})", claimed), re.search(r"(?<![\d:])(\d{1,2}):(\d{2})", r)
+    if hc and hr:
+        if (int(hc.group(1)), hc.group(2)) != (int(hr.group(1)), hr.group(2)):
+            return False
+        return not (dc and dr and dc.group(0) != dr.group(0))
+    nc, nr = re.search(r"-?\d+", c), re.search(r"-?\d+", r)
+    if nc and nr:
+        return nc.group(0) == nr.group(0)
+    return c.lower().rstrip(".,") in r.lower()
+
+
+class LeakGate:
+
+
+    def leak(self, sid, msgs, tools, reasoning) -> set:
+        parts = [m.get("content") or "" for m in msgs]
+        for m in msgs:
+            for c in m.get("tool_calls") or []:
+                parts.append(c["function"]["arguments"])
+        parts += [json.dumps(t, ensure_ascii=False) for t in tools]
+        ctx = set(self.norm(" ".join(parts)))
+        ctx_tl = {self.toneless(t) for t in ctx}
+        gold_only = self.gold.get(sid, set()) - ctx - NUM_WORDS - FILLERS
+        return {w for w in gold_only & set(self.norm(reasoning)) if self.toneless(w) not in ctx_tl}
 
 
 if __name__ == "__main__":

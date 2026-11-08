@@ -137,4 +137,6 @@ def post_with_log(text: str, item: dict | None = None, steps: tuple[str, ...] = 
             text = join_codes(text)
         elif st == "lam":
             text = lam_fix(text)
+        elif st == "email":
+            text = email_fix(text)
     return text, log

@@ -36,6 +36,12 @@ def load_asr(paths: str, samples: list[dict]) -> dict[str, str]:
     return asr
 
 
+def with_asr(s: dict, asr: dict[str, str]) -> dict:
+
+    hist = [dict(t, audio_text=asr[Path(t["audio"]).name]) if t["role"] == "user" else t for t in s.get("history") or []]
+    return dict(s, request_text=asr[Path(s["audio"]).name], history=hist)
+
+
 def resolve_ids(a, by_id: dict, lao: dict) -> list[str]:
     hold = holdout0_ids()
     if a.sets:

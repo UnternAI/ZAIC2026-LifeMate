@@ -39,6 +39,9 @@ def context_tokens(item: dict) -> set[str]:
     return set(re.findall(r"[^\W\d_]+", unicodedata.normalize("NFC", " ".join(parts)).lower()))
 
 
+TURNS = ("final", "all")
+
+
 def _audio_hours(root: Path, items: list[dict]) -> tuple[int, float]:
     n, sec = 0, 0.0
     for x in items:

@@ -11,10 +11,25 @@ def load_jsonl(path: Path) -> list[dict]:
         return [json.loads(line) for line in f if line.strip()]
 
 
+def tools_from_catalog(cat: dict) -> dict[str, dict]:
+
+    out = {}
+    for app in cat["apps"]:
+        info = {k: app[k] for k in APP_FIELDS if k in app}
+        for t in app["tools"]:
+            out[t["name"]] = {**t, "app_info": info}
+    return out
+
+
 def load_catalog(root: Path, split: str) -> dict[str, dict]:
 
+    return tools_from_catalog(json.load(open(root / split / f"{split}_tools_catalog.json", encoding="utf-8")))
+
+
+def load_apps(root: Path, split: str) -> dict[str, dict]:
+
     cat = json.load(open(root / split / f"{split}_tools_catalog.json", encoding="utf-8"))
-    return {t["name"]: t for app in cat["apps"] for t in app["tools"]}
+    return {app["id"]: {k: app[k] for k in APP_FIELDS if k in app} for app in cat["apps"]}
 
 
 def import_tool_env(root: Path, split: str):

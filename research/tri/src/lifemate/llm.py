@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 
 
@@ -60,6 +61,12 @@ class VLLMBackend(_ChatTemplate):
         outs = self.llm.generate(prompts, self.params, use_tqdm=False)
         return [o.outputs[0].text for o in outs]
 
+    def generate_capped(self, prompts: list[str], max_tokens: int) -> list[str]:
+
+        from vllm import SamplingParams
+        p = SamplingParams(temperature=0.0, max_tokens=max_tokens, seed=self.params.seed, skip_special_tokens=False)
+        return [o.outputs[0].text for o in self.llm.generate(prompts, p, use_tqdm=False)]
+
 
 class HFBackend(_ChatTemplate):
     def __init__(self, model: str, max_new_tokens: int = 512, load_4bit: bool = False, seed: int = 0, thinking: bool = False):
@@ -89,6 +96,122 @@ class HFBackend(_ChatTemplate):
         return outs
 
 
+class RemoteBackend(_ChatTemplate):
+
+
+    def _one(self, prompt: str, max_tokens: int | None = None) -> str:
+        body = {**self.body, "prompt": prompt, **({"max_tokens": max_tokens} if max_tokens else {})}
+        for attempt in range(4):
+            try:
+                r = self.session.post(self.url, json=body, timeout=self.timeout)
+                r.raise_for_status()
+                return r.json()["choices"][0]["text"]
+            except Exception:
+                if attempt == 3:
+                    raise
+                time.sleep(5 * (attempt + 1))
+
+    def generate(self, prompts: list[str], episodes=None) -> list[str]:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(self.workers) as ex:
+            return list(ex.map(self._one, prompts))
+
+    def generate_capped(self, prompts: list[str], max_tokens: int) -> list[str]:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(self.workers) as ex:
+            return list(ex.map(lambda p: self._one(p, max_tokens), prompts))
+
+    def _one_lp(self, prompt: str, top: int) -> tuple[str, dict]:
+
+        for attempt in range(4):
+            try:
+                r = self.session.post(self.url, json={**self.body, "prompt": prompt, "logprobs": top}, timeout=self.timeout)
+                r.raise_for_status()
+                ch = r.json()["choices"][0]
+                return ch["text"], ch.get("logprobs") or {}
+            except Exception:
+                if attempt == 3:
+                    raise
+                time.sleep(5 * (attempt + 1))
+
+    def generate_with_logprobs(self, prompts: list[str], top: int = 5) -> list[tuple[str, dict]]:
+
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(self.workers) as ex:
+            return list(ex.map(lambda p: self._one_lp(p, top), prompts))
+
+
+    def generate_capped_tok(self, prompts: list[str], max_tokens: int) -> list[dict]:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(self.workers) as ex:
+            return list(ex.map(lambda p: self._one_tok(p, max_tokens), prompts))
+
+
+    def generate_capped_loop(self, prompts: list[str], max_tokens: int, n: int, k: int, w: int) -> list[dict]:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(self.workers) as ex:
+            return list(ex.map(lambda p: self._one_stream_loop(p, max_tokens, n, k, w), prompts))
+
+
+THINK_CLOSE = "\n</think>\n\n"
+
+
+class BudgetForcing:
+
+
+    def render(self, *a, **k):
+        return self.base.render(*a, **k)
+
+    def count_tokens(self, text: str) -> int:
+        return self.base.count_tokens(text)
+
+    def generate(self, prompts: list[str], episodes=None) -> list[str]:
+        if self.record:
+            first = self.base.generate_capped_tok(prompts, self.think_budget)
+            outs = [r["text"] for r in first]
+            self.last_pieces = [[{"ctx": "", **r}] for r in first]
+        elif self.loop:
+            first = self.base.generate_capped_loop(prompts, self.think_budget, *self.loop)
+            outs = [r["text"] for r in first]
+        else:
+            outs = self.base.generate_capped(prompts, self.think_budget)
+        redo = []
+        for i, (p, o) in enumerate(zip(prompts, outs)):
+            self.stats["rounds"] += 1
+            if not p.endswith("<think>\n"):
+                continue
+            lp = first[i]["loop"] if self.loop else None
+            if lp is not None and "</think>" in self.tok.decode(first[i]["ids"][:lp["detected_at"]]):
+                lp = None
+            if lp is not None:
+                cut = lp["kth_start"] if self.loop_cut == "kth" else lp["repeat_start"]
+                pre = self.tok.decode(first[i]["ids"][:cut]).rstrip()
+                redo.append((i, pre + THINK_CLOSE))
+                self.stats["loop_cut"] += 1
+                if episodes is not None and i < len(episodes):
+                    episodes[i].hint_state.setdefault("loop_cut", []).append({**lp, "cut_at": cut, "mode": self.loop_cut})
+                continue
+            if "</think>" not in o:
+                redo.append((i, o.rstrip() + THINK_CLOSE))
+                self.stats["forced_close"] += 1
+                if episodes is not None and i < len(episodes):
+                    episodes[i].hint_state["budget_forced"] = episodes[i].hint_state.get("budget_forced", 0) + 1
+            elif self.count_tokens(o) >= self.think_budget - 1:
+                redo.append((i, o))
+                self.stats["action_continue"] += 1
+        if redo:
+            if self.record:
+                rs = self.base.generate_capped_tok([prompts[i] + pre for i, pre in redo], self.action_budget)
+                for (i, pre), r in zip(redo, rs):
+                    self.last_pieces[i].append({"ctx": pre, **r})
+                conts = [r["text"] for r in rs]
+            else:
+                conts = self.base.generate_capped([prompts[i] + pre for i, pre in redo], self.action_budget)
+            for (i, pre), c in zip(redo, conts):
+                outs[i] = pre + c
+        return outs
+
+
 class GoldBackend:
 
 
@@ -98,25 +221,14 @@ class GoldBackend:
     def count_tokens(self, text: str) -> int:
         return len(text) // 3
 
-    def generate(self, prompts: list[str], episodes=None) -> list[str]:
-        outs = []
-        for ep in episodes:
-            calls = ep.item["label"]["tool_calls"]
-            i = getattr(ep, "_gold_i", 0)
-            ep._gold_i = i + 1
-            if i < len(calls):
-                outs.append("<tool_call>\n" + json.dumps({"name": calls[i]["name"], "arguments": calls[i]["arguments"]},
-                                                         ensure_ascii=False) + "\n</tool_call>")
-            else:
-                outs.append("Xong.")
-        return outs
-
 
 def build_backend(name: str, **kw):
     if name == "vllm":
         return VLLMBackend(**{k: v for k, v in kw.items() if k in VLLMBackend.__init__.__code__.co_varnames})
     if name == "hf":
         return HFBackend(**{k: v for k, v in kw.items() if k in HFBackend.__init__.__code__.co_varnames})
+    if name == "remote":
+        return RemoteBackend(**{k: v for k, v in kw.items() if k in RemoteBackend.__init__.__code__.co_varnames})
     if name == "gold":
         return GoldBackend()
     raise ValueError(name)

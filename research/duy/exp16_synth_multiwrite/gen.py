@@ -1,0 +1,84 @@
+from __future__ import annotations
+
+import argparse
+import collections
+import copy
+import json
+import random
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from families import ASK, FAMILIES, MIX, Case
+from timewords import iso
+
+TZ = timezone(timedelta(hours=7))
+
+
+def rnow(rng) -> datetime:
+    d = datetime(2026, 11, 2, tzinfo=TZ) + timedelta(days=rng.randint(0, 50))
+    return d.replace(hour=rng.randint(6, 21), minute=rng.choice([0, 10, 15, 20, 30, 40, 45, 50]))
+
+
+class Checker:
+    def __init__(self, zt, cat: dict):
+        self.zt, self.cat = zt, cat
+        self.kinds = {t["name"]: t["kind"] for a in cat["apps"] for t in a["tools"]}
+        self.specs = {t["name"]: t for a in cat["apps"] for t in a["tools"]}
+
+    def replay(self, env: dict, calls: list):
+        s = self.zt.Session("x", copy.deepcopy(env), self.cat)
+        before = copy.deepcopy(s.states)
+        return s, before, [s.call(c["name"], c["arguments"]) for c in calls]
+
+    def check(self, case: Case, env: dict, installed: list[str]) -> tuple[str | None, dict]:
+        calls = case.calls
+        s, before, results = self.replay(env, calls)
+        for c, r in zip(calls, results):
+            if r.get("ok") is False:
+                return f"exec:{c['name']}:{r.get('error', '')[:40]}", {}
+            if self.kinds.get(c["name"]) == "write" and r.get("done") is False:
+                return f"noop:{c['name']}", {}
+        full = s.get_state_hash()
+        writes = [i for i, c in enumerate(calls) if self.kinds.get(c["name"]) == "write"]
+        keys = [json.dumps(calls[i], sort_keys=True, ensure_ascii=False) for i in writes]
+        if len(set(keys)) != len(keys):
+            return "dup_write", {}
+        for i in writes:
+            s2, _, _ = self.replay(env, calls[:i] + calls[i + 1:])
+            if s2.get_state_hash() == full:
+                return f"redundant:{calls[i]['name']}", {}
+        seen_ctx = json.dumps(env.get("_meta", {}), ensure_ascii=False)
+        app_seen: dict[str, str] = collections.defaultdict(str)
+        for c, r in zip(calls, results):
+            props = (self.specs.get(c["name"], {}).get("parameters") or {}).get("properties") or {}
+            for k, v in c["arguments"].items():
+                xr = props.get(k, {}).get("x-ref")
+                if xr and json.dumps(v, ensure_ascii=False) not in app_seen[xr.split(".")[0]] and json.dumps(v, ensure_ascii=False) not in seen_ctx:
+                    return f"xref:{c['name']}.{k}", {}
+            if self.kinds.get(c["name"]) == "read":
+                app_seen[c["name"].split(".")[0]] += json.dumps(r, ensure_ascii=False)
+        asks = [i for i, c in enumerate(calls) if c["name"] == ASK]
+        if asks:
+            a = calls[asks[-1]]["arguments"]
+            params = self.specs.get(a["tool_name"], {}).get("parameters") or {}
+
+            req = set(params.get("required") or []) | {k for g in params.get("x-one-of") or [] for k in g}
+            if asks != [len(calls) - 1] or a["tool_name"] not in installed or len(a["params"]) != 1 or a["params"][0] not in req:
+                return "ask_format", {}
+        if case.behaviour == "ask" and not asks:
+            return "ask_missing", {}
+        if case.behaviour == "empty" and calls:
+            return "empty_has_calls", {}
+        if case.behaviour == "read_only" and writes:
+            return "read_only_writes", {}
+        if case.behaviour == "act" and not writes:
+            return "act_no_write", {}
+        final = {x: st for x, st in s.states.items() if st != before.get(x)}
+        return None, {"results": results, "final": final, "hash": full}
+
+
+if __name__ == "__main__":
+    main()

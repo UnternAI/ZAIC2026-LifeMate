@@ -10,6 +10,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+Nonempty = Annotated[str, Field(min_length=1)]
 Disposition = Literal["accepted", "rejected", "blocked_infra", "unsent"]
 RejectKind = Literal["fail", "unknown"]
 
@@ -47,26 +48,20 @@ def canonical_hash(value: object) -> str:
 
 
 class ArtifactRef(Contract):
-
-
     sha256: Digest
-    uri: str
-    size_bytes: int
+    uri: Nonempty
+    size_bytes: Annotated[int, Field(ge=0)]
 
 
 class ToolCall(Contract):
-
-
-    name: str
-    arguments: dict[str, JsonValue]
+    name: Nonempty = Field(description="Exact tool name from the visible catalog")
+    arguments: dict[str, JsonValue] = Field(description="Arguments supported by visible evidence")
 
 
 class GateResult(Contract):
-
-
-    name: str
+    name: Nonempty
     status: Literal["pass", "fail", "unknown"]
-    reason_codes: tuple[str, ...]
+    reason_codes: Annotated[tuple[Nonempty, ...], Field(min_length=1)]
     input_hash: Digest
     checker_hash: Digest
     criteria_hash: Digest
@@ -74,9 +69,7 @@ class GateResult(Contract):
     applicability_ref: ArtifactRef | None = None
 
     @model_validator(mode="after")
-    def _check(self) -> GateResult:
-        if not self.reason_codes:
-            raise ValueError("reason_codes needs at least one code")
+    def pass_needs_evidence(self) -> GateResult:
         if self.status == "pass" and not self.evidence_refs:
-            raise ValueError("a passing gate needs evidence_refs")
+            raise ValueError("a passing gate requires captured evidence")
         return self

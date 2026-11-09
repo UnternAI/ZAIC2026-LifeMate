@@ -9,7 +9,18 @@ from .config import capabilities, load_recipe
 from .models import RecipeIdentity, RunPlan, canonical_bytes, canonical_hash
 
 
-def main(argv=None, *, runtime_factory=None):
+def apply_ceiling_overrides(recipe, *, requests=None, tokens=None, usd=None):
+    overrides={k:v for k,v in dict(requests=requests,tokens=tokens,usd=usd).items() if v is not None}
+    if not overrides:return recipe
+    return type(recipe).model_validate({**recipe.model_dump(mode='python'),
+        'ceilings':{**recipe.ceilings.model_dump(mode='python'),**overrides}})
+
+
+def main(argv=None, *, runtime_factory=None, report_factory=None):
+    arguments=list(sys.argv[1:] if argv is None else argv)
+    if any(x=='--inputs' or x.startswith('--inputs=') for x in arguments) or (arguments and arguments[0]=='prepare'):
+        from .operator import main as operator_main
+        return operator_main(arguments)
     p=argparse.ArgumentParser(description='Hau AES datagen: plan, dry run, audit, gated export')
     sub=p.add_subparsers(dest='command',required=True)
     for name in ('plan','run','audit','export'):
@@ -21,8 +32,7 @@ def main(argv=None, *, runtime_factory=None):
     try:
         recipe=load_recipe(args.recipe)
         if args.command=='run':
-            overrides={k:getattr(args,k) for k in ('requests','tokens','usd') if getattr(args,k) is not None}
-            if overrides:recipe=type(recipe).model_validate({**recipe.model_dump(mode='python'),'ceilings':{**recipe.ceilings.model_dump(mode='python'),**overrides}})
+            recipe=apply_ceiling_overrides(recipe,**{k:getattr(args,k) for k in ('requests','tokens','usd')})
         execute=getattr(args,'execute',False)
         if args.command in {'audit','export'}:
             if args.run is None:raise ValueError('--run authoritative run path required')
@@ -35,11 +45,12 @@ def main(argv=None, *, runtime_factory=None):
                 args.out.mkdir(parents=True,exist_ok=True)
                 (args.out/'audit.json').write_bytes(canonical_bytes(result)+b'\n')
             print(json.dumps(result,indent=2));return 0
-        report=plan_report(recipe,execute=execute)
-        args.out.mkdir(parents=True,exist_ok=True)
-        (args.out/'plan.json').write_bytes(canonical_bytes(report)+b'\n')
-        (args.out/'recipe.json').write_bytes(canonical_bytes(recipe)+b'\n')
-        export_graphs(args.out)
+        report=(report_factory or plan_report)(recipe,execute=execute)
+        if report_factory is None:
+            args.out.mkdir(parents=True,exist_ok=True)
+            (args.out/'plan.json').write_bytes(canonical_bytes(report)+b'\n')
+            (args.out/'recipe.json').write_bytes(canonical_bytes(recipe)+b'\n')
+            export_graphs(args.out)
         print(json.dumps(report,indent=2))
         if execute:
             from .config import require_finite_ceilings

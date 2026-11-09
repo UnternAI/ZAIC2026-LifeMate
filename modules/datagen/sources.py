@@ -108,3 +108,21 @@ class ASRProofPort:
     alignment_mechanism: ASRMechanism | None=None
     recoverability_mechanism: RecoverabilityMechanism | None=None
     source_proof: SourceProofPort | None=None
+
+
+class InventedTwinSourceBundle(Contract):
+
+    schema_version: Literal['1']
+    pair_id: str
+    act_slot: str
+    ask_slot: str
+    source_ids: tuple[str,...]
+    permitted_world_paths: tuple[str,...]
+    act_payload: str
+    ask_payload: str
+
+
+class OrderedInventedTwinSourceExtractor:
+    identity='invented.ordered_twin_source_bundle.v1'
+
+    def __init__(self,*,renderer_pin):self.renderer_pin=renderer_pin

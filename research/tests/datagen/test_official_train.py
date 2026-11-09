@@ -53,3 +53,9 @@ class OfficialTrainOwnerTests(unittest.TestCase):
     def test_maintained_fingerprint_includes_concrete_owner(self):
         from modules.datagen.factory import STACK_MODULES
         self.assertIn('official_train.py',STACK_MODULES)
+
+
+class OfficialTrainExecutionTests(unittest.TestCase):
+    setUp = OfficialTrainOwnerTests.setUp
+    owner = OfficialTrainOwnerTests.owner
+    capture = OfficialTrainOwnerTests.capture

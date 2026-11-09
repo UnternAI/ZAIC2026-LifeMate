@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from decimal import Decimal
 from datetime import datetime, timezone
 import fcntl
+import json
+import stat
 import os
 from pathlib import Path
 import sqlite3
@@ -12,7 +14,7 @@ import threading
 from typing import Annotated, Callable, Literal
 from uuid import uuid4
 
-from pydantic import Field
+from pydantic import Field, field_validator, model_validator
 
 from .models import (AgentCallRecord, AgentError, ArtifactRef, AttemptRecord, AuditRecord,
     CaseRecord, Contract, Delivery, Digest, DispatchReceipt, DispositionRecord, Nonempty,
@@ -42,6 +44,118 @@ class BudgetExceeded(LedgerError):
 
 class PolicyRequired(LedgerError):
     pass
+
+
+class PreparationIdentity(Contract):
+    schema_version: Literal['1']
+    configuration_hash: Digest
+    inputs_hash: Digest
+    suite_hash: Digest
+    implementation_hash: Digest
+    runtime_hash: Digest
+    data_root_hash: Digest
+    exclusions_hash: Digest
+    source_ids: tuple[Nonempty, ...]
+
+    @field_validator('source_ids', mode='before')
+    @classmethod
+    def safe_sources(cls, values):
+        from .official_train import validate_train_source_id
+        if isinstance(values, (list, tuple)):
+            for value in values:validate_train_source_id(value)
+        return values
+
+    @model_validator(mode='after')
+    def safe_unique_sources(self):
+        if len(set(self.source_ids)) != len(self.source_ids):
+            raise ValueError('preparation TRAIN source IDs must be unique')
+        return self
+
+    def digest(self):return canonical_hash(self)
+
+
+class PreparedBundle(Contract):
+    schema_version: Literal['1']
+    identity: PreparationIdentity
+    payload: ArtifactRef
+    capture_refs: tuple[ArtifactRef, ...]
+
+    def digest(self):return canonical_hash(self)
+
+
+class PreparationCaptureEnvelope(Contract):
+    schema_version: Literal['1']
+    preparation_identity: PreparationIdentity
+    source_id: Nonempty
+    snapshot_ref: ArtifactRef
+    expected_ref: ArtifactRef
+
+
+class PreparationAuthority(Contract):
+    schema_version: Literal['1']
+    bundle_ref: ArtifactRef
+    expected_final_plan_ref: ArtifactRef
+
+
+def _preparation_path(root):
+    root = Path(root)
+    if not root.is_absolute():root = Path.cwd()/root
+
+    for component in (*reversed(root.parents), root):
+        if component.is_symlink():
+            raise LedgerError('preparation root/components must not be symlinks')
+    return Path(os.path.abspath(root))
+
+
+def _preparation_anchor(root):
+
+    root = _preparation_path(root)
+    info = root.stat()
+    if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid()
+            or stat.S_IMODE(info.st_mode) != 0o700):
+        raise LedgerError('preparation root must be private 0700 and owned by effective UID')
+    return canonical_bytes(dict(path=str(root), device=info.st_dev, inode=info.st_ino, uid=info.st_uid))
+
+
+def _preparation_meta(controller, key):
+    row = controller._conn.execute('SELECT value FROM metadata WHERE key=?', ('preparation.'+key,)).fetchone()
+    if row is None:raise LedgerError('preparation metadata missing: '+key)
+    return row['value']
+
+
+def _preparation_model(controller, model, raw):
+    value = model.model_validate_json(raw)
+    if canonical_bytes(value) != raw:
+        raise LedgerError('preparation bytes must be exact canonical contracts')
+    return value
+
+
+def _preparation_capture(controller, identity, source_id, ref):
+
+    from .official_train import ExpectedTrainCapture, OfficialTrainStateOwner
+    from .train_asr import OfficialTrainSnapshot
+    envelope = _preparation_model(controller, PreparationCaptureEnvelope, controller.read_artifact(ref))
+    if envelope.preparation_identity != identity or envelope.source_id != source_id or source_id not in identity.source_ids:
+        raise LedgerError('preparation capture scope differs')
+    raw = controller.read_artifact(envelope.expected_ref)
+    expected = ExpectedTrainCapture(**json.loads(raw))
+    if canonical_bytes(asdict(expected)) != raw:
+        raise LedgerError('expected TRAIN capture bytes differ')
+    snapshot = _preparation_model(controller, OfficialTrainSnapshot, controller.read_artifact(envelope.snapshot_ref))
+    state = controller.read_artifact(snapshot.state_ref)
+    receipt = controller.read_artifact(snapshot.api_receipt_ref)
+    if (expected.source_id != source_id or snapshot.source_id != source_id
+            or expected.producer_identity != OfficialTrainStateOwner.identity
+            or snapshot.producer_identity != expected.producer_identity
+            or snapshot.environment_id != expected.environment_id
+            or expected.runtime_identity != identity.runtime_hash
+            or expected.exclusions_hash != identity.exclusions_hash
+            or expected.data_root_identity != identity.data_root_hash
+            or canonical_hash(snapshot) != expected.snapshot_sha256
+            or canonical_hash(state) != expected.state_sha256
+            or canonical_hash(receipt) != expected.api_receipt_sha256):
+        raise LedgerError('retained TRAIN snapshot/expectation binding differs')
+    return envelope, snapshot, expected
 
 
 class Pricing(Contract):
@@ -534,3 +648,82 @@ class Ledger:
             self._append(record)
         self.rebuild_index()
         return record
+
+
+class ControllerPreparation:
+
+    _preparation_storage = True
+    _transaction = Ledger._transaction
+    _fsync_dir = staticmethod(Ledger._fsync_dir)
+    artifact_path = Ledger.artifact_path
+    read_artifact = Ledger.read_artifact
+    __enter__ = Ledger.__enter__
+    __exit__ = Ledger.__exit__
+
+    def close(self):
+
+
+        with self._mutex:
+            Ledger.close(self)
+
+    @classmethod
+    def create(cls, root: Path, identity: PreparationIdentity) -> ControllerPreparation:
+        return cls(root, identity, create=True)
+
+    @classmethod
+    def open(cls, root: Path, identity: PreparationIdentity) -> ControllerPreparation:
+        return cls(root, identity, create=False)
+
+
+    def _check_owner(self, owner):
+        from .official_train import OfficialTrainStateOwner
+        if type(owner) is not OfficialTrainStateOwner:
+            raise LedgerError('exact official TRAIN state owner required')
+        if (owner._runtime_identity != self.identity.runtime_hash
+                or owner._root_identity != self.identity.data_root_hash
+                or owner._exclusions_hash != self.identity.exclusions_hash
+                or not set(self.identity.source_ids) <= owner._allowed):
+            raise RecipeMismatch('official TRAIN owner configuration differs from preparation')
+
+
+    def restore(self, owner: OfficialTrainStateOwner) -> tuple[OfficialTrainStateBinding, ...]:
+        from .train_asr import OfficialTrainStateBinding
+        with self._mutex:
+            if self._closed:raise LedgerError('controller closed')
+            self._check_owner(owner)
+            _validate_preparation(self,identity=self.identity)
+            rows = self._conn.execute('SELECT * FROM preparation_captures').fetchall()
+            if any(row['state'] != 'complete' for row in rows):raise LedgerError('incomplete capture remains blocked')
+            captures = {row['source_id']:_preparation_capture(self,self.identity,row['source_id'],
+                ArtifactRef.model_validate_json(row['envelope'])) for row in rows}
+            ordered = tuple(captures[source] for source in self.identity.source_ids if source in captures)
+            reconstructed = owner.with_expected_captures(tuple(item[2] for item in ordered))
+            result = tuple(OfficialTrainStateBinding(reconstructed,snapshot,envelope.snapshot_ref)
+                for envelope,snapshot,_ in ordered)
+            for binding in result:binding.verify(binding.snapshot.source_id,binding.snapshot_ref,self)
+            return result
+
+
+    def load_bundle(self) -> PreparedBundle:
+        with self._mutex:
+            if self._closed:raise LedgerError('controller closed')
+            _, _, bundle, _ = _validate_preparation(self,identity=self.identity)
+            if bundle is None:raise LedgerError('preparation has not been sealed')
+            return bundle
+
+    def bind_final_plan(self, plan: RegistryRunPlan) -> PreparationAuthority:
+        plan = RegistryRunPlan.model_validate_json(canonical_bytes(plan))
+        with self._transaction():
+            _, state, bundle, authority = _validate_preparation(self,identity=self.identity)
+            if state != b'sealed' or bundle is None:raise LedgerError('sealed preparation required')
+            if plan.recipe.parameters.get('preparation_seal') != bundle.digest():
+                raise RecipeMismatch('final plan must contain the exact preparation seal')
+            if authority is not None:
+                if self.read_artifact(authority.expected_final_plan_ref) != canonical_bytes(plan):
+                    raise RecipeMismatch('expected final plan is immutable')
+                return authority
+            ref = Ledger.put_artifact(self,canonical_bytes(plan))
+            authority = PreparationAuthority(schema_version='1',
+                bundle_ref=ArtifactRef.model_validate_json(_preparation_meta(self,'bundle')),expected_final_plan_ref=ref)
+            self._conn.execute('INSERT INTO metadata VALUES (?,?)',('preparation.authority',canonical_bytes(authority)))
+            return authority

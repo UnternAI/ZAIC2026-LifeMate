@@ -1,12 +1,17 @@
 from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Mapping, Callable
+from typing import Mapping, Callable, TYPE_CHECKING
 from types import MappingProxyType
 
-from .models import canonical_bytes, canonical_hash
+from .models import CaseVersion, Digest, canonical_bytes, canonical_hash
 from .profiles import RoleModelRegistry, RuntimeFactoryID
+from .config import RecipeConfig
 from .registry_models import RegistryRecipeIdentity, RegistryRunPlan
+
+if TYPE_CHECKING:
+    from .ledger import Ledger
+    from .render import RendererPin
 
 
 def maintained_stack_fingerprint():
@@ -21,7 +26,7 @@ class ProfiledRuntimeInputs:
     cases: Mapping
     criteria_registry: object
     renderer_pin: object
-    env_factory: Callable
+    env_factory: Callable | None
     clients: Mapping | None
     input_bound_factory: Callable
     mode_config: object
@@ -32,6 +37,15 @@ class ProfiledRuntimeInputs:
     proof_ports: Mapping | None = None
     proof_ports_factory: Callable | None = None
     prerequisite_artifacts: Mapping[str,bytes] = field(default_factory=dict)
+    preparation_seal: Digest | None = None
+    case_preparer: Callable[[Ledger, RendererPin, Mapping[str,CaseVersion]], Mapping[str,CaseVersion]] | None = None
+    env_factory_factory: Callable[[Ledger], Callable] | None = None
+
+
+def close_renderer_resources(pin):
+
+    closer=getattr(pin,'close_resources',None)
+    if closer is not None:closer()
 
 
 @dataclass(frozen=True)
@@ -43,9 +57,18 @@ class RuntimeComposition:
     clients: Mapping
 
     async def close(self):
-        for client in self.clients.values():
-            await client.close()
-        self.workflow.ledger.close()
+        try:
+            for client in self.clients.values():await client.close()
+        finally:
+            try:self.workflow.ledger.close()
+            finally:close_renderer_resources(self.renderer_pin)
+
+
+def compose_profiled(recipe, out: Path, *, inputs: ProfiledRuntimeInputs) -> RuntimeComposition:
+    try:return _compose_profiled(recipe,out,inputs=inputs)
+    except BaseException:
+        close_renderer_resources(inputs.renderer_pin)
+        raise
 
 
 REVIEWED_RUNTIME_INPUTS: Mapping[str, ProfiledRuntimeInputs] = MappingProxyType({})

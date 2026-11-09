@@ -13,6 +13,10 @@ KEEP = ["--keep-reasoning"]
 R12 = ["--max-rounds", "12", "--max-calls", "14"]
 
 LOOP = ["--loop-detect", "12,4,512"]
+
+IR = ["--temporal-ir"]
+
+ASR_POST = ["--asr-post", "lam,kem,email,variants"]
 PRESETS: dict[str, tuple[list[str], str]] = {
     "v5d": ([], ""),
     "keep": (KEEP, ""),
@@ -29,10 +33,17 @@ PRESETS: dict[str, tuple[list[str], str]] = {
 
 
     "ship": (KEEP + LOOP, "checks"),
+
+    "v6best": (KEEP + IR, ""),
+
+    "v6ship": (KEEP + IR + LOOP, "checks"),
 }
 DEFAULT = "keep"
+
+ASR_ONLY = {"v6best": ASR_POST, "v6ship": ASR_POST}
 
 
 def resolve(preset: str, track: str, roles_override: str | None = None) -> tuple[list[str], str]:
     flags, roles = PRESETS[preset]
-    return V5D + TRACK[track] + flags, (roles if roles_override is None else roles_override)
+    extra = ASR_ONLY.get(preset, []) if track == "asr" else []
+    return V5D + TRACK[track] + flags + extra, (roles if roles_override is None else roles_override)

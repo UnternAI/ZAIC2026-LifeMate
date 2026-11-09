@@ -1,0 +1,131 @@
+from __future__ import annotations
+
+import json
+from collections.abc import Sequence
+from typing import TYPE_CHECKING
+
+from lmgen.harness.adapter import HarnessAgent, RenderSpec, tool_map_from_catalog
+from lmgen.providers.base import replay_assistant
+from lmgen.schemas.work import PublicSession, RoundCapture, Turn
+
+if TYPE_CHECKING:
+    from lmgen.providers.codec import ToolNameCodec
+
+
+def _wire_call(call_id: str, name: str, arguments: dict, codec: ToolNameCodec) -> dict:
+    return {"id": call_id, "type": "function",
+            "function": {"name": codec.to_wire(name), "arguments": json.dumps(arguments, ensure_ascii=False)}}
+
+
+def _current_user(messages: list[dict]) -> int:
+
+    for i in range(len(messages) - 1, -1, -1):
+        if messages[i]["role"] == "user":
+            return i
+    raise ValueError("capture has no user message")
+
+
+def _wire_history(messages: list[dict], codec: ToolNameCodec, *, replay: bool) -> list[dict]:
+
+    out, pending, n = [], [], 0
+    for m in messages:
+        if m["role"] == "assistant" and m.get("tool_calls"):
+            calls = []
+            for tc in m["tool_calls"]:
+                calls.append(_wire_call(f"h{n}", tc["function"]["name"], tc["function"]["arguments"], codec))
+                n += 1
+            pending = [c["id"] for c in calls]
+            out.append({"role": "assistant", "content": m.get("content") or "", "tool_calls": calls})
+        elif m["role"] == "tool":
+            if not pending:
+                raise ValueError("history tool result without a preceding tool call")
+            out.append({"role": "tool", "tool_call_id": pending.pop(0), "content": m["content"]})
+        else:
+            out.append({"role": m["role"], "content": m["content"]})
+        if replay and out[-1]["role"] == "assistant":
+            out[-1]["reasoning_content"] = ""
+    return out
+
+
+def _turn_message(turn: Turn, codec: ToolNameCodec) -> dict:
+
+    if turn.raw_message is not None:
+        return replay_assistant(turn.raw_message)
+    msg = {"role": "assistant", "content": "", "reasoning_content": turn.note or ""}
+    if turn.call is not None:
+        msg["tool_calls"] = [_wire_call(f"s{turn.round}", turn.call["name"], turn.call["arguments"], codec)]
+    return msg
+
+
+def teacher_messages(capture: RoundCapture, prior: Sequence[Turn], codec: ToolNameCodec, suffix: str) -> list[dict]:
+
+    msgs = capture.messages
+    if not msgs or msgs[0]["role"] != "system":
+        raise ValueError("capture must start with the harness system message")
+    cur = _current_user(msgs)
+    out = [{"role": "system", "content": msgs[0]["content"] + ("\n\n" + suffix if suffix else "")}]
+    out += _wire_history(msgs[1:cur], codec, replay=True)
+    out.append({"role": "user", "content": msgs[cur]["content"]})
+    turns, pending = iter(prior), []
+    for m in msgs[cur + 1:]:
+        if m["role"] == "assistant":
+            turn = next(turns, None)
+            if turn is None:
+                raise ValueError(f"capture round {capture.round} has more assistant turns than prior turns")
+            wire = _turn_message(turn, codec)
+            pending = [tc["id"] for tc in wire.get("tool_calls") or []]
+            out.append(wire)
+        elif m["role"] == "tool":
+            if not pending:
+                raise ValueError("tool result without a pending tool_call_id (a prior raw_message lost its call)")
+            out.append({"role": "tool", "tool_call_id": pending.pop(0), "content": m["content"]})
+        else:
+            out.append({"role": m["role"], "content": m["content"]})
+    if next(turns, None) is not None:
+        raise ValueError(f"capture round {capture.round} has fewer assistant turns than prior turns")
+    if pending:
+        raise ValueError("a prior tool call has no tool result in the capture")
+    return out
+
+
+def teacher_tools(capture: RoundCapture, codec: ToolNameCodec) -> list[dict]:
+
+    return codec.wire_tools(capture.tools)
+
+
+def critic_messages(public: PublicSession, spec: RenderSpec, codec: ToolNameCodec, prompt: str) -> list[dict]:
+
+    agent = HarnessAgent(spec, tool_map_from_catalog(public.catalog), llm_stub=_NoRender())
+    msgs, tools = agent.messages(agent.start(public, _NoEnv()))
+    packet = {
+        "assistant_system_prompt": msgs[0]["content"],
+        "tools": codec.wire_tools(tools),
+        "conversation": _wire_history(msgs[1:], codec, replay=False),
+    }
+    return [{"role": "system", "content": prompt},
+            {"role": "user", "content": json.dumps(packet, ensure_ascii=False, indent=1)}]
+
+
+class _NoRender:
+
+
+    def render(self, *args, **kwargs) -> str:
+        raise RuntimeError("critic view is not rendered")
+
+    def count_tokens(self, text: str) -> int:
+        raise RuntimeError("critic view is not rendered")
+
+
+class _NoEnv:
+
+
+    def validate(self, name: str, arguments: dict | None = None) -> dict:
+        raise RuntimeError("critic has no environment")
+
+    call = validate
+
+    def get_tool_calls(self) -> list[dict]:
+        return []
+
+    def get_state_hash(self) -> str:
+        raise RuntimeError("critic has no environment")

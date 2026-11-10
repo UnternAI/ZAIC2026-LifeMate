@@ -7,6 +7,7 @@ from unittest.mock import patch
 from modules.agent.tri_v75 import TriV75Agent, public_input
 from modules.agent.v75.backend import repeated_ngram
 from modules.agent.v75.harness import Agent as Harness, AgentConfig
+from modules.agent.v75.prompt import RULES, RULES_BY_NAME
 from modules.asr.user_speech import attach_blocks
 
 
@@ -36,6 +37,12 @@ class FakeEnv:
 
 
 class V75ContractTests(unittest.TestCase):
+
+
+    def _pay_sample(self):
+        item = with_blocks(sample())
+        item["context"]["installed_apps"]["pay"] = {"tools": ["pay.transfer"]}
+        return item
 
 
     def test_missing_asr_never_uses_audio_text(self):

@@ -26,6 +26,7 @@ class AgentConfig:
     max_review: int = 1
     gates: frozenset = frozenset()
 
+    ask_all_required: bool = True
     keep_reasoning: bool = False
     app_block: bool = False
     rules: str = "v1"
@@ -102,10 +103,17 @@ class Agent:
     def _fix_ask(self, args: dict) -> dict:
 
         tool, ps = args.get("tool_name"), args.get("params")
-        props = list(((self.catalog.get(tool, {}).get("parameters") or {}).get("properties") or {}))
+        schema = (self.catalog.get(tool, {}).get("parameters") or {})
+        props = schema.get("properties") or {}
+        required = schema.get("required") or []
         if not props or not isinstance(ps, list):
             return args
-        keep = [p for p in ps if p in props] or ps
+        keep = [p for p in ps if p in props] or list(ps)
+        if self.cfg.ask_all_required:
+            if required:
+                req = set(required)
+                keep = [p for p in keep if p in req]
+            return {**args, "params": keep}
         return {**args, "params": keep[:1]}
 
     def _unseen_ref(self, ep: Episode, name: str, args: dict) -> str | None:

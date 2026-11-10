@@ -1,7 +1,10 @@
 from __future__ import annotations
 import re, sys, unicodedata
 from pathlib import Path
-import textnorm_frozen as tn
+if __package__:
+    from . import textnorm_frozen as tn
+else:
+    import textnorm_frozen as tn
 
 
 def _strip(t):

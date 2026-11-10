@@ -1,9 +1,28 @@
 from __future__ import annotations
 import hashlib
+from copy import deepcopy
 from . import textnorm as tn
 from . import equiv
 
 SOURCES = ('main', 'alt_plain', 'alt_whisper')
+
+
+def attach_blocks(sample: dict, hypotheses: dict, *, rule_safety=False) -> dict:
+
+    result = deepcopy(sample)
+    turns = [h for h in result.get('history', []) if h.get('role') == 'user'] + [result]
+    audios = [turn['audio'] for turn in turns]
+    if len(set(audios)) != len(audios):
+        raise ValueError('Duplicate audio within a session')
+    for i, turn in enumerate(turns):
+        hyps = hypotheses.get(turn['audio'], {})
+        if any(not isinstance(hyps.get(src), str) for src in ('main', 'alt_whisper')):
+            raise ValueError('Every audio needs main and alt_whisper hypotheses')
+        block = build(hyps, safe=rule_safety)
+        if not coverage_ok(block):
+            raise ValueError('ASR alignment coverage failed')
+        turn['user_speech'] = render(block, history=i < len(turns) - 1)
+    return result
 
 
 def toks(text: str) -> list[str]:

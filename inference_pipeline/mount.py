@@ -8,7 +8,11 @@ def resolve_data_mount(data_dir: Path) -> tuple[Path, str]:
 
     data_dir = Path(data_dir)
     direct = sorted(data_dir.glob("*_tools_catalog.json"))
-    nested = sorted(path for path in data_dir.glob("*/*_tools_catalog.json") if path.is_file())
+    nested = [] if direct else sorted(
+        path for directory in data_dir.iterdir()
+        if not directory.name.endswith("_environment") and directory.is_dir()
+        for path in directory.glob("*_tools_catalog.json") if path.is_file()
+    )
     catalog = (direct or nested or [None])[0]
     if catalog is None:
         raise FileNotFoundError(f"no *_tools_catalog.json under {data_dir}")

@@ -61,37 +61,14 @@ def load_catalog_with_apps(split: str) -> dict[str, dict]:
     return out
 
 
-def load_asr_cache(paths: str) -> dict:
-
-    out = {}
-    for p in (s.strip() for s in paths.split(",") if s.strip()):
-        with open(p, encoding="utf-8") as f:
-            for line in f:
-                if line.strip():
-                    r = json.loads(line)
-                    if "user_speech" in r:
-                        out[(str(r["id"]), r["audio"])] = r["user_speech"]
-                    else:
-                        out[r["audio"]] = r["text"]
-    return out
-
-
-def cache_lookup(cache: dict, sample: dict) -> dict[str, str]:
-    sid = str(sample["id"])
-    out = {}
-    for p in user_audio_paths(sample):
-        v = cache.get((sid, p), cache.get(p))
-        if v is not None:
-            out[p] = v
-    return out
-
-
 class V75Agent(Agent):
 
 
     def __init__(self, cfg: V75Config | None = None, llm=None, transcriber=None):
         self.cfg = cfg or V75Config.from_env()
         self.llm = llm
+        self.backend = None
+        self.live_asr = False
         self.transcriber = transcriber
         self.asr_evidence_status = 'legacy'
         self.catalog: dict[str, dict] = {}
@@ -109,19 +86,27 @@ class V75Agent(Agent):
         if self.llm is None:
             self.llm = self._build_llm()
         if self.transcriber is None:
-            self.transcriber = self._default_transcriber(split)
+            from modules.asr import transcriber_for_split
 
+            self.transcriber = (transcriber_for_split(split, rule_safety=True)
+                                if self.cfg.asr_rule_safety else transcriber_for_split(split))
+            self.live_asr = True
 
-    def run(self, sample: dict, env) -> None:
-        t0 = time.perf_counter()
-        ep = self.start(sample, env, self.texts_for(sample))
-        if self.trace_full:
-            self.episodes.append(ep)
-        while not ep.done:
-            if self.cfg.deadline_s and time.perf_counter() - t0 > self.cfg.deadline_s:
-                ep.error, ep.done = "deadline", True
-                break
-            self.round([ep])
+    def _build_llm(self):
+        from modules.llm.vllm_local import LocalBackend
+
+        from .llm import BudgetForcing, TemporalIR
+
+        self.backend = LocalBackend(
+            REPO_ROOT / "weights" / "Qwen3.5-4B-v75", self.cfg.max_model_len,
+            self.cfg.max_new_tokens, self.cfg.thinking, seed=int(os.environ.get("V75_SEED", "0")),
+        )
+        llm = self.backend
+        if self.cfg.temporal_ir:
+            llm = TemporalIR(llm, spoken=self.cfg.temporal_ir_spoken)
+        if self.cfg.think_budget:
+            llm = BudgetForcing(llm, self.cfg.think_budget, self.cfg.action_budget, loop=self.cfg.loop_detect)
+        return llm
 
 
     def _render(self, ep: Episode) -> str | None:

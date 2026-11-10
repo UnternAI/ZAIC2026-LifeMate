@@ -40,11 +40,19 @@ def classify_source(
     return "asr" if "<user_speech>" in first else "text"
 
 
+def _user_chunk_is_tool_call_json(chunk: str) -> bool:
+
+    s = chunk.lstrip()
+    return s.startswith("{") and '"name"' in s
+
+
 def _prompt_has_packaged_speech(prompt: str) -> bool:
     for m in USER_TURN.finditer(prompt):
         start = m.end()
         end = prompt.find("<|im_end|>", start)
         chunk = prompt[start:end] if end >= 0 else prompt[start:]
+        if _user_chunk_is_tool_call_json(chunk):
+            continue
         if ASR_TAG.search(chunk):
             return True
     return False
@@ -121,18 +129,38 @@ def main(argv: list[str] | None = None) -> int:
         help="Data root; uses train/train_tools_catalog.json when --tools-catalog omitted.",
     )
     args = ap.parse_args(argv)
-    catalog = args.tools_catalog
-    if catalog is None and args.data_root is not None:
+    hammer_requested = args.tools_catalog is not None or args.data_root is not None
+    if args.tools_catalog is not None:
+        catalog = args.tools_catalog
+    elif args.data_root is not None:
         catalog = args.data_root / "train" / "train_tools_catalog.json"
-    detect_hammer = catalog is not None and catalog.is_file()
-    tool_names = load_train_tool_names(catalog) if detect_hammer else None
+    else:
+        catalog = None
+
+    tool_names: set[str] | None = None
+    detect_hammer = False
+    if hammer_requested:
+        assert catalog is not None
+        if not catalog.is_file():
+            print(f"error: tools catalog not found or not a file: {catalog}", file=sys.stderr)
+            return 1
+        try:
+            tool_names = load_train_tool_names(catalog)
+        except OSError as exc:
+            print(f"error: cannot read tools catalog {catalog}: {exc}", file=sys.stderr)
+            return 1
+        except json.JSONDecodeError as exc:
+            print(f"error: invalid JSON in tools catalog {catalog}: {exc}", file=sys.stderr)
+            return 1
+        detect_hammer = True
+
     counts = count_rows(
         _read_jsonl(args.input),
         fix_user_speech=args.fix_user_speech,
         train_tool_names=tool_names,
         detect_hammer=detect_hammer,
     )
-    if not detect_hammer:
+    if not hammer_requested:
         counts["hammer_note"] = (
             "hammer not detected without --tools-catalog or --data-root; asr_train equals asr_all"
         )

@@ -268,8 +268,18 @@ class Config(_Cfg):
         return self.providers[self.resolve_alias(name)]
 
     def config_hash(self) -> str:
-        domains = (CONFIGS / "domains.yaml").read_bytes()
-        return canonical_hash({"cfg": self.model_dump(mode="json"), "domains_yaml": domains.decode("utf-8")})
+        return canonical_hash({"cfg": self.model_dump(mode="json")})
+
+
+def domains_yaml_hash(path: Path | None = None) -> str:
+
+    p = CONFIGS / "domains.yaml" if path is None else Path(path)
+    return canonical_hash(yaml.safe_load(p.read_text(encoding="utf-8")))
+
+
+def c2_families_scope(config_hash: str, domains_path: Path | None = None) -> str:
+
+    return canonical_hash((config_hash, domains_yaml_hash(domains_path)))[:16]
 
 
 def _merge(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:

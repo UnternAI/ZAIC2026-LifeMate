@@ -268,7 +268,8 @@ class Config(_Cfg):
         return self.providers[self.resolve_alias(name)]
 
     def config_hash(self) -> str:
-        return canonical_hash(self.model_dump(mode="json"))
+        domains = (CONFIGS / "domains.yaml").read_bytes()
+        return canonical_hash({"cfg": self.model_dump(mode="json"), "domains_yaml": domains.decode("utf-8")})
 
 
 def _merge(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:

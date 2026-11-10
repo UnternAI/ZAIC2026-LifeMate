@@ -20,8 +20,47 @@ def _names_are_exact(params, required) -> bool:
     return len(params) == len(set(params)) == len(expected) and set(params) == expected
 
 
-def ask_shape_rejected(params, required, *, allow_multi: bool = False, ask_all_required: bool = False) -> bool:
+def underivable_target(schema: dict, derivable) -> tuple[set[str], tuple[frozenset[str], ...]]:
+
+    known = set(derivable)
+    required = schema.get("required") or []
+    needed = {name for name in required if isinstance(name, str) and name not in known}
+    groups = []
+    raw = schema.get("x-one-of") or []
+    if isinstance(raw, list):
+        for group in raw:
+            if not isinstance(group, (list, tuple)):
+                continue
+            names = frozenset(key for key in group if isinstance(key, str))
+            if names and names.isdisjoint(known):
+                groups.append(names)
+    return needed, tuple(groups)
+
+
+def _cover_rejected(params, required, groups) -> bool:
+    if not isinstance(params, list) or not all(isinstance(name, str) for name in params):
+        return True
+    if len(params) != len(set(params)):
+        return True
+    chosen = set(params)
+    required = set(required)
+    if not required <= chosen:
+        return True
+    extra = set(chosen)
+    for group in groups:
+        hit = chosen & set(group)
+        if len(hit) != 1:
+            return True
+        extra -= hit
+    extra -= required
+    return bool(extra)
+
+
+def ask_shape_rejected(params, required, *, allow_multi: bool = False, ask_all_required: bool = False,
+                       groups=()) -> bool:
     if ask_all_required:
+        if groups:
+            return _cover_rejected(params, required, groups)
         return not _names_are_exact(params, required)
     if not isinstance(params, list):
         return True

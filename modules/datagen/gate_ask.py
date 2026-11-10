@@ -10,7 +10,7 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .ask_shape import ask_count_rejected, ask_shape_rejected, askable_names
+from .ask_shape import ask_count_rejected, ask_shape_rejected, askable_names, underivable_target
 from .rule4 import ASK_ALL_REQUIRED
 
 ASK_TOOL = "sys.ask_missing_info"
@@ -51,6 +51,7 @@ class ToolSpec:
     kind: str
     params: dict[str, ParamSpec]
     askable: frozenset[str]
+    ask_schema: dict
 
 
 @dataclass(frozen=True)
@@ -112,7 +113,13 @@ def _tool_spec(fn: dict) -> ToolSpec | None:
     for key, spec in props.items():
         if isinstance(key, str) and isinstance(spec, dict):
             params[key] = _param_spec(key, spec)
-    return ToolSpec(name=name, kind=_kind(description), params=params, askable=frozenset(askable_names(schema)))
+    required = schema.get("required") if isinstance(schema.get("required"), list) else []
+    one_of = schema.get("x-one-of") if isinstance(schema.get("x-one-of"), list) else []
+    ask_schema = {"required": list(required), "x-one-of": one_of}
+    return ToolSpec(
+        name=name, kind=_kind(description), params=params,
+        askable=frozenset(askable_names(schema)), ask_schema=ask_schema,
+    )
 
 
 def _parse_tools(system: str) -> dict[str, ToolSpec]:
@@ -551,11 +558,12 @@ def judge_text(text: str, config: AskGate | None = None) -> Verdict:
                 reasons.append("ask_derivable")
                 break
         if config.ask_all_required and isinstance(params, list):
-            missing = {
+            derivable = {
                 name for name in tool.askable
-                if not _param_derivable(tool.params.get(name), tool_name, parsed, config)
+                if _param_derivable(tool.params.get(name), tool_name, parsed, config)
             }
-            if ask_shape_rejected(params, missing, ask_all_required=True):
+            needed, groups = underivable_target(tool.ask_schema, derivable)
+            if ask_shape_rejected(params, needed, ask_all_required=True, groups=groups):
                 reasons.append("ask_incomplete")
     ordered = tuple(reason for reason in REASON_ORDER if reason in reasons)
     summary = _one_line(
@@ -587,7 +595,8 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--holdout-frac", type=float, default=0.2)
     parser.add_argument("--gate", choices=("on", "off"), help="on blocks rows; off is the default and blocks none")
     parser.add_argument("--enabled", action="store_true", help="turn the gate on; same as --gate on")
-    parser.add_argument("--allow-multi", action="store_true", help="allow more than one required parameter")
+    parser.add_argument("--allow-multi", action="store_true",
+                        help="refused until the inference prompt supports more than one parameter name")
     parser.add_argument("--ask-all-required", action="store_true",
                         help="ask every missing underivable required parameter; default off")
     parser.add_argument("--derivable-candidates", type=int, default=1,
@@ -608,6 +617,10 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if args.gate == "off" and args.enabled:
         print("--gate off conflicts with --enabled", file=sys.stderr)
+        return 2
+    if args.allow_multi:
+        print("--allow-multi is refused until the inference prompt supports more than one parameter name",
+              file=sys.stderr)
         return 2
     source = Path(args.input)
     dest = Path(args.out)

@@ -32,6 +32,7 @@ def _load_ask_shape():
 _ask_shape = _load_ask_shape()
 ask_shape_rejected = _ask_shape.ask_shape_rejected
 askable_names = _ask_shape.askable_names
+underivable_target = _ask_shape.underivable_target
 
 TZ = timezone(timedelta(hours=7))
 
@@ -48,6 +49,22 @@ class Checker:
         self.ask_all_required = bool(ask_all_required)
         self.kinds = {t["name"]: t["kind"] for a in cat["apps"] for t in a["tools"]}
         self.specs = {t["name"]: t for a in cat["apps"] for t in a["tools"]}
+
+    def _ask_rejected(self, case: Case, calls: list, installed: list[str]) -> bool:
+        asks = [i for i, c in enumerate(calls) if c["name"] == ASK]
+        if not asks:
+            return False
+        arguments = calls[asks[-1]]["arguments"]
+        schema = (self.specs.get(arguments.get("tool_name"), {}).get("parameters") or {})
+        if self.ask_all_required:
+            derivable = set(case.meta.get("derivable") or ())
+            needed, groups = underivable_target(schema, derivable)
+        else:
+            needed, groups = askable_names(schema), ()
+        return (asks != [len(calls) - 1] or arguments.get("tool_name") not in installed
+                or ask_shape_rejected(
+                    arguments.get("params"), needed, allow_multi=self.allow_multi_ask,
+                    ask_all_required=self.ask_all_required, groups=groups))
 
     def replay(self, env: dict, calls: list):
         s = self.zt.Session("x", copy.deepcopy(env), self.cat)
@@ -82,15 +99,8 @@ class Checker:
             if self.kinds.get(c["name"]) == "read":
                 app_seen[c["name"].split(".")[0]] += json.dumps(r, ensure_ascii=False)
         asks = [i for i, c in enumerate(calls) if c["name"] == ASK]
-        if asks:
-            a = calls[asks[-1]]["arguments"]
-            params = self.specs.get(a["tool_name"], {}).get("parameters") or {}
-            req = askable_names(params)
-            if (asks != [len(calls) - 1] or a["tool_name"] not in installed
-                    or ask_shape_rejected(
-                        a["params"], req, allow_multi=self.allow_multi_ask,
-                        ask_all_required=self.ask_all_required)):
-                return "ask_format", {}
+        if self._ask_rejected(case, calls, installed):
+            return "ask_format", {}
         if case.behaviour == "ask" and not asks:
             return "ask_missing", {}
         if case.behaviour == "empty" and calls:

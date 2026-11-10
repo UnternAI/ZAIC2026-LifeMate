@@ -20,6 +20,14 @@ def _names_are_exact(params, required) -> bool:
     return len(params) == len(set(params)) == len(expected) and set(params) == expected
 
 
+def incomplete_target(schema: dict, derivable) -> tuple[set[str], tuple[frozenset[str], ...]]:
+
+    required = schema.get("required") or []
+    needed = {name for name in required if isinstance(name, str)}
+    _, groups = underivable_target(schema, derivable)
+    return needed, groups
+
+
 def underivable_target(schema: dict, derivable) -> tuple[set[str], tuple[frozenset[str], ...]]:
 
     known = set(derivable)

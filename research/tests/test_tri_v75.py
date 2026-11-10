@@ -45,6 +45,10 @@ class V75ContractTests(unittest.TestCase):
         return item
 
 
+    def test_ask_all_required_defaults_false(self):
+        self.assertFalse(AgentConfig().ask_all_required)
+
+
     def test_missing_asr_never_uses_audio_text(self):
         obj, _ = agent([])
         with self.assertRaisesRegex(ValueError, "ASR_PROVIDER"):

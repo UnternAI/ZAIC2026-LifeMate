@@ -1,7 +1,9 @@
 """Reusable sample-level ASR. No agent, ToolEnv, label access or implicit corpus reads."""
 import ast
+import os
 from copy import deepcopy
 import json
+from pathlib import Path
 
 from .audio import load_audio, safe_path
 from .gip import GipConfig, GipDecoder
@@ -55,12 +57,16 @@ class ASRPipeline:
         self.gip = gip_decoder if gip_decoder is not None else GipDecoder(gip_model, gip_config or GipConfig(), rule_safety=rule_safety)
         self.whisper = whisper_decoder if whisper_decoder is not None else WhisperDecoder(whisper_model, whisper_batch_size, rule_safety=rule_safety)
 
-    def transcribe(self, sample, audio_root):
+    def transcribe(self, sample, audio_root, *, mounted_split=False):
         item = inference_item(sample)
         audios = [h["audio"] for h in item["history"] if h["role"] == "user"] + [item["audio"]]
         if len(set(audios)) != len(audios):
             raise ValueError("Duplicate audio within a session")
         paths = [safe_path(audio_root, audio) for audio in audios]
+        if mounted_split:
+            audio_dir = Path(audio_root).resolve() / "audio"
+            if any(not path.is_relative_to(audio_dir) for path in paths):
+                raise ValueError("ASR path must be under the mounted split's audio directory")
         waves = [load_audio(path) for path in paths]
         gip = self.gip.transcribe(waves, item)
         whisper = self.whisper.transcribe(waves)
@@ -78,7 +84,7 @@ class ASRPipeline:
     def for_agent(self, audio_root):
         """Callback accepted by V75Agent: sample -> {audio: user_speech block}."""
         def transcriber(sample):
-            return {row["audio"]: row["user_speech"] for row in self.transcribe(sample, audio_root)}
+            return {row["audio"]: row["user_speech"] for row in self.transcribe(sample, audio_root, mounted_split=True)}
         if self.rule_safety:
             transcriber.asr_evidence_format = 'raw_preserving_v1'
         return transcriber
@@ -105,3 +111,13 @@ class ASRPipeline:
                 files.append(dict(file=n, bytes=p.stat().st_size, sha256=sha256(p)))
             receipts[name] = {"model_dir": str(directory), "files": files, "scope": "current runtime file bytes"}
         return receipts
+
+
+def transcriber_for_split(split: str, *, rule_safety=False):
+    """Load the selected local checkpoints once and bind the mounted split."""
+    from common.env import REPO_ROOT, data_root
+
+    weights = REPO_ROOT / "weights"
+    gip = os.environ.get("ASR_GIP_DIR") or weights / "gipformer_v3_a7"
+    whisper = os.environ.get("ASR_WHISPER_DIR") or weights / "whisper_ft_all_v2_20261106"
+    return ASRPipeline(gip, whisper, rule_safety=rule_safety).for_agent(data_root() / split)

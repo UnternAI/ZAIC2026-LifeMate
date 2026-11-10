@@ -178,6 +178,9 @@ def parse_run_plan(payload: bytes) -> RunPlan | RegistryRunPlan:
     data = strict_json(payload)
     if isinstance(data, dict) and 'schema_version' not in data:
         return RunPlan.model_validate(data)
+    if isinstance(data, dict) and data.get('schema_version') == '3':
+        from .job_models import JobRunPlan
+        return JobRunPlan.model_validate(data)
     _VersionHeader.model_validate(data)
     return RegistryRunPlan.model_validate(data)
 
@@ -192,6 +195,12 @@ def parse_dispatch_receipt(payload: bytes) -> DispatchReceipt | RegistryDispatch
 
 
 def record_identity(record) -> str:
+    from .job_models import JobCandidateRecord
+    from .job_runtime_models import CandidateDispositionRecord
+    if isinstance(record, CandidateDispositionRecord):
+        return 'candidate_disposition:' + canonical_hash(record)
+    if isinstance(record, JobCandidateRecord):
+        return record.identity()
     if isinstance(record, StudentCaptureRecord):
         return 'student_capture:' + record.capture_id
     if isinstance(record, AgentCallRecord):
@@ -219,7 +228,7 @@ class VerifiedProviderCapture(Contract):
     generation: dict[str, JsonValue] | None
     continuation: bytes | None
     native_reasoning: bytes | None
-    termination: Literal['stop', 'length', 'error', 'empty']
+    termination: Literal['stop', 'tool_calls', 'length', 'error', 'empty']
     usage: Usage | None
 
 

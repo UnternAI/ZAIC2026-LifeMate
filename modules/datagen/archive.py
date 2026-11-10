@@ -13,6 +13,8 @@ from .registry_models import (PreparedRequest, ProfiledAgentCallRecord, StudentC
     RegistryInputTokenBound, RegistryDispatchReceipt, RegistryRunPlan, RequestProvenance,
     parse_dispatch_receipt, parse_run_plan)
 from .profiles import RoleModelRegistry
+from .job_models import JobRunPlan, JobCandidateRecord
+from .job_runtime_models import CandidateDispositionRecord
 
 
 class _Stage(Contract):
@@ -73,7 +75,7 @@ class RunArchive:
         if value.get('type')=='l3_episode_verification':self._walk(_EpisodeVerification.model_validate(value))
         elif value.get('type')=='l3_student_compatibility':self._walk(_CompatibilityIndex.model_validate(value))
         elif value.get('record_type')=='runtime_checkpoint':self._walk(_Checkpoint.model_validate(value))
-        elif value.get('record_type') in {'agent_call','student_capture','case','attempt','audit','disposition','release'}:
+        elif value.get('record_type') in {'agent_call','student_capture','case','attempt','audit','disposition','release','job_candidate','candidate_disposition'}:
             self._walk(parse_record(raw))
         elif value.get('purpose')=='reference_evaluation' and 'observations' in value:self._walk(ReferenceReceipt.model_validate(value))
         elif {'call_id','executed','raw_result_ref','state_transition'}<=value.keys():
@@ -110,10 +112,15 @@ class RunArchive:
     def releases(self):return tuple(r for r in self.records if isinstance(r,ReleaseManifest))
     def audit(self):
         self._closure()
-        dispositions={r.slot_id:r for r in self.records if r.record_type=='disposition'}
+        dispositions={r.slot_id:r for r in self.records if r.record_type in {'disposition','candidate_disposition'}}
         counts={k:sum(r.disposition==k for r in dispositions.values()) for k in ('accepted','rejected','blocked_infra','unsent')}
         counts['unsent']+=len(set(self.plan.planned_slot_ids)-set(dispositions))
         for release in self.releases():self.complete_release(release)
+        if isinstance(self.plan,JobRunPlan):
+            self._candidate_membership(dispositions)
         return {'run_id':self.plan.run_id,'recipe_hash':self.plan.recipe.digest(),'planned':len(self.plan.planned_slot_ids),
             **counts,'records':len(self.records),'materialized_releases':len(self.releases()),
-            'audit_scope':'immutable archive integrity and complete materialized release membership; no new live certification'}
+            'candidate_records':sum(isinstance(r,JobCandidateRecord) for r in self.records),
+            'audit_scope':('candidate archive integrity; not AES episode verification or SFT release'
+                if isinstance(self.plan,JobRunPlan) else
+                'immutable archive integrity and complete materialized release membership; no new live certification')}

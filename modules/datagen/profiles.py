@@ -62,6 +62,37 @@ class ParameterPolicy(DigestContract):
         return data
 
 
+class JobParameterPolicy(ParameterPolicy):
+
+    schema_version: Literal['3']
+    protocol: Literal['native_tool', 'structured_json', 'raw_text']
+    purpose: Literal['teacher_step', 'utterance_writer', 'diagnostic']
+    omitted_parameters: tuple[Literal['thinking', 'temperature', 'reasoning_effort'], ...]
+    protocol_evidence_hash: Digest
+    writer_variant: Literal['explicit_sampling', 'provider_defaults'] | None = None
+
+    @model_validator(mode='after')
+    def exact_variant(self):
+        if len(set(self.omitted_parameters)) != len(self.omitted_parameters):
+            raise ValueError('omitted parameter names must be unique')
+        if self.purpose not in {'diagnostic','utterance_writer'} and self.omitted_parameters:
+            raise ValueError('teacher variants require explicit parameters')
+        if self.purpose == 'utterance_writer':
+            if self.protocol not in {'structured_json','raw_text'}:
+                raise ValueError('writer requires structured JSON')
+            if self.writer_variant == 'explicit_sampling':
+                if self.protocol != 'structured_json' or self.temperature != 1 or self.thinking != 'disabled' or self.omitted_parameters:
+                    raise ValueError('sampled writer requires temperature one and disabled thinking')
+            elif self.writer_variant == 'provider_defaults':
+                if set(self.omitted_parameters) != {'thinking','temperature','reasoning_effort'}:
+                    raise ValueError('default writer must omit all sampling/thinking controls')
+            else:
+                raise ValueError('writer requires an explicit reviewed variant')
+        elif self.writer_variant is not None:
+            raise ValueError('writer variant cannot select another job purpose')
+        return self
+
+
 class DatedEvidence(ProfileIdentity):
     evidence_id: Nonempty
     source_ids: Annotated[tuple[Nonempty, ...], Field(min_length=1)]
@@ -97,7 +128,7 @@ class TariffEvidence(DatedEvidence):
 
 class RoleModelProfile(ProfileIdentity):
     permitted_roles: Annotated[tuple[Role, ...], Field(min_length=1)]
-    parameters: ParameterPolicy
+    parameters: JobParameterPolicy | ParameterPolicy
     input_capacity: Annotated[int, Field(gt=0, strict=True)]
     max_output_tokens: Annotated[int, Field(gt=0, strict=True)]
     capability: CapabilityEvidence

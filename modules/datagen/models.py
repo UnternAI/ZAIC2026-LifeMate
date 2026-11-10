@@ -431,6 +431,14 @@ def parse_record(payload: bytes) -> PersistenceRecord | ProfiledAgentCallRecord 
 
     from .gates import strict_json
     data = strict_json(payload)
+    if isinstance(data, dict) and data.get('schema_version') == '3':
+        from .job_models import JobCandidateRecord
+        from .job_runtime_models import CandidateDispositionRecord
+        if data.get('record_type') == 'job_candidate':
+            return JobCandidateRecord.model_validate(data)
+        if data.get('record_type') == 'candidate_disposition':
+            return CandidateDispositionRecord.model_validate(data)
+        raise ValueError('unsupported job persistence record')
     if isinstance(data, dict) and data.get('schema_version') == '2':
         from .registry_models import parse_registry_record
         return parse_registry_record(payload)

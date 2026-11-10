@@ -18,6 +18,18 @@ def apply_ceiling_overrides(recipe, *, requests=None, tokens=None, usd=None):
 
 def main(argv=None, *, runtime_factory=None, report_factory=None):
     arguments=list(sys.argv[1:] if argv is None else argv)
+
+    recipe_arg = next((arguments[i + 1] for i, value in enumerate(arguments[:-1]) if value == '--recipe'), None)
+    recipe_arg = recipe_arg or next((value.split('=', 1)[1] for value in arguments if value.startswith('--recipe=')), None)
+    if recipe_arg is not None:
+        from .job_config import is_job_recipe
+        try:
+            supplied_job = is_job_recipe(recipe_arg)
+        except (ValueError, OSError) as exc:
+            print(str(exc), file=sys.stderr); return 2
+        if supplied_job:
+            from .job_operator import main as job_main
+            return job_main(arguments)
     if any(x=='--inputs' or x.startswith('--inputs=') for x in arguments) or (arguments and arguments[0]=='prepare'):
         from .operator import main as operator_main
         return operator_main(arguments)

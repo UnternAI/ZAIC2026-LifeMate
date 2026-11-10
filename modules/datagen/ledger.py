@@ -21,6 +21,8 @@ from .models import (AgentCallRecord, AgentError, ArtifactRef, AttemptRecord, Au
     PersistenceRecord, ReleaseManifest, RunPlan, SolverAttempt, canonical_bytes, canonical_hash, parse_record)
 
 from .profiles import RoleModelRegistry, EvidenceVerificationError
+from .job_models import JobRunPlan, JobCandidateRecord
+from .job_runtime_models import CandidateDispositionRecord
 from .registry_models import (RegistryRunPlan, RegistryDispatchReceipt, RegistryInputTokenBound,
     PreparedRequest, RequestProvenance, ProfiledAgentCallRecord, StudentCaptureRecord,
     parse_run_plan, parse_dispatch_receipt, record_identity)
@@ -208,7 +210,7 @@ class ReconciliationReport(Contract):
     blocked_slots: tuple[str, ...]
     unsent_slots: tuple[str, ...]
     closed: bool
-    dispositions: tuple[DispositionRecord, ...]
+    dispositions: tuple[DispositionRecord | CandidateDispositionRecord, ...]
     admission_halted: bool = False
     halt_reason: str | None = None
     halt_evidence_refs: tuple[ArtifactRef, ...] = ()
@@ -364,7 +366,13 @@ class Ledger:
         if role is None or profile_id is None or prepared_request is None or slot_id not in self.plan.planned_slot_ids:
             raise LedgerError('registry reservation requires role/profile/prepared request and planned slot')
         q = PreparedRequest.model_validate_json(canonical_bytes(prepared_request))
-        profile = self.registry.for_role(role)
+        if isinstance(self.plan, JobRunPlan):
+            from .job_protocol import resolve_job_profile
+            from .job_models import JobPacket
+            packet = JobPacket.model_validate_json(self._read_hash(q.request_hash))
+            profile = resolve_job_profile(self, role, packet.arm_id)
+        else:
+            profile = self.registry.for_role(role)
         if profile_id != profile.profile_id or q.role != role or (model is not None and model != profile.requested_model):
             raise LedgerError('role/profile/model differs from frozen assignment')
         bound = RegistryInputTokenBound.model_validate_json(canonical_bytes(input_bound))
@@ -389,7 +397,13 @@ class Ledger:
         if not isinstance(receipt, RegistryDispatchReceipt):
             raise LedgerError('registry requires v2 receipt')
         q = PreparedRequest.model_validate_json(self._read_hash(receipt.prepared_request_hash))
-        profile = self.registry.for_role(receipt.role)
+        if isinstance(self.plan, JobRunPlan):
+            from .job_protocol import resolve_job_profile
+            from .job_models import JobPacket
+            packet = JobPacket.model_validate_json(self._read_hash(q.request_hash))
+            profile = resolve_job_profile(self, receipt.role, packet.arm_id)
+        else:
+            profile = self.registry.for_role(receipt.role)
         q.validate_for(profile, self.read_artifact(q.wire_body), registry_hash=self.registry.digest(), recipe_hash=self.plan.recipe.digest())
         self._read_hash(q.request_hash)
         self._read_hash(q.output_schema_hash)
@@ -551,7 +565,13 @@ class Ledger:
                     or receipt.delivery not in {'response_captured','delivery_unknown'}
                     or raw_ref not in receipt.evidence_refs):
                 return
-            profile = self.registry.for_role(receipt.role)
+            if isinstance(self.plan, JobRunPlan):
+                from .job_protocol import resolve_job_profile
+                from .job_models import JobPacket
+                packet = JobPacket.model_validate_json(self._read_hash(receipt.request_hash))
+                profile = resolve_job_profile(self, receipt.role, packet.arm_id)
+            else:
+                profile = self.registry.for_role(receipt.role)
             try:
                 _, usage = native_accounting(raw,profile)
             except ValueError:
@@ -624,17 +644,25 @@ class Ledger:
 
 
     def latest_dispositions(self) -> dict[str, DispositionRecord]:
-        return {record.slot_id: record for record in self.records('disposition')}
+        return {record.slot_id: record for record in self.records()
+                if isinstance(record, (DispositionRecord, CandidateDispositionRecord))}
 
     def materialize(self, record: DispositionRecord | ReleaseManifest):
         record = parse_record(canonical_bytes(record))
-        if not isinstance(record, (DispositionRecord, ReleaseManifest)):
+        if not isinstance(record, (DispositionRecord, CandidateDispositionRecord, JobCandidateRecord, ReleaseManifest)):
             raise LedgerError('only typed dispositions/releases may materialize')
         if record.run_id != self.plan.run_id or record.recipe_hash != self.plan.recipe.digest():
             raise RecipeMismatch('materialization run/recipe differs from frozen run')
         self._verify_refs(record)
         with self._transaction():
-            if isinstance(record, DispositionRecord):
+            if isinstance(record, JobCandidateRecord):
+                if not isinstance(self.plan, JobRunPlan) or record.job_id not in self.plan.planned_slot_ids:
+                    raise LedgerError('candidate requires its planned job')
+                if record.job_type != self.plan.job_type:
+                    raise LedgerError('candidate job type differs from plan')
+            if isinstance(record, (DispositionRecord, CandidateDispositionRecord)):
+                if isinstance(self.plan, JobRunPlan) != isinstance(record, CandidateDispositionRecord):
+                    raise LedgerError('job and episode dispositions cannot cross plan kinds')
                 if record.slot_id not in self.plan.planned_slot_ids:
                     raise LedgerError('unplanned disposition slot')
                 previous = self.latest_dispositions().get(record.slot_id)
@@ -642,7 +670,9 @@ class Ledger:
                     raise LedgerError('disposition changes require explicit hash supersession')
                 if not previous and record.supersedes is not None:
                     raise LedgerError('disposition supersedes missing evidence')
-            if isinstance(record, ReleaseManifest) or record.disposition == 'accepted':
+            if isinstance(record, ReleaseManifest) and isinstance(self.plan, JobRunPlan):
+                raise PolicyRequired('candidate jobs cannot materialize an episode release')
+            if isinstance(record, (ReleaseManifest, CandidateDispositionRecord, JobCandidateRecord)) or record.disposition == 'accepted':
                 if self.materialize_policy is None or self.materialize_policy(record, self) is not True:
                     raise PolicyRequired('trusted L3 acceptance/release policy required')
             self._append(record)

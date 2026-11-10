@@ -9,9 +9,9 @@ import time
 import unittest
 from unittest.mock import patch
 
-from modules.asr_rule_lab.provider import HTTPProvider, PROMPTS, ReplayProvider
-from modules.asr_rule_lab.runner import EvaluatorPort, atomic, complete_downstream, downstream_gate, lock, read, run
-from modules.asr_rule_lab.schema import (LITERAL_ABSTAIN, LITERAL_APPLY, LabError, apply_rule, canonical, digest, evaluate,
+from modules.asr.rule_safety.lab.provider import HTTPProvider, PROMPTS, ReplayProvider
+from modules.asr.rule_safety.lab.runner import EvaluatorPort, atomic, complete_downstream, downstream_gate, lock, read, run
+from modules.asr.rule_safety.lab.schema import (LITERAL_ABSTAIN, LITERAL_APPLY, LabError, apply_rule, canonical, digest, evaluate,
                                          fraction, strict_json, validate_rule, validate_splits)
 
 

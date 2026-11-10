@@ -3,11 +3,15 @@ from __future__ import annotations
 import argparse
 import importlib
 import json
+import os
 import time
 from pathlib import Path
 
 from common.env import load_samples, new_env
 from common.seed import set_seed
+
+
+DEFAULT_AGENT = "modules.agent.v75:V75Agent"
 
 
 def load_agent(spec: str):
@@ -33,10 +37,11 @@ def predict_sample(agent, sample: dict, split: str) -> tuple[dict, float]:
         agent.run(sample, env)
     except Exception as e:
         print(f"[{sample['id']}] agent error: {e!r}")
+    row = submission_row(sample["id"], env, started)
     elapsed = time.perf_counter() - started
     if elapsed > 30:
         print(f"[{sample['id']}] WARNING {elapsed:.1f}s > 30s limit")
-    return submission_row(sample["id"], env, started), elapsed
+    return row, elapsed
 
 
 def write_rows(rows: list[dict], path: Path) -> None:
@@ -49,7 +54,7 @@ def write_rows(rows: list[dict], path: Path) -> None:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--split", default="public_test")
-    ap.add_argument("--agent", default="modules.agent.base:NoopAgent", help="module:Class implementing modules.agent.base.Agent")
+    ap.add_argument("--agent", default=os.environ.get("AGENT") or DEFAULT_AGENT, help="module:Class implementing modules.agent.base.Agent")
     ap.add_argument("--out", default="submissions/submission.jsonl")
     ap.add_argument("--limit", type=int)
     ap.add_argument("--seed", type=int, default=0)

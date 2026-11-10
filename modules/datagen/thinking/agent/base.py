@@ -7,15 +7,13 @@ import json
 from typing import Literal, TYPE_CHECKING
 
 from modules.datagen.models import canonical_hash
-from .contracts import (
+
+from ..graphs.repair import MAX_REPAIRS, build_thinking_repair_graph
+from ..model.repair import ThinkingCandidate, ThinkingCheck, ThinkingRepairRequest
+from ..model.verdict import (
     PromptVariant, ThinkingCheck as DomainCheck, ThinkingCriterion, ThinkingStatus, ThinkingVerdict,
 )
-from modules.datagen.thinking.graphs.repair import (
-    MAX_REPAIRS, ThinkingCandidate, ThinkingCheck, ThinkingRepairRequest,
-    build_thinking_repair_graph,
-)
-
-from .message import AgentMessages, action_stage, feedback_packet, vetting_packet
+from .shared import AgentMessages, action_stage, feedback_packet, vetting_packet
 
 if TYPE_CHECKING:
     from lmgen.harness.backends import Decision, TeacherBackend

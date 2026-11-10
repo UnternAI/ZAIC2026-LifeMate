@@ -26,9 +26,9 @@ from workflows.events import StopEvent
 
 from modules.datagen.completion_curriculum import TERMINAL_NOTE_INSTRUCTION
 from modules.datagen.thinking.sources.targeted import TargetedRepairSource
-from ..agents import agent_for
-from ..agents._shared.agent import VettingRejected
-from ..agents._shared.contracts import PromptVariant, ThinkingTask
+from ..agent import agent_for
+from ..agent.base import VettingRejected
+from ..model.verdict import PromptVariant, ThinkingTask
 
 TUNED_ASSISTED = "tuned_assisted"
 

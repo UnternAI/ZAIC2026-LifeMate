@@ -13,6 +13,14 @@ class ThinkingTask(StrEnum):
     SINGLE_OR_BULK = "single_or_bulk"
 
 
+class ActionStage(StrEnum):
+    READ = "read"
+    CLARIFICATION = "clarification"
+    MUTATION = "mutation"
+    TERMINAL = "terminal"
+    UNKNOWN = "unknown"
+
+
 class PromptVariant(StrEnum):
     CURRENT = "current"
     TUNED = "tuned"
@@ -34,6 +42,14 @@ class ThinkingStatus(StrEnum):
 
 
 _BriefText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=400)]
+
+
+class ThinkingCheck(Contract):
+    criterion_id: ThinkingCriterion
+    status: ThinkingStatus
+    observed: _BriefText = Field(description="What the proposal did or asserted")
+    expected: _BriefText = Field(description="What the visible input and criterion support")
+    evidence: _BriefText = Field(description="Specific visible evidence location or missing evidence")
 
 
 class ThinkingVerdict(Contract):

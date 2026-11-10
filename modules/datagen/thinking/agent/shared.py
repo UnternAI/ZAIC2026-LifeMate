@@ -2,19 +2,27 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from enum import StrEnum
 import json
 from typing import TYPE_CHECKING
 
-from modules.datagen.models import Contract
-from ...graphs.repair import RejectedRepairFeedback, ThinkingCheck, ThinkingRepairRequest
-
-from .contracts import ThinkingCriterion, ThinkingVerdict
-from .prompt import PromptProfile
+from ..model.repair import RepairFeedback, ThinkingCheck, ThinkingRepairRequest
+from ..model.verdict import ActionStage, PromptVariant, ThinkingCriterion, ThinkingTask, ThinkingVerdict
 
 if TYPE_CHECKING:
     from lmgen.harness.backends import Decision
     from lmgen.schemas.work import RoundCapture
+
+
+@dataclass(frozen=True)
+class PromptProfile:
+    task: ThinkingTask
+    criterion: ThinkingCriterion
+    current_rule: str
+    tuned_rule: str
+
+    @property
+    def criteria(self) -> tuple[ThinkingCriterion, ...]:
+        return (*_COMMON_RUBRIC, self.criterion)
 
 
 def vetting_packet(capture: RoundCapture, decision: Decision) -> dict:
@@ -27,19 +35,6 @@ def vetting_packet(capture: RoundCapture, decision: Decision) -> dict:
         "tools": capture.tools,
         "proposal": {"note": decision.note, "call": decision.call},
     }
-
-
-class RepairFeedback(Contract):
-    round_index: int
-    best_note: str
-    best_call_json_preview: str | None
-    open: tuple[ThinkingCheck, ...]
-    preserve: tuple[ThinkingCheck, ...]
-    already_fixed: tuple[ThinkingCheck, ...]
-    previous_regression: tuple[ThinkingCheck, ...]
-    previous_rejected: tuple[ThinkingCheck, ...]
-    previous_rejection: str | None
-    earlier_rejections: tuple[RejectedRepairFeedback, ...]
 
 
 def feedback_packet(request: ThinkingRepairRequest, proposal: dict) -> dict:
@@ -68,14 +63,6 @@ def feedback_packet(request: ThinkingRepairRequest, proposal: dict) -> dict:
             "checks": bounded(entry.checks), "regressed": bounded(entry.regressed),
         }) for entry in earlier),
     ).model_dump(mode="json", exclude_none=True)
-
-
-class ActionStage(StrEnum):
-    READ = "read"
-    CLARIFICATION = "clarification"
-    MUTATION = "mutation"
-    TERMINAL = "terminal"
-    UNKNOWN = "unknown"
 
 
 def action_stage(call: dict | None, tools: Mapping[str, dict], *, ask_tool: str) -> ActionStage:

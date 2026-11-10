@@ -1,7 +1,7 @@
-from ._shared.agent import ThinkingAgent
-from ._shared.contracts import ThinkingTask
-from .single_or_bulk.agent import SingleOrBulkAgent
-from .update_or_create.agent import UpdateOrCreateAgent
+from .base import ThinkingAgent
+from ..model.verdict import ThinkingTask
+from .agent_single_or_bulk import SingleOrBulkAgent
+from .agent_update_or_create import UpdateOrCreateAgent
 
 
 def agent_for(task: ThinkingTask) -> type[ThinkingAgent]:

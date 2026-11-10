@@ -85,15 +85,14 @@ class V75Agent(Agent):
         if self.llm is None:
             self.llm = self._build_llm()
         if self.transcriber is None:
-            from modules.asr.nguyen import NguyenASR
+            from modules.asr import transcriber_for_split
 
+            self.transcriber = transcriber_for_split(split)
             self.live_asr = True
-            provider = NguyenASR()
-            provider.setup(split)
-            self.transcriber = provider.transcribe
 
     def _build_llm(self):
-        from .backend import LocalBackend
+        from modules.llm.vllm_local import LocalBackend
+
         from .llm import BudgetForcing, TemporalIR
 
         self.backend = LocalBackend(

@@ -6,8 +6,10 @@ import os
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+from modules.llm.chat import ChatTemplate
+
 from .agent import REPO_ROOT, V75Agent, user_audio_paths
-from .llm import BudgetForcing, TemporalIR, _ChatTemplate
+from .llm import BudgetForcing, TemporalIR
 
 
 def load_tokenizer(path: str):
@@ -15,7 +17,7 @@ def load_tokenizer(path: str):
     return AutoTokenizer.from_pretrained(path)
 
 
-class RemoteBackend(_ChatTemplate):
+class RemoteBackend(ChatTemplate):
 
 
     def _one(self, prompt: str, max_tokens: int | None = None) -> str:
@@ -45,7 +47,7 @@ class RemoteBackend(_ChatTemplate):
             return list(ex.map(lambda p: self._one_stream_loop(p, max_tokens, n, k, w), prompts))
 
 
-class GoldBackend(_ChatTemplate):
+class GoldBackend(ChatTemplate):
 
 
     def __init__(self, tok=None, thinking: bool = True):
@@ -60,7 +62,7 @@ class GoldBackend(_ChatTemplate):
         return super().count_tokens(text) if self.tok is not None else len(text) // 3
 
 
-class ReplayBackend(_ChatTemplate):
+class ReplayBackend(ChatTemplate):
 
 
     def __init__(self, tok, rounds: dict[str, list[dict]], thinking: bool = True):
@@ -78,7 +80,7 @@ class ReplayBackend(_ChatTemplate):
         return outs
 
 
-def load_asr_cache(paths: str) -> dict[str, str]:
+def load_asr_cache(paths: str) -> dict[str | tuple[str, str], str]:
 
     out = {}
     for p in (s.strip() for s in paths.split(",") if s.strip()):
@@ -86,13 +88,25 @@ def load_asr_cache(paths: str) -> dict[str, str]:
             for line in f:
                 if line.strip():
                     r = json.loads(line)
-                    out[r["audio"]] = r["text"]
+                    if "user_speech" in r:
+                        out[(str(r["id"]), r["audio"])] = r["user_speech"]
+                    else:
+                        out[r["audio"]] = r["text"]
+    return out
+
+
+def cache_lookup(cache: dict[str | tuple[str, str], str], sample: dict) -> dict[str, str]:
+    out = {}
+    for audio in user_audio_paths(sample):
+        text = cache.get((str(sample["id"]), audio), cache.get(audio))
+        if text is not None:
+            out[audio] = text
     return out
 
 
 class LocalEvalAgent(V75Agent):
 
     def setup(self, split):
-        if self.transcriber is None:
+        if self.transcriber is None and (os.environ.get("V75_TEXT") == "gold" or os.environ.get("V75_ASR_CACHE")):
             self.transcriber = local_transcriber(split)
         super().setup(split)

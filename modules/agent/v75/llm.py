@@ -3,23 +3,6 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 
 
-class _ChatTemplate:
-
-
-    tok = None
-    thinking = False
-
-    def render(self, messages: list[dict], tools: list[dict], add_generation_prompt: bool = True) -> str:
-        kw = dict(tools=tools, add_generation_prompt=add_generation_prompt, tokenize=False)
-        try:
-            return self.tok.apply_chat_template(messages, enable_thinking=self.thinking, **kw)
-        except TypeError:
-            return self.tok.apply_chat_template(messages, **kw)
-
-    def count_tokens(self, text: str) -> int:
-        return len(self.tok(text, add_special_tokens=False)["input_ids"])
-
-
 THINK_CLOSE = "\n</think>\n\n"
 
 
@@ -33,17 +16,21 @@ class TemporalIR:
         return self.base.count_tokens(text)
 
 
-    def generate_capped(self, prompts: list[str], max_tokens: int) -> list[str]:
+    def _map(self, generate_one, prompts):
+        if self.base.workers == 1:
+            return [generate_one(prompt) for prompt in prompts]
         with ThreadPoolExecutor(self.base.workers) as ex:
-            return list(ex.map(lambda p: self._one(p, max_tokens), prompts))
+            return list(ex.map(generate_one, prompts))
+
+    def generate_capped(self, prompts: list[str], max_tokens: int) -> list[str]:
+        return self._map(lambda p: self._one(p, max_tokens), prompts)
 
 
     def generate_capped_loop(self, prompts: list[str], max_tokens: int, n: int, k: int, w: int) -> list[dict]:
-        with ThreadPoolExecutor(self.base.workers) as ex:
-            return list(ex.map(lambda p: self._one_loop(p, max_tokens, n, k, w), prompts))
+        return self._map(lambda p: self._one_loop(p, max_tokens, n, k, w), prompts)
 
     def generate(self, prompts: list[str], episodes=None) -> list[str]:
-        return self.generate_capped(prompts, self.base.body["max_tokens"])
+        return self.generate_capped(prompts, self.base.max_new_tokens)
 
 
 class BudgetForcing:

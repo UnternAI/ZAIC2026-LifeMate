@@ -1,8 +1,9 @@
+"""In-process vLLM generation from a standalone local checkpoint."""
 import os
 from collections import defaultdict, deque
 from pathlib import Path
 
-from .llm import _ChatTemplate
+from .chat import ChatTemplate
 
 
 def repeated_ngram(ids, n, k, window, start=0):
@@ -17,13 +18,15 @@ def repeated_ngram(ids, n, k, window, start=0):
     return None
 
 
-class LocalBackend(_ChatTemplate):
+class LocalBackend(ChatTemplate):
+    workers = 1
+
     def __init__(self, model: Path, max_model_len: int, max_new_tokens: int, thinking: bool, seed: int = 0):
         from vllm import LLM
 
         model = model.resolve()
         if not (model / "config.json").is_file() or (model / "adapter_config.json").exists():
-            raise ValueError(f"Expected the local standalone v7.5 model: {model}")
+            raise ValueError(f"Expected a standalone local model: {model}")
         if not 0 < max_model_len <= 16_384:
             raise ValueError("LLM context must be at most 16,384 tokens")
         self.max_model_len, self.max_new_tokens = max_model_len, max_new_tokens

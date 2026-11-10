@@ -28,6 +28,8 @@ def _lines(rows):
 
 
 def _report(rows, **overrides):
+    if "enabled" not in overrides:
+        overrides = {**overrides, "enabled": True}
     config = GateConfig(**overrides)
     return evaluate_lines(_lines(rows), config)
 

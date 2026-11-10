@@ -34,7 +34,7 @@ _SPEECH_MAIN = re.compile(r"<user_speech\b[^>]*>\s*main: ([^\n]*)", re.S)
 
 @dataclass(frozen=True)
 class GateConfig:
-    enabled: bool = True
+    enabled: bool = False
     recall_block: float = CALIBRATED_RECALL_BLOCK
     recall_flag: float = CALIBRATED_RECALL_FLAG
     length_ratio: float = CALIBRATED_LENGTH_RATIO
@@ -385,7 +385,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--length-ratio", type=float, default=CALIBRATED_LENGTH_RATIO)
     parser.add_argument("--drop-recall-block", type=float, default=CALIBRATED_RECALL_BLOCK)
     parser.add_argument("--drop-recall-flag", type=float, default=CALIBRATED_RECALL_FLAG)
-    parser.add_argument("--gate", choices=("on", "off"), default="on")
+    parser.add_argument("--gate", choices=("on", "off"), default="off")
     return parser
 
 

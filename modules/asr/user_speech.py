@@ -117,14 +117,16 @@ def reconstruct(b: dict, src: str) -> list[str]:
 
 def coverage_ok(b: dict) -> bool:
     """Mọi bản dựng lại được từ main + slot, tới mức đồng nghĩa (slot chỉ khác từ đồng nghĩa đã được bỏ)."""
-    if b.get('mode') == 'raw_preserving_v1':
-        return strict_coverage_ok(b)
+    if 'mode' in b or 'source_hashes' in b:
+        return b.get('mode') == 'raw_preserving_v1' and strict_coverage_ok(b)
     return all(''.join(equiv.seq_key(reconstruct(b, s))) == ''.join(equiv.seq_key(b['tokens'][s])) for s in b['sources'])
 
 
 def strict_coverage_ok(b: dict) -> bool:
 
     try:
+        if b.get('mode') != 'raw_preserving_v1':
+            return False
         srcs = b['sources']
         if not srcs or srcs[0] != 'main' or len(set(srcs)) != len(srcs) or set(srcs) - set(SOURCES):
             return False
@@ -144,6 +146,17 @@ def strict_coverage_ok(b: dict) -> bool:
             if set(slot['options']) != set(srcs) or any(not isinstance(v, str) for v in slot['options'].values()):
                 return False
             pos = stop
+
+
+        differs = any(b['raw'][s] != b['raw']['main'] for s in srcs[1:])
+        if differs:
+            if len(b['slots']) != 1:
+                return False
+            slot = b['slots'][0]
+            if slot['start'] != 0 or slot['end'] != end or slot['options'] != b['raw']:
+                return False
+        elif b['slots']:
+            return False
         return all(reconstruct(b, s) == b['raw'][s].split() for s in srcs)
     except (KeyError, TypeError, ValueError, AttributeError):
         return False

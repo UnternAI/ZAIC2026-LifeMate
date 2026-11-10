@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import random
 import re
 import sys
@@ -689,6 +690,18 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     return args
 
 
+def paths_resolve_same(input_path: str, out_path: str) -> bool:
+
+    input_abs = os.path.abspath(input_path)
+    out_abs = os.path.abspath(out_path)
+    try:
+        if os.path.exists(input_abs) and os.path.exists(out_abs):
+            return os.path.samefile(input_abs, out_abs)
+    except OSError:
+        pass
+    return os.path.realpath(input_abs) == os.path.realpath(out_abs)
+
+
 def config_from_args(args: argparse.Namespace) -> GateCommitConfig:
     return GateCommitConfig(
         enabled=bool(args.enabled),
@@ -712,6 +725,9 @@ def config_from_args(args: argparse.Namespace) -> GateCommitConfig:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
+    if paths_resolve_same(args.input, args.out):
+        print("error: --out must not resolve to the same file as --input", file=sys.stderr)
+        return 1
     config = config_from_args(args)
     report = run_path(args.input, config)
     with open(args.out, "w", encoding="utf-8") as handle:

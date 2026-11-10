@@ -56,7 +56,6 @@ def hour_caps(cfg: Config) -> dict[str, Any]:
 
 
 def load_denylist(cfg: Config) -> Any:
-
     from lmgen.paths import denylist_path
     from lmgen.world.denylist import DenyList
 
@@ -64,9 +63,16 @@ def load_denylist(cfg: Config) -> Any:
     if not path.is_file():
         return None
     try:
-        return DenyList.load(path)
+        loaded = DenyList.load(path)
     except ValueError as e:
         raise ContextError(str(e)) from None
+    if len(loaded):
+        n = len(loaded)
+        raise ContextError(
+            f"{path} is a non-empty deny-list ({n} {'hash' if n == 1 else 'hashes'}). "
+            "Run `doctor --build-denylist` to replace it with an empty name set."
+        )
+    return loaded
 
 
 def asr_channels(cfg: Config) -> dict[str, Any]:

@@ -19,12 +19,7 @@ from .ask_derivable import (
     parse_profile,
     parse_time,
 )
-from .ask_shape import (
-    ask_count_rejected,
-    ask_shape_rejected,
-    askable_names,
-    incomplete_target,
-)
+from .ask_shape import ask_count_rejected, ask_shape_rejected, askable_names, underivable_target
 from .rule4 import ASK_ALL_REQUIRED
 
 ASK_TOOL = "sys.ask_missing_info"
@@ -314,7 +309,7 @@ def judge_text(text: str, config: AskGate | None = None) -> Verdict:
                     results=parsed.results, exact=config.derivable_candidates,
                 )
             }
-            needed, groups = incomplete_target(tool.ask_schema, derivable)
+            needed, groups = underivable_target(tool.ask_schema, derivable)
             if ask_shape_rejected(params, needed, ask_all_required=True, groups=groups):
                 reasons.append("ask_incomplete")
     ordered = tuple(reason for reason in REASON_ORDER if reason in reasons)

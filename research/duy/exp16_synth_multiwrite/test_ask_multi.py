@@ -1,0 +1,24 @@
+from __future__ import annotations
+
+import inspect
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+sys.path[:0] = [str(HERE), str(REPO)]
+
+import gen
+from modules.datagen.gate_ask import ask_shape_rejected
+
+
+def test_two_required_params_pass_only_when_the_flag_is_on():
+    required = {"item_id", "qty"}
+    assert ask_shape_rejected(["item_id", "qty"], required, allow_multi=False) is True
+    assert ask_shape_rejected(["item_id", "qty"], required, allow_multi=True) is False
+
+
+def test_two_params_with_one_optional_fail_when_the_flag_is_on():
+    assert ask_shape_rejected(["item_id", "note"], {"item_id"}, allow_multi=True) is True
+    assert ask_shape_rejected(["item_id"], {"item_id"}, allow_multi=True) is False
+    assert ask_shape_rejected(["item_id"], {"item_id"}, allow_multi=False) is False

@@ -10,9 +10,13 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
+if str(ROOT) not in sys.path:
+    sys.path.append(str(ROOT))
 from families import ASK, FAMILIES, MIX, Case
 from timewords import iso
+from modules.datagen.gate_ask import ask_shape_rejected, askable_names
 
 TZ = timezone(timedelta(hours=7))
 
@@ -23,8 +27,9 @@ def rnow(rng) -> datetime:
 
 
 class Checker:
-    def __init__(self, zt, cat: dict):
+    def __init__(self, zt, cat: dict, *, allow_multi_ask: bool = False):
         self.zt, self.cat = zt, cat
+        self.allow_multi_ask = bool(allow_multi_ask)
         self.kinds = {t["name"]: t["kind"] for a in cat["apps"] for t in a["tools"]}
         self.specs = {t["name"]: t for a in cat["apps"] for t in a["tools"]}
 
@@ -64,9 +69,9 @@ class Checker:
         if asks:
             a = calls[asks[-1]]["arguments"]
             params = self.specs.get(a["tool_name"], {}).get("parameters") or {}
-
-            req = set(params.get("required") or []) | {k for g in params.get("x-one-of") or [] for k in g}
-            if asks != [len(calls) - 1] or a["tool_name"] not in installed or len(a["params"]) != 1 or a["params"][0] not in req:
+            req = askable_names(params)
+            if (asks != [len(calls) - 1] or a["tool_name"] not in installed
+                    or ask_shape_rejected(a["params"], req, allow_multi=self.allow_multi_ask)):
                 return "ask_format", {}
         if case.behaviour == "ask" and not asks:
             return "ask_missing", {}

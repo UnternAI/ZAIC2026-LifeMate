@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import random
 import re
 import sys
@@ -389,6 +390,14 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _same_output_path(input_path: Path, out_path: Path) -> bool:
+    input_resolved = input_path.resolve()
+    out_resolved = out_path.resolve()
+    if input_resolved.is_file() and out_resolved.is_file():
+        return os.path.samefile(input_resolved, out_resolved)
+    return os.path.realpath(input_resolved) == os.path.realpath(out_resolved)
+
+
 def config_from_args(args: argparse.Namespace) -> GateConfig:
     return GateConfig(
         enabled=args.gate == "on",
@@ -415,6 +424,13 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if not args.input.is_file():
         print("config error: input file not found", file=sys.stderr)
+        return 2
+    if _same_output_path(args.input, args.out):
+        print(
+            "config error: --out must not be the same file as --input "
+            "(resolved paths match)",
+            file=sys.stderr,
+        )
         return 2
     report = evaluate_path(args.input, config)
     args.out.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

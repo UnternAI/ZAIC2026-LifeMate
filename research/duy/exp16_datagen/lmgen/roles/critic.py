@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Sequence
 
 from pydantic import ValidationError
 
@@ -14,7 +14,7 @@ from lmgen.harness.blind import critic_messages
 from lmgen.providers.base import ChatRequest
 from lmgen.providers.codec import ToolNameCodec
 from lmgen.schemas.gen import CriticVerdictGen
-from lmgen.schemas.work import PublicSession, Track
+from lmgen.schemas.work import PublicSession, Track, Turn
 
 if TYPE_CHECKING:
     from lmgen.roles.solver import SolveCtx

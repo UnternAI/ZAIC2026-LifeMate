@@ -74,7 +74,8 @@ def feedback_text(feedback: Sequence[FeedbackIssue]) -> str:
 
 
 def _apps_view(apps: Sequence[AppSpec]) -> list[dict]:
-    return [{"catalog": a.catalog_entry(), "collections": [c.model_dump(mode="json") for c in a.collections]}
+    return [{"catalog": a.catalog_entry(), "collections": [c.model_dump(mode="json") for c in a.collections],
+             "tool_effects": {t.name: t.effect.model_dump(mode="json") for t in a.tools}}
             for a in apps]
 
 

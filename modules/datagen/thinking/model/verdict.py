@@ -11,6 +11,7 @@ from modules.datagen.models import Contract
 class ThinkingTask(StrEnum):
     UPDATE_OR_CREATE = "update_or_create"
     SINGLE_OR_BULK = "single_or_bulk"
+    TEMPORAL = "temporal"
 
 
 class ActionStage(StrEnum):
@@ -33,6 +34,7 @@ class ThinkingCriterion(StrEnum):
     WRITE_AUTHORIZATION = "write_authorization"
     OPERATION_IDENTITY = "operation_identity"
     MUTATION_SCOPE = "mutation_scope"
+    TEMPORAL_DERIVATION = "temporal_derivation"
 
 
 class ThinkingStatus(StrEnum):

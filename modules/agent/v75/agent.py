@@ -61,24 +61,14 @@ def load_catalog_with_apps(split: str) -> dict[str, dict]:
     return out
 
 
-def load_asr_cache(paths: str) -> dict[str, str]:
-
-    out = {}
-    for p in (s.strip() for s in paths.split(",") if s.strip()):
-        with open(p, encoding="utf-8") as f:
-            for line in f:
-                if line.strip():
-                    r = json.loads(line)
-                    out[r["audio"]] = r["text"]
-    return out
-
-
 class V75Agent(Agent):
 
 
     def __init__(self, cfg: V75Config | None = None, llm=None, transcriber=None):
         self.cfg = cfg or V75Config.from_env()
         self.llm = llm
+        self.backend = None
+        self.live_asr = False
         self.transcriber = transcriber
         self.catalog: dict[str, dict] = {}
         self.split = None
@@ -95,19 +85,27 @@ class V75Agent(Agent):
         if self.llm is None:
             self.llm = self._build_llm()
         if self.transcriber is None:
-            self.transcriber = self._default_transcriber(split)
+            from modules.asr.nguyen import NguyenASR
 
+            self.live_asr = True
+            provider = NguyenASR()
+            provider.setup(split)
+            self.transcriber = provider.transcribe
 
-    def run(self, sample: dict, env) -> None:
-        t0 = time.perf_counter()
-        ep = self.start(sample, env, self.texts_for(sample))
-        if self.trace_full:
-            self.episodes.append(ep)
-        while not ep.done:
-            if self.cfg.deadline_s and time.perf_counter() - t0 > self.cfg.deadline_s:
-                ep.error, ep.done = "deadline", True
-                break
-            self.round([ep])
+    def _build_llm(self):
+        from .backend import LocalBackend
+        from .llm import BudgetForcing, TemporalIR
+
+        self.backend = LocalBackend(
+            REPO_ROOT / "weights" / "Qwen3.5-4B-v75", self.cfg.max_model_len,
+            self.cfg.max_new_tokens, self.cfg.thinking, seed=int(os.environ.get("V75_SEED", "0")),
+        )
+        llm = self.backend
+        if self.cfg.temporal_ir:
+            llm = TemporalIR(llm, spoken=self.cfg.temporal_ir_spoken)
+        if self.cfg.think_budget:
+            llm = BudgetForcing(llm, self.cfg.think_budget, self.cfg.action_budget, loop=self.cfg.loop_detect)
+        return llm
 
 
     def _render(self, ep: Episode) -> str | None:

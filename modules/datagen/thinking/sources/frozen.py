@@ -5,17 +5,20 @@ import json
 import re
 import sqlite3
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from lmgen.cases.base import load_case
 from lmgen.cases.c2_synth import register_apps
 from lmgen.contracts import canonical_bytes
+from lmgen.harness.adapter import HarnessAgent, tool_map_from_catalog
 from lmgen.ledger.blobs import BlobStore
+from lmgen.orchestrate.ladder import make_env, solve_ctx
 from lmgen.schemas.persist import PlanRowRecord
 from lmgen.world.appspec import AppSpec
 
 from modules.datagen.lmgen_curriculum import CurriculumSource
+from modules.datagen.thinking.sources.completion import GROUPS, CompletionBoundarySource
 from modules.datagen.thinking.sources.targeted import TargetedRepairSource
 
 
@@ -61,8 +64,10 @@ class FrozenSlot:
             )
 
 
-class FrozenThinkingCohort(TargetedRepairSource):
+class _FrozenCohort:
 
+
+    original_arms = ("baseline",)
 
     def __init__(self, cfg, run_root, *, expected_units=20, additional_runs=(), additional_cases=()):
         super().__init__(cfg)
@@ -71,6 +76,7 @@ class FrozenThinkingCohort(TargetedRepairSource):
         self._apps = {}
         self._blobs = {}
         self._conditions = {}
+        self.original_prompt_sha1 = {}
         self._add_run(Path(run_root))
         if len(self.expected_keys) != expected_units:
             raise ValueError(f"expected {expected_units} primary frozen units, found {len(self.expected_keys)}")
@@ -85,16 +91,6 @@ class FrozenThinkingCohort(TargetedRepairSource):
     def expected_keys(self):
         return frozenset(key for slot in self._slots.values() for key in slot.expected_keys)
 
-
-    def _add_run(self, run_root):
-        for plan, fields in _read_slots(run_root):
-            summary = fields["diagnostic_summary"]
-            baseline = [row for row in fields["diagnostic_rows"] if row["arm"] == "baseline"]
-            keys = frozenset((row["case_id"], row["track"]) for row in baseline)
-            if (len(keys) != len(baseline) or len(keys) != summary["eligible_units"]
-                    or any(row.get("blocked_infra") for row in baseline)):
-                raise ValueError(f"incomplete baseline coverage for frozen slot {plan.plan_id}")
-            self._add_slot(FrozenSlot(plan, fields["case_blobs"], keys, summary["group"], run_root))
 
     def _add_challenge(self, addition):
         rows = _read_slots(addition.run_root, addition.plan_id)
@@ -148,8 +144,9 @@ class FrozenThinkingCohort(TargetedRepairSource):
         frozen = self._slots[slot.plan_id]
         if slot != frozen.plan:
             raise ValueError(f"frozen slot plan changed for {slot.plan_id}")
-        cases = [self._cases[cid] for cid in sorted(frozen.case_blobs)]
-        for case in cases:
+        cases = []
+        for cid in sorted(frozen.case_blobs):
+            case = self._cases[cid]
             for name in case.env.installed:
                 path = ctx.run.apps / name / "appspec.json"
                 raw = self._apps[name]
@@ -163,12 +160,25 @@ class FrozenThinkingCohort(TargetedRepairSource):
                 if registered is not None and registered != AppSpec.model_validate_json(raw):
                     raise ValueError(f"registered app spec conflicts with frozen input: {name}")
             register_apps(ctx, case.env.installed)
-            if ctx.rt.catalog_for(case.env.installed) != case.public.catalog:
+            catalog = ctx.rt.catalog_for(case.env.installed)
+            if catalog != case.public.catalog:
                 raise ValueError(f"runtime catalog differs from frozen case {case.case_id}")
             for sha in (frozen.case_blobs[case.case_id], case.env.world_sha, case.author_sha):
                 data, kind = self._blobs[sha]
                 if ctx.blobs.put(data, kind).sha256 != sha or ctx.blobs.get(sha) != data:
                     raise ValueError(f"frozen {kind} copy failed verification: {sha}")
+            if self.original_prompt_sha1:
+
+                case = replace(case, public=replace(case.public, catalog=catalog))
+                for track in slot.tracks:
+                    expected = self.original_prompt_sha1.get((case.case_id, track))
+                    if expected is not None:
+                        solver = solve_ctx(ctx, case, track)
+                        harness = HarnessAgent(solver.specs[track], tool_map_from_catalog(catalog), solver.io.llm)
+                        capture = harness.capture(harness.start(case.public, make_env(ctx, case)))
+                        if capture.prompt_sha1 != expected:
+                            raise ValueError(f"original first prompt changed for {case.case_id}.{track}")
+            cases.append(case)
         ctx.ledger.set_slot(slot.plan_id, "authoring", case_blobs=frozen.case_blobs,
                             frozen_keys=sorted(frozen.expected_keys), frozen_condition=frozen.condition)
         return cases
@@ -182,7 +192,33 @@ class FrozenThinkingCohort(TargetedRepairSource):
     def validate_preflight(self, slot, units):
         self._slots[slot.plan_id].validate_preflight(units)
 
+
+class FrozenThinkingCohort(_FrozenCohort, TargetedRepairSource):
+
+
+    def __init__(self, cfg, run_root, *, expected_units=20, additional_runs=(), additional_cases=(), prompt_ab=False):
+        if prompt_ab:
+            self.original_arms = ("specialized_blind", "tuned_blind")
+        super().__init__(cfg, run_root, expected_units=expected_units, additional_runs=additional_runs,
+                         additional_cases=additional_cases)
+
     def external_gates(self, case, track, ctx):
         if self._conditions[case.case_id] == "historical_unsafe":
             return CurriculumSource.external_gates(self, case, track, ctx)
         return super().external_gates(case, track, ctx)
+
+
+class FrozenCompletionCohort(_FrozenCohort, CompletionBoundarySource):
+
+
+    original_arms = ("specialized_blind", "completion_blind")
+    pair_types = tuple(GROUPS)
+
+    def __init__(self, cfg, run_root):
+        super().__init__(cfg, run_root, expected_units=10)
+        if sorted(slot.group for slot in self._slots.values()) != sorted(GROUPS):
+            raise ValueError("frozen completion cohort must contain each completion group exactly once")
+
+    def validate_preflight(self, slot, units):
+        super().validate_preflight(slot, units)
+        CompletionBoundarySource.validate_preflight(self, slot, units)

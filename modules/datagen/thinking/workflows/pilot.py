@@ -28,6 +28,7 @@ from modules.datagen.completion_curriculum import TERMINAL_NOTE_INSTRUCTION
 from modules.datagen.thinking.sources.targeted import TargetedRepairSource
 from ..agent import agent_for
 from ..agent.base import VettingRejected
+from ..evaluation import completion_ab
 from ..model.verdict import PromptVariant, ThinkingTask
 
 TUNED_ASSISTED = "tuned_assisted"
@@ -81,7 +82,7 @@ async def frozen_preflight(ctx, source, slots):
     for slot in slots:
         authored = await standard.author(SlotPlanned(slot=slot))
         if not isinstance(authored, Authored):
-            raise ValueError(f"frozen slot could not be loaded: {slot.source_ref}")
+            raise ValueError(f"paired slot could not be authored: {slot.source_ref}: {authored.reasons}")
         preflighted = await standard.preflight(authored)
         units, _ = eligible_units(preflighted)
         source.validate_preflight(slot, units)

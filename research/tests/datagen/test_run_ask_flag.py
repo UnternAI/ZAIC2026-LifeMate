@@ -8,6 +8,12 @@ ROOT = Path(__file__).resolve().parents[2]
 
 sys.path.insert(0, str(TRI))
 
+def load_tests(loader, tests, pattern):
+    from _funcsuite import functions_as_suite
+    tests.addTests(functions_as_suite(sys.modules[__name__]))
+    return tests
+
+
 from lifemate.agent import Agent, AgentConfig, Episode
 from lifemate.prompt import RULE4_ALL_REQUIRED, RULE4_ONE_PARAM, system_prompt
 

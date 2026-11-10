@@ -3,12 +3,14 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import random
 import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .ask_shape import ask_count_rejected, ask_shape_rejected, askable_names
 from .rule4 import ASK_ALL_REQUIRED
 
 ASK_TOOL = "sys.ask_missing_info"
@@ -74,30 +76,6 @@ class Verdict:
     summary: str
     multi_param: bool
     flagged: bool
-
-
-def askable_names(parameters: dict) -> set[str]:
-    if not isinstance(parameters, dict):
-        return set()
-    required = parameters.get("required") or []
-    groups = parameters.get("x-one-of") or []
-    return set(required) | {key for group in groups for key in group}
-
-
-def ask_count_rejected(params, *, allow_multi: bool) -> bool:
-    if not allow_multi:
-        return len(params) != 1
-    return len(params) < 1
-
-
-def ask_shape_rejected(params, required, *, allow_multi: bool = False, ask_all_required: bool = False) -> bool:
-    if ask_all_required or allow_multi:
-        if len(params) < 1:
-            return True
-        return any(name not in required for name in params)
-    if ask_count_rejected(params, allow_multi=False):
-        return True
-    return params[0] not in required
 
 
 def _bound(value):
@@ -577,13 +555,19 @@ def judge_text(text: str, config: AskGate | None = None) -> Verdict:
                 name for name in tool.askable
                 if not _param_derivable(tool.params.get(name), tool_name, parsed, config)
             }
-            if not params or set(params) != missing or len(params) != len(set(params)):
+            if ask_shape_rejected(params, missing, ask_all_required=True):
                 reasons.append("ask_incomplete")
     ordered = tuple(reason for reason in REASON_ORDER if reason in reasons)
     summary = _one_line(
         f"{','.join(ordered)} {','.join(tool_names) or '-'} {','.join(param_names)} {' '.join(notes)}"
     )
     return Verdict(ordered, summary, multi, flagged)
+
+
+def _same_report_target(source: Path, dest: Path) -> bool:
+    if source.exists() and dest.exists():
+        return os.path.samefile(source, dest)
+    return os.path.realpath(source) == os.path.realpath(dest)
 
 
 def _keep(row_id: str, split: str, seed: int, frac: float) -> bool:
@@ -626,6 +610,10 @@ def main(argv: list[str] | None = None) -> int:
         print("--gate off conflicts with --enabled", file=sys.stderr)
         return 2
     source = Path(args.input)
+    dest = Path(args.out)
+    if _same_report_target(source, dest):
+        print("--out is the same file as --input", file=sys.stderr)
+        return 2
     if not source.is_file():
         print("input not found", file=sys.stderr)
         return 2

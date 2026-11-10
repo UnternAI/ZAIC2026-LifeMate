@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import collections
 import copy
+import importlib.util
 import json
 import random
 import sys
@@ -16,7 +17,21 @@ if str(ROOT) not in sys.path:
     sys.path.append(str(ROOT))
 from families import ASK, FAMILIES, MIX, Case
 from timewords import iso
-from modules.datagen.gate_ask import ask_shape_rejected, askable_names
+
+
+def _load_ask_shape():
+    path = ROOT / "modules" / "datagen" / "ask_shape.py"
+    spec = importlib.util.spec_from_file_location("_exp16_ask_shape", path)
+    if spec is None or spec.loader is None:
+        raise ImportError(path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_ask_shape = _load_ask_shape()
+ask_shape_rejected = _ask_shape.ask_shape_rejected
+askable_names = _ask_shape.askable_names
 
 TZ = timezone(timedelta(hours=7))
 

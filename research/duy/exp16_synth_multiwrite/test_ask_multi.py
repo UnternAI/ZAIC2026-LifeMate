@@ -28,5 +28,8 @@ def test_all_required_names_pass_only_when_that_flag_is_on():
     required = {"item_id", "qty"}
     assert ask_shape_rejected(["item_id", "qty"], required, ask_all_required=False) is True
     assert ask_shape_rejected(["item_id", "qty"], required, ask_all_required=True) is False
+    assert ask_shape_rejected(["qty", "item_id"], required, ask_all_required=True) is False
+    assert ask_shape_rejected(["item_id"], required, ask_all_required=True) is True
+    assert ask_shape_rejected(["item_id", "qty", "item_id"], required, ask_all_required=True) is True
     assert ask_shape_rejected(["item_id", "note"], {"item_id"}, ask_all_required=True) is True
     assert ask_shape_rejected([], required, ask_all_required=True) is True

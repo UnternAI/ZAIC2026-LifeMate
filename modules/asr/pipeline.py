@@ -29,8 +29,8 @@ def inference_item(sample):
                 context={"user_profile": deepcopy(context.get("user_profile", {}))})
 
 
-def fuse_turn(session_id, audio, gip, whisper, *, history=False):
-    block = build({"main": gip["text"], "alt_whisper": whisper})
+def fuse_turn(session_id, audio, gip, whisper, *, history=False, rule_safety=False):
+    block = build({"main": gip["text"], "alt_whisper": whisper}, safe=rule_safety)
     if not coverage_ok(block):
         raise ValueError(f"ASR alignment coverage failed for {session_id}")
     return dict(id=session_id, audio=audio, text=gip["text"], hypotheses=block["raw"],
@@ -41,7 +41,10 @@ class ASRPipeline:
 
 
     def __init__(self, gip_model=None, whisper_model=None, *, gip_config=None, whisper_batch_size=32,
-                 gip_decoder=None, whisper_decoder=None):
+                 gip_decoder=None, whisper_decoder=None, rule_safety=False):
+        if type(rule_safety) is not bool:
+            raise ValueError("rule_safety must be a bool")
+        self.rule_safety = rule_safety
         if gip_decoder is None and gip_model is None:
             raise ValueError("gip_model is required")
         if whisper_decoder is None and whisper_model is None:
@@ -60,16 +63,21 @@ class ASRPipeline:
         whisper = self.whisper.transcribe(waves)
         if len(gip) != len(audios) or len(whisper) != len(audios):
             raise ValueError("Incomplete ASR output; no partial session returned")
-        return [fuse_turn(item["id"], au, g, w, history=i < len(audios)-1)
+        return [fuse_turn(item["id"], au, g, w, history=i < len(audios)-1, rule_safety=self.rule_safety)
                 for i, (au, g, w) in enumerate(zip(audios, gip, whisper))]
 
     def settings(self):
-        return dict(gip=self.gip.settings(), whisper=self.whisper.settings(), sources=["main", "alt_whisper"])
+        result = dict(gip=self.gip.settings(), whisper=self.whisper.settings(), sources=["main", "alt_whisper"])
+        if self.rule_safety:
+            result['rule_safety'] = True
+        return result
 
     def for_agent(self, audio_root):
         """Callback accepted by V75Agent: sample -> {audio: user_speech block}."""
         def transcriber(sample):
             return {row["audio"]: row["user_speech"] for row in self.transcribe(sample, audio_root)}
+        if self.rule_safety:
+            transcriber.asr_evidence_format = 'raw_preserving_v1'
         return transcriber
 
     def model_receipts(self):

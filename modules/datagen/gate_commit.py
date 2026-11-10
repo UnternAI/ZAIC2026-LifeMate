@@ -38,7 +38,7 @@ def in_holdout(row_id: str, seed: int, frac: float) -> bool:
 
 @dataclass(frozen=True)
 class GateCommitConfig:
-    enabled: bool = True
+    enabled: bool = False
     seed: int = 70
     holdout_frac: float = 0.2
     split: str = "all"
@@ -662,7 +662,12 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--seed", type=int, default=70)
     parser.add_argument("--split", choices=("all", "holdout", "rest"), default="all")
     parser.add_argument("--holdout-frac", type=float, default=0.2)
-    parser.add_argument("--disabled", action="store_true")
+    parser.add_argument("--enabled", action="store_true", help="Turn the gate on (default: off).")
+    parser.add_argument(
+        "--disabled",
+        action="store_true",
+        help="Accepted alias; the gate is off by default and this flag is a no-op.",
+    )
     parser.add_argument("--prepare-keywords")
     parser.add_argument("--commit-keywords")
     parser.add_argument("--finish-phrases")
@@ -686,7 +691,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
 
 def config_from_args(args: argparse.Namespace) -> GateCommitConfig:
     return GateCommitConfig(
-        enabled=not args.disabled,
+        enabled=bool(args.enabled),
         seed=args.seed,
         holdout_frac=args.holdout_frac,
         split=args.split,

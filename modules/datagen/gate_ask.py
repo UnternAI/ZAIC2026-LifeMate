@@ -229,7 +229,7 @@ class _Parsed:
     tools: dict[str, ToolSpec]
     profile: dict[str, str]
     table: TimeTable
-    user_blob: str
+    current_user: str
     results: list[tuple[str, object]]
     label_calls: list[tuple[str | None, dict | None]]
     uncertain: bool
@@ -292,7 +292,7 @@ def judge_text(text: str, config: AskGate | None = None) -> Verdict:
             if spec is None:
                 continue
             values, ambiguous = _candidates(
-                spec, parsed.user_blob, parsed.profile, parsed.table,
+                spec, parsed.current_user, parsed.profile, parsed.table,
                 parsed.tools, parsed.results,
             )
             if _exact_candidate_count(values, ambiguous, config.derivable_candidates):
@@ -304,7 +304,7 @@ def judge_text(text: str, config: AskGate | None = None) -> Verdict:
             derivable = {
                 name for name in tool.askable
                 if _param_derivable(
-                    tool.params.get(name), parsed.user_blob,
+                    tool.params.get(name), parsed.current_user,
                     profile=parsed.profile, table=parsed.table, tools=parsed.tools,
                     results=parsed.results, exact=config.derivable_candidates,
                 )

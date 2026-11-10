@@ -87,6 +87,7 @@ class Checker:
                     spec, case.utter or "",
                     profile=self.profile, table=self.table,
                     tools=tools, results=paired,
+                    exact=1,
                 ):
                     derivable.add(name)
             needed, groups = underivable_target(schema, derivable)

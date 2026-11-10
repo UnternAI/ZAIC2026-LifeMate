@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timedelta
+from pathlib import Path
 
 
 def _iso(d: datetime) -> str:
@@ -19,3 +20,9 @@ def register(zt) -> list[dict]:
             zt.TOOLS[t["name"]] = t["kind"]
         out.append(spec)
     return out
+
+
+def _assert_train_catalog_path(train_catalog_path) -> None:
+    resolved = Path(train_catalog_path).resolve()
+    if any(part in _FORBIDDEN_CATALOG_PARTS for part in resolved.parts):
+        raise ValueError(f"refusing test-split catalog for name check: {train_catalog_path}")

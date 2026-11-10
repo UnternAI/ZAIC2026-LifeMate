@@ -6,11 +6,12 @@ from collections import Counter
 from lmgen.cases.base import load_case
 from lmgen.harness.adapter import HarnessAgent, tool_map_from_catalog
 from lmgen.harness.backends import Decision, TeacherBackend
+from lmgen.harness.loop import DECISION_GATES
 from lmgen.orchestrate.ladder import load_rollout, make_env, solve_ctx
 
 from .lmgen_thinking_agents import ThinkingAgent
 from .prompt_ab import CONTROL, TREATMENT
-from .targeted_thinking import PromptVariant, ThinkingTask
+from .targeted_thinking import PromptVariant, ThinkingTask, criterion_ids
 
 MAX_POSITIVES_PER_GROUP = 2
 

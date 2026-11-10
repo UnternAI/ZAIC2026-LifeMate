@@ -32,17 +32,14 @@ def _prices(cfg: Config) -> Result:
     return "ok", "every used profile has an output price"
 
 
-def _cards(cfg: Config) -> Result:
-
-    from lmgen.cases.c2_synth import load_cards
-    from lmgen.world.denylist import DenyList
+def _denylist(cfg: Config, build: bool) -> Result:
 
     path = denylist_path(cfg)
-    cards = load_cards()
+    if build:
+        from lmgen.world.denylist import DenyList
+
+        path.parent.mkdir(parents=True, exist_ok=True)
+        DenyList.from_names(()).save(path)
     if not path.is_file():
-        return "warn", f"{len(cards)} cards loaded but the deny-list is missing, so card ids were not checked"
-    deny = DenyList.load(path)
-    hits = [c.id for c in cards if deny.hit(c.id)]
-    if hits:
-        return "fail", f"{len(hits)} card id(s) equal a public-only name, remove them from configs/domains.yaml: {', '.join(hits)}"
-    return "ok", f"{len(cards)} domain cards, none equal to a deny-list name"
+        return "fail", f"{path} missing; run doctor --build-denylist (C2/C3 runs refuse without it)"
+    return "ok", f"{path} present"

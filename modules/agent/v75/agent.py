@@ -61,7 +61,7 @@ def load_catalog_with_apps(split: str) -> dict[str, dict]:
     return out
 
 
-def load_asr_cache(paths: str) -> dict[str, str]:
+def load_asr_cache(paths: str) -> dict:
 
     out = {}
     for p in (s.strip() for s in paths.split(",") if s.strip()):
@@ -69,7 +69,20 @@ def load_asr_cache(paths: str) -> dict[str, str]:
             for line in f:
                 if line.strip():
                     r = json.loads(line)
-                    out[r["audio"]] = r["text"]
+                    if "user_speech" in r:
+                        out[(str(r["id"]), r["audio"])] = r["user_speech"]
+                    else:
+                        out[r["audio"]] = r["text"]
+    return out
+
+
+def cache_lookup(cache: dict, sample: dict) -> dict[str, str]:
+    sid = str(sample["id"])
+    out = {}
+    for p in user_audio_paths(sample):
+        v = cache.get((sid, p), cache.get(p))
+        if v is not None:
+            out[p] = v
     return out
 
 

@@ -1,23 +1,21 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
-from enum import StrEnum
 import json
 from typing import Literal, TYPE_CHECKING
 
 from modules.datagen.models import canonical_hash
-from modules.datagen.thinking.agents.prompts import (
-    PromptVariant, ThinkingCheck as DomainCheck, ThinkingCriterion, ThinkingStatus, ThinkingTask, ThinkingVerdict,
-    criterion_ids, generation_instruction, vetting_instruction,
+from .contracts import (
+    PromptVariant, ThinkingCheck as DomainCheck, ThinkingCriterion, ThinkingStatus, ThinkingVerdict,
 )
 from modules.datagen.thinking.graphs.repair import (
     MAX_REPAIRS, ThinkingCandidate, ThinkingCheck, ThinkingRepairRequest,
     build_thinking_repair_graph,
 )
 
-from .messages import feedback_packet, vetting_packet
+from .message import AgentMessages, action_stage, feedback_packet, vetting_packet
 
 if TYPE_CHECKING:
     from lmgen.harness.backends import Decision, TeacherBackend
@@ -27,38 +25,6 @@ if TYPE_CHECKING:
 
 class VettingRejected(Exception):
     ...
-
-
-class ActionStage(StrEnum):
-    READ = "read"
-    CLARIFICATION = "clarification"
-    MUTATION = "mutation"
-    TERMINAL = "terminal"
-    UNKNOWN = "unknown"
-
-
-def action_stage(call: dict | None, tools: Mapping[str, dict], *, ask_tool: str) -> ActionStage:
-    if call is None:
-        return ActionStage.TERMINAL
-    name = call.get("name")
-    if not isinstance(name, str):
-        return ActionStage.UNKNOWN
-    if name == ask_tool:
-        return ActionStage.CLARIFICATION
-    kind = tools.get(name, {}).get("kind")
-    if kind == "read":
-        return ActionStage.READ
-    if kind == "write":
-        return ActionStage.MUTATION
-    return ActionStage.UNKNOWN
-
-
-def vetting_schema(task: ThinkingTask, *, criteria: tuple[ThinkingCriterion, ...] | None = None) -> dict:
-    schema = ThinkingVerdict.model_json_schema()
-    ids = list(map(str, criterion_ids(task) if criteria is None else criteria))
-    schema["$defs"]["ThinkingCriterion"]["enum"] = ids
-    schema["properties"]["checks"].update(minItems=len(ids), maxItems=len(ids))
-    return schema
 
 
 Reviewer = Literal["primary", "challenge"]
@@ -83,12 +49,12 @@ class ThinkingAgent:
 
 
     turn_gated = True
+    messages: AgentMessages
 
     def __init__(
-        self, task: ThinkingTask, teacher: TeacherBackend, *, env, tools, ctx, record, stops, halt,
+        self, teacher: TeacherBackend, *, env, tools, ctx, record, stops, halt,
         prompt_variant: PromptVariant = PromptVariant.CURRENT, max_repairs: int = MAX_REPAIRS,
     ):
-        self.task = task
         self.teacher = teacher
         self.env = env
         self.tools = tools
@@ -135,11 +101,11 @@ class ThinkingAgent:
         profile = self.ctx.providers[self.ctx.critic_profile]
         packet = vetting_packet(capture, decision)
         stage = action_stage(decision.call, self.tools, ask_tool=ASK_TOOL)
-        criteria, deterministic = review_criteria(self.task, stage)
+        criteria, deterministic = self.messages.review_criteria(stage)
         packet["action_stage"] = stage
-        schema = vetting_schema(self.task, criteria=criteria)
+        schema = self.messages.vetting_schema(criteria=criteria)
         system = (
-            vetting_instruction(self.task, criteria=criteria, variant=self.prompt_variant)
+            self.messages.profile.vetting_instruction(criteria=criteria, variant=self.prompt_variant)
             + "\nCheck exactly these IDs, once each: " + ", ".join(criteria)
             + "\nReturn only a JSON object matching this schema. Omit an overall verdict.\n"
             + json.dumps(schema)

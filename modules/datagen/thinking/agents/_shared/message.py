@@ -1,10 +1,16 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
+from dataclasses import dataclass
+from enum import StrEnum
 import json
 from typing import TYPE_CHECKING
 
 from modules.datagen.models import Contract
-from ..graphs.repair import RejectedRepairFeedback, ThinkingCheck, ThinkingRepairRequest
+from ...graphs.repair import RejectedRepairFeedback, ThinkingCheck, ThinkingRepairRequest
+
+from .contracts import ThinkingCriterion, ThinkingVerdict
+from .prompt import PromptProfile
 
 if TYPE_CHECKING:
     from lmgen.harness.backends import Decision
@@ -62,3 +68,40 @@ def feedback_packet(request: ThinkingRepairRequest, proposal: dict) -> dict:
             "checks": bounded(entry.checks), "regressed": bounded(entry.regressed),
         }) for entry in earlier),
     ).model_dump(mode="json", exclude_none=True)
+
+
+class ActionStage(StrEnum):
+    READ = "read"
+    CLARIFICATION = "clarification"
+    MUTATION = "mutation"
+    TERMINAL = "terminal"
+    UNKNOWN = "unknown"
+
+
+def action_stage(call: dict | None, tools: Mapping[str, dict], *, ask_tool: str) -> ActionStage:
+    if call is None:
+        return ActionStage.TERMINAL
+    name = call.get("name")
+    if not isinstance(name, str):
+        return ActionStage.UNKNOWN
+    if name == ask_tool:
+        return ActionStage.CLARIFICATION
+    kind = tools.get(name, {}).get("kind")
+    if kind == "read":
+        return ActionStage.READ
+    if kind == "write":
+        return ActionStage.MUTATION
+    return ActionStage.UNKNOWN
+
+
+@dataclass(frozen=True)
+class AgentMessages:
+    profile: PromptProfile
+
+
+    def vetting_schema(self, *, criteria: tuple[ThinkingCriterion, ...] | None = None) -> dict:
+        schema = ThinkingVerdict.model_json_schema()
+        ids = list(map(str, self.profile.criteria if criteria is None else criteria))
+        schema["$defs"]["ThinkingCriterion"]["enum"] = ids
+        schema["properties"]["checks"].update(minItems=len(ids), maxItems=len(ids))
+        return schema

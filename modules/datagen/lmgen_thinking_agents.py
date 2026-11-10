@@ -7,13 +7,14 @@ from enum import StrEnum
 import json
 from typing import Literal, TYPE_CHECKING
 
-from .models import canonical_hash
+from .models import Contract, canonical_hash
 from .targeted_thinking import (
-    ThinkingCheck as DomainCheck, ThinkingCriterion, ThinkingStatus, ThinkingTask, ThinkingVerdict,
+    PromptVariant, ThinkingCheck as DomainCheck, ThinkingCriterion, ThinkingStatus, ThinkingTask, ThinkingVerdict,
     criterion_ids, generation_instruction, vetting_instruction,
 )
 from .thinking_repair import (
-    ThinkingCandidate, ThinkingCheck, ThinkingRepairRequest, build_thinking_repair_graph,
+    MAX_REPAIRS, RejectedRepairFeedback, ThinkingCandidate, ThinkingCheck, ThinkingRepairRequest,
+    build_thinking_repair_graph,
 )
 
 if TYPE_CHECKING:
@@ -38,19 +39,45 @@ def vetting_packet(capture: RoundCapture, decision: Decision) -> dict:
     }
 
 
+class RepairFeedback(Contract):
+    round_index: int
+    best_note: str
+    best_call_json_preview: str | None
+    open: tuple[ThinkingCheck, ...]
+    preserve: tuple[ThinkingCheck, ...]
+    already_fixed: tuple[ThinkingCheck, ...]
+    previous_regression: tuple[ThinkingCheck, ...]
+    previous_rejected: tuple[ThinkingCheck, ...]
+    previous_rejection: str | None
+    earlier_rejections: tuple[RejectedRepairFeedback, ...]
+
+
 def feedback_packet(request: ThinkingRepairRequest, proposal: dict) -> dict:
 
-    return {
-        "best_proposal": {"note": (proposal["note"] or "")[:800], "call": proposal["call"]},
-        "open": [{"criterion": check.criterion, "reason": check.reason[:160]} for check in request.unresolved],
-        "preserve": [check.criterion for check in request.preserve],
-        "already_fixed": [check.criterion for check in request.fixed],
-        "previous_regression": [check.criterion for check in request.regressed],
-        "previous_rejected": [
-            {"criterion": check.criterion, "reason": check.reason[:120]} for check in request.last_rejected
-        ],
-        "previous_rejection": request.rejection_reason,
-    }
+    def bounded(checks: tuple[ThinkingCheck, ...]) -> tuple[ThinkingCheck, ...]:
+        return tuple(check.model_copy(update={
+            "reason": check.reason[:160],
+            "evidence": check.evidence[:160] if check.evidence else None,
+        }) for check in checks)
+
+    call = proposal["call"]
+    earlier = request.rejections[:-1] if request.rejection_reason else request.rejections
+    return RepairFeedback(
+        round_index=request.round_index,
+        best_note=(proposal["note"] or "")[:800],
+        best_call_json_preview=(
+            json.dumps(call, ensure_ascii=False, separators=(",", ":"))[:800] if call is not None else None
+        ),
+        open=bounded(request.unresolved),
+        preserve=bounded(request.preserve),
+        already_fixed=bounded(request.fixed),
+        previous_regression=bounded(request.regressed),
+        previous_rejected=bounded(request.last_rejected),
+        previous_rejection=request.rejection_reason,
+        earlier_rejections=tuple(entry.model_copy(update={
+            "checks": bounded(entry.checks), "regressed": bounded(entry.regressed),
+        }) for entry in earlier),
+    ).model_dump(mode="json", exclude_none=True)
 
 
 class ActionStage(StrEnum):
@@ -103,57 +130,15 @@ def _parse_verdict(content: str, criteria: tuple[ThinkingCriterion, ...]) -> dic
     return by_criterion
 
 
-async def vetting_consensus(
-    submit: Callable[[Reviewer, bool], Awaitable[ChatResponse]], criteria: tuple[ThinkingCriterion, ...],
-    *, metrics: Counter[str] | None = None,
-) -> tuple[ThinkingCheck, ...] | None:
-    if metrics is None:
-        metrics = Counter()
-    reviews = []
-    for reviewer in ("primary", "challenge"):
-        for format_retry in (False, True):
-            if format_retry:
-                metrics["format_retries"] += 1
-            response = await submit(reviewer, format_retry)
-            if response.finish_reason == "stop":
-                try:
-                    review = _parse_verdict(response.content or "", criteria)
-                except ValueError:
-                    pass
-                else:
-                    if format_retry:
-                        metrics["format_recovered"] += 1
-                    reviews.append(review)
-                    break
-            elif response.finish_reason != "length":
-                metrics["review_unusable_finish"] += 1
-                return None
-            metrics["format_invalid"] += 1
-        else:
-            metrics["format_unresolved"] += 1
-            return None
-
-    primary, challenge = reviews
-    checks = []
-    for criterion in criteria:
-        first, second = primary[criterion], challenge[criterion]
-        status = first.status if first.status == second.status else ThinkingStatus.UNKNOWN
-        if first.status != second.status:
-            metrics["consensus_disagreements"] += 1
-        reason = (
-            f"primary {first.status}: {first.expected[:36]} [{first.evidence[:24]}] | "
-            f"challenge {second.status}: {second.expected[:36]} [{second.evidence[:24]}]"
-        )
-        checks.append(ThinkingCheck(criterion=criterion, status=status, reason=reason))
-    return tuple(checks)
-
-
 class ThinkingAgent:
 
 
     turn_gated = True
 
-    def __init__(self, task: ThinkingTask, teacher: TeacherBackend, *, env, tools, ctx, record, stops, halt):
+    def __init__(
+        self, task: ThinkingTask, teacher: TeacherBackend, *, env, tools, ctx, record, stops, halt,
+        prompt_variant: PromptVariant = PromptVariant.CURRENT, max_repairs: int = MAX_REPAIRS,
+    ):
         self.task = task
         self.teacher = teacher
         self.env = env
@@ -162,6 +147,8 @@ class ThinkingAgent:
         self.record = record
         self.stops = stops
         self.halt = halt
+        self.prompt_variant = prompt_variant
+        self.max_repairs = max_repairs
         self.vet_metrics: Counter[str] = Counter()
 
     def check_served_model(self, profile, served):
@@ -171,3 +158,45 @@ class ThinkingAgent:
         if expected and served != expected:
             self.halt("thinking_pilot_served_model_drift", {"profile": profile, "expected": expected, "served": served})
             raise Halted("thinking_pilot_served_model_drift")
+
+    async def review(self, capture: RoundCapture, decision: Decision, *, key: str) -> tuple[ThinkingCheck, ...]:
+
+        from lmgen.gates import TurnCtx
+        from lmgen.harness.backends import send
+        from lmgen.harness.loop import DECISION_GATES
+        from lmgen.ledger.blobs import HashOnlyBlobs
+        from lmgen.providers.base import ChatRequest
+        from lmgen.providers.codec import ToolNameCodec
+        from lmgen.schemas.work import ASK_TOOL
+
+        teacher = self.teacher
+        codec = ToolNameCodec(tool["function"]["name"] for tool in capture.tools)
+        gates = (*DECISION_GATES, *self.ctx.io.turn_gates)
+        gate_names = tuple(gate.__name__.removeprefix("turn_").upper() for gate in gates)
+        turn = TurnCtx(
+            gctx=replace(self.ctx.io.gctx, blobs=HashOnlyBlobs(), wire_names=codec.wire_names()),
+            capture=capture, tools=self.tools, env=self.env,
+        )
+        results = tuple(gate(turn, decision) for gate in gates)
+        if tuple(result.name for result in results) != gate_names:
+            raise ValueError("the pinned turn-gate identities changed")
+        local = tuple(ThinkingCheck(
+            criterion=result.name, status=result.status, reason=", ".join(result.reason_codes),
+        ) for result in results)
+        profile = self.ctx.providers[self.ctx.critic_profile]
+        packet = vetting_packet(capture, decision)
+        stage = action_stage(decision.call, self.tools, ask_tool=ASK_TOOL)
+        criteria, deterministic = review_criteria(self.task, stage)
+        packet["action_stage"] = stage
+        schema = vetting_schema(self.task, criteria=criteria)
+        system = (
+            vetting_instruction(self.task, criteria=criteria, variant=self.prompt_variant)
+            + "\nCheck exactly these IDs, once each: " + ", ".join(criteria)
+            + "\nReturn only a JSON object matching this schema. Omit an overall verdict.\n"
+            + json.dumps(schema)
+        )
+        payload = json.dumps(packet, ensure_ascii=False, separators=(",", ":"))
+
+
+        consensus = await vetting_consensus(submit, criteria, metrics=self.vet_metrics)
+        return (*local, *deterministic, *(consensus or ()))

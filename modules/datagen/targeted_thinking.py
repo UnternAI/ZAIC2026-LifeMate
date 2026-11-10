@@ -13,6 +13,11 @@ class ThinkingTask(StrEnum):
     SINGLE_OR_BULK = "single_or_bulk"
 
 
+class PromptVariant(StrEnum):
+    CURRENT = "current"
+    TUNED = "tuned"
+
+
 class ThinkingCriterion(StrEnum):
     VISIBLE_EVIDENCE = "visible_evidence"
     TARGET_BINDING = "target_binding"

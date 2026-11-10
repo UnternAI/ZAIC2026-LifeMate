@@ -8,7 +8,7 @@ from langgraph.graph.state import CompiledStateGraph
 
 from .models import Contract, Digest, Nonempty, canonical_hash
 
-MAX_REPAIRS = 2
+MAX_REPAIRS = 3
 _FEEDBACK_REASON_LIMIT = 300
 StopReason = Literal[
     "all_pass", "repair_budget_exhausted", "repeated_candidate", "repeated_failure", "invalid_verdict"
@@ -28,6 +28,14 @@ class ThinkingCheck(Contract):
     criterion: Nonempty
     status: Literal["pass", "fail", "unknown"]
     reason: Nonempty
+    evidence: Nonempty | None = None
+
+
+class RejectedRepairFeedback(Contract):
+    round_index: int
+    reason: Nonempty
+    checks: tuple[ThinkingCheck, ...]
+    regressed: tuple[ThinkingCheck, ...]
 
 
 class ThinkingRepairRequest(Contract):
@@ -39,6 +47,7 @@ class ThinkingRepairRequest(Contract):
     last_rejected: tuple[ThinkingCheck, ...] = ()
     regressed: tuple[ThinkingCheck, ...] = ()
     rejection_reason: str | None = None
+    rejections: tuple[RejectedRepairFeedback, ...] = ()
 
 
 class ThinkingRepairRound(Contract):
@@ -75,7 +84,10 @@ class ThinkingRepairState(ThinkingRepairInput):
 
 
 def _bounded(checks: tuple[ThinkingCheck, ...]) -> tuple[ThinkingCheck, ...]:
-    return tuple(check.model_copy(update={"reason": check.reason[:_FEEDBACK_REASON_LIMIT]}) for check in checks)
+    return tuple(check.model_copy(update={
+        "reason": check.reason[:_FEEDBACK_REASON_LIMIT],
+        "evidence": check.evidence[:_FEEDBACK_REASON_LIMIT] if check.evidence else None,
+    }) for check in checks)
 
 
 def _passes(checks: tuple[ThinkingCheck, ...]) -> set[str]:
@@ -112,17 +124,26 @@ def build_thinking_repair_graph(
         best = state["best_round"]
         last = rounds[-1]
         rejected = last.status == "rejected"
-        fixed_ids = {check.criterion for round_ in rounds if round_.status == "accepted"
-                     for check in round_.fixed}
+        fixed = tuple(check for round_ in rounds if round_.status == "accepted" for check in round_.fixed)
+        rejections = tuple(
+            RejectedRepairFeedback(
+                round_index=round_.round_index,
+                reason=round_.reason,
+                checks=_bounded(tuple(check for check in round_.checks if check.status != "pass")),
+                regressed=_bounded(round_.regressed),
+            )
+            for round_ in rounds if round_.status == "rejected"
+        )
         request = ThinkingRepairRequest(
             round_index=len(rounds),
             base=best.candidate,
             unresolved=_bounded(tuple(check for check in best.checks if check.status != "pass")),
             preserve=_bounded(tuple(check for check in best.checks if check.status == "pass")),
-            fixed=_bounded(tuple(check for check in best.checks if check.criterion in fixed_ids)),
+            fixed=_bounded(fixed),
             last_rejected=_bounded(tuple(check for check in last.checks if check.status != "pass")) if rejected else (),
             regressed=_bounded(last.regressed) if rejected else (),
             rejection_reason=last.reason if rejected else None,
+            rejections=rejections,
         )
         return {"attempted": await generate(request)}
 

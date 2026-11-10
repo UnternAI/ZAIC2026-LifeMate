@@ -56,7 +56,6 @@ def hour_caps(cfg: Config) -> dict[str, Any]:
 
 
 def load_denylist(cfg: Config) -> Any:
-
     from lmgen.paths import denylist_path
     from lmgen.world.denylist import DenyList
 

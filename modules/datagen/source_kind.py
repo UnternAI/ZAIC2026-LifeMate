@@ -56,9 +56,34 @@ def is_hammer_row(action: str, train_tool_names: set[str]) -> bool:
     return bool(names) and all(n not in train_tool_names for n in names)
 
 
+def _tool_names_from_catalog_object(cat: object) -> set[str]:
+    if not isinstance(cat, dict):
+        raise ValueError("catalog must be a JSON object")
+    apps = cat.get("apps")
+    if not isinstance(apps, list):
+        raise ValueError('catalog must have "apps" as a list')
+    names: set[str] = set()
+    for i, app in enumerate(apps):
+        if not isinstance(app, dict):
+            raise ValueError(f"apps[{i}] must be an object")
+        tools = app.get("tools")
+        if not isinstance(tools, list):
+            raise ValueError(f'apps[{i}] must have "tools" as a list')
+        for j, tool in enumerate(tools):
+            if not isinstance(tool, dict):
+                raise ValueError(f"apps[{i}].tools[{j}] must be an object")
+            name = tool.get("name")
+            if not isinstance(name, str):
+                raise ValueError(f'apps[{i}].tools[{j}] must have string "name"')
+            names.add(name)
+    if not names:
+        raise ValueError("catalog has no tool names")
+    return names
+
+
 def load_train_tool_names(catalog_path: Path) -> set[str]:
-    cat = json.loads(catalog_path.read_text(encoding="utf-8"))
-    return {t["name"] for app in cat["apps"] for t in app["tools"]}
+    text = catalog_path.read_text(encoding="utf-8")
+    return _tool_names_from_catalog_object(json.loads(text))
 
 
 def count_rows(
@@ -121,18 +146,41 @@ def main(argv: list[str] | None = None) -> int:
         help="Data root; uses train/train_tools_catalog.json when --tools-catalog omitted.",
     )
     args = ap.parse_args(argv)
-    catalog = args.tools_catalog
-    if catalog is None and args.data_root is not None:
+    hammer_requested = args.tools_catalog is not None or args.data_root is not None
+    if args.tools_catalog is not None:
+        catalog = args.tools_catalog
+    elif args.data_root is not None:
         catalog = args.data_root / "train" / "train_tools_catalog.json"
-    detect_hammer = catalog is not None and catalog.is_file()
-    tool_names = load_train_tool_names(catalog) if detect_hammer else None
+    else:
+        catalog = None
+
+    tool_names: set[str] | None = None
+    detect_hammer = False
+    if hammer_requested:
+        assert catalog is not None
+        if not catalog.is_file():
+            print(f"error: tools catalog not found or not a file: {catalog}", file=sys.stderr)
+            return 1
+        try:
+            tool_names = load_train_tool_names(catalog)
+        except OSError as exc:
+            print(f"error: cannot read tools catalog {catalog}: {exc}", file=sys.stderr)
+            return 1
+        except json.JSONDecodeError as exc:
+            print(f"error: invalid JSON in tools catalog {catalog}: {exc}", file=sys.stderr)
+            return 1
+        except ValueError as exc:
+            print(f"error: invalid tools catalog {catalog}: {exc}", file=sys.stderr)
+            return 1
+        detect_hammer = True
+
     counts = count_rows(
         _read_jsonl(args.input),
         fix_user_speech=args.fix_user_speech,
         train_tool_names=tool_names,
         detect_hammer=detect_hammer,
     )
-    if not detect_hammer:
+    if not hammer_requested:
         counts["hammer_note"] = (
             "hammer not detected without --tools-catalog or --data-root; asr_train equals asr_all"
         )

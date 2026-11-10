@@ -15,6 +15,37 @@ def load_agent(spec: str):
     return getattr(importlib.import_module(mod), cls)()
 
 
+def submission_row(sample_id: str, env, started: float) -> dict:
+    """One submission line. `time` is milliseconds since `started`, before audio is read."""
+    return {
+        "id": sample_id,
+        "tool_calls": env.get_tool_calls(),
+        "state_hash": env.get_state_hash(),
+        "time": int((time.perf_counter() - started) * 1000),
+    }
+
+
+def predict_sample(agent, sample: dict, split: str) -> tuple[dict, float]:
+    """Run one sample on a new ToolEnv. Returns the submission row and elapsed seconds."""
+    started = time.perf_counter()
+    env = new_env(split, sample["id"])
+    try:
+        agent.run(sample, env)
+    except Exception as e:
+        print(f"[{sample['id']}] agent error: {e!r}")
+    elapsed = time.perf_counter() - started
+    if elapsed > 30:
+        print(f"[{sample['id']}] WARNING {elapsed:.1f}s > 30s limit")
+    return submission_row(sample["id"], env, started), elapsed
+
+
+def write_rows(rows: list[dict], path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8") as handle:
+        for row in rows:
+            handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--split", default="public_test")
@@ -26,26 +57,21 @@ def main():
 
     set_seed(a.seed)
     agent = load_agent(a.agent)
+    load_started = time.perf_counter()
     agent.setup(a.split)
+    print(f"model_load_s={time.perf_counter() - load_started:.3f}", flush=True)
     samples = load_samples(a.split)[: a.limit]
-    Path(a.out).parent.mkdir(parents=True, exist_ok=True)
 
+    rows = []
     slowest = 0.0
-    with open(a.out, "w", encoding="utf-8") as fout:
-        for s in samples:
-            t0 = time.perf_counter()
-            env = new_env(a.split, s["id"])
-            try:
-                agent.run(s, env)
-            except Exception as e:
-                print(f"[{s['id']}] agent error: {e!r}")
-            dt = time.perf_counter() - t0
-            slowest = max(slowest, dt)
-            if dt > 30:
-                print(f"[{s['id']}] WARNING {dt:.1f}s > 30s limit")
-            row = {"id": s["id"], "tool_calls": env.get_tool_calls(), "state_hash": env.get_state_hash()}
-            fout.write(json.dumps(row, ensure_ascii=False) + "\n")
-    print(f"{len(samples)} lines -> {a.out} (slowest sample {slowest:.1f}s)")
+    predict_started = time.perf_counter()
+    for sample in samples:
+        row, elapsed = predict_sample(agent, sample, a.split)
+        slowest = max(slowest, elapsed)
+        rows.append(row)
+    print(f"predict_s={time.perf_counter() - predict_started:.3f}", flush=True)
+    write_rows(rows, Path(a.out))
+    print(f"{len(rows)} lines -> {a.out} (slowest sample {slowest:.1f}s)")
 
 
 if __name__ == "__main__":

@@ -93,6 +93,7 @@ class V75Agent(Agent):
         self.cfg = cfg or V75Config.from_env()
         self.llm = llm
         self.transcriber = transcriber
+        self.asr_evidence_status = 'legacy'
         self.catalog: dict[str, dict] = {}
         self.split = None
         self.trace_full = bool(os.environ.get("V75_TRACE_FULL"))

@@ -4,7 +4,7 @@ pytest.importorskip("lmgen")
 
 from lmgen.world.appspec import StyleKnobs
 
-from modules.datagen.lmgen_targeted_source import TargetedRepairSource
+from modules.datagen.thinking.sources.targeted import TargetedRepairSource
 
 
 def test_frozen_seed_offers_creation_but_updates_the_existing_dossier():

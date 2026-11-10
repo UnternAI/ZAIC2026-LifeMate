@@ -58,10 +58,18 @@ def validate_rule(rule):
         raise LabError("invalid operation")
     if op.get("kind") == "nfc":
         keys(op, ("kind",))
+        if rule["apply_when"] != NFC_APPLY or rule["abstain_when"] != NFC_ABSTAIN:
+            raise LabError("NFC scope must match the fixed protected-token scope")
     elif op.get("kind") == "literal":
         keys(op, ("kind", "before", "after"))
         text(op["before"], 128)
         text(op["after"], 128)
+        if not op["before"].isalpha() or not op["after"].isalpha():
+            raise LabError("literal edits require atomic alphabetic tokens; protected spans cannot be rewritten")
+        if not op["before"].islower() or not op["after"].islower():
+            raise LabError("literal edits cannot consume or create uppercase codes")
+        if rule["apply_when"] != LITERAL_APPLY or rule["abstain_when"] != LITERAL_ABSTAIN:
+            raise LabError("literal scope must match the fixed enforceable scope")
         if op["before"] == op["after"] or op["before"] in op["after"]:
             raise LabError("non-idempotent or empty literal rule")
     else:
@@ -70,10 +78,23 @@ def validate_rule(rule):
 
 
 def apply_rule(rule, value):
+    rule = validate_rule(rule)
     text(value, 2048)
     op = rule["operation"]
     if op["kind"] == "nfc":
-        result = unicodedata.normalize("NFC", value)
+
+
+        chunks, start = [], 0
+        for index, char in enumerate(value + " "):
+            if char.isspace():
+                if start < index:
+                    token = value[start:index]
+                    normalized = unicodedata.normalize("NFC", token)
+                    chunks.append(normalized if normalized.isalpha() and normalized.islower() else token)
+                if index < len(value):
+                    chunks.append(char)
+                start = index + 1
+        result = "".join(chunks)
     else:
 
 

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import copy
+import datetime
 import hashlib
+import math
 from decimal import Decimal
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -271,10 +273,27 @@ class Config(_Cfg):
         return canonical_hash({"cfg": self.model_dump(mode="json")})
 
 
+def _domains_value_for_hash(value: object, key_path: str) -> object:
+    if isinstance(value, dict):
+        return {k: _domains_value_for_hash(v, f"{key_path}.{k}" if key_path else str(k)) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_domains_value_for_hash(v, f"{key_path}[{i}]") for i, v in enumerate(value)]
+    if isinstance(value, (datetime.datetime, datetime.date)):
+        return value.isoformat()
+    if isinstance(value, float):
+        if math.isnan(value) or math.isinf(value):
+            raise ValueError(f"configs/domains.yaml: non-finite float at {key_path or 'root'}")
+    return value
+
+
 def domains_yaml_hash(path: Path | None = None) -> str:
 
     p = CONFIGS / "domains.yaml" if path is None else Path(path)
-    return canonical_hash(yaml.safe_load(p.read_text(encoding="utf-8")))
+    try:
+        data = yaml.safe_load(p.read_text(encoding="utf-8"))
+    except (TypeError, ValueError) as e:
+        raise ValueError(f"configs/domains.yaml: cannot hash: {e}") from e
+    return canonical_hash(_domains_value_for_hash(data, ""))
 
 
 def c2_families_scope(config_hash: str, domains_path: Path | None = None) -> str:

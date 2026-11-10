@@ -59,7 +59,7 @@ class Ledger:
 
     def __init__(self, path: Path, recipe: RecipeIdentity | None, *, create: bool,
                  usd_cap: Decimal | None = None, per_case_usd: dict[str, Decimal] | None = None,
-                 hour_caps: dict[str, HourCap] | None = None):
+                 hour_caps: dict[str, HourCap] | None = None, c2_domains_hash: str | None = None):
         self.path = Path(path)
         self.read_only = recipe is None
         self.usd_cap = None if usd_cap is None else Decimal(usd_cap)
@@ -88,6 +88,42 @@ class Ledger:
         self._db.execute("PRAGMA synchronous=FULL")
         self._db.executescript(_SCHEMA)
         self._bind_recipe(recipe)
+        self._bind_c2_domains(c2_domains_hash)
+
+    def _has_c2_slots(self) -> bool:
+        return self._one("SELECT 1 FROM slots WHERE case_='c2' LIMIT 1") is not None
+
+    def _stored_c2_domains_hash(self) -> str | None:
+        row = self._one("SELECT value FROM meta WHERE key='c2_domains_hash'")
+        return None if row is None else row[0]
+
+    def _bind_c2_domains(self, current: str | None) -> None:
+
+        if self.read_only:
+            return
+        stored = self._stored_c2_domains_hash()
+        if not self._has_c2_slots():
+            return
+        if current is None:
+            raise LedgerError("configs/domains.yaml: cannot open a C2 ledger without domains_yaml_hash")
+        if stored is None:
+            self.close()
+            raise LedgerError(
+                "configs/domains.yaml: C2 ledger has no bound domains hash; start a new run")
+        if stored != current:
+            self.close()
+            raise LedgerError(
+                f"configs/domains.yaml changed: ledger has {stored[:12]}, this run has {current[:12]}; "
+                "resume refuses when domain card values change (start a new run)")
+
+    def _stamp_c2_domains(self, current: str) -> None:
+        stored = self._stored_c2_domains_hash()
+        if stored is None:
+            self._db.execute("INSERT INTO meta VALUES ('c2_domains_hash', ?)", (current,))
+        elif stored != current:
+            raise LedgerError(
+                f"configs/domains.yaml changed: ledger has {stored[:12]}, this run has {current[:12]}; "
+                "cannot plan more C2 slots under a different domains.yaml")
 
     def _bind_recipe(self, recipe: RecipeIdentity) -> None:
         digest = recipe.digest()

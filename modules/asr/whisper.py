@@ -8,7 +8,10 @@ from .audio import SAMPLE_RATE, safe_path
 class WhisperDecoder:
     seed = 20261106
 
-    def __init__(self, model_dir, batch_size=32):
+    def __init__(self, model_dir, batch_size=32, *, rule_safety=False):
+        if type(rule_safety) is not bool:
+            raise ValueError("rule_safety must be a bool")
+        self.rule_safety = rule_safety
         if batch_size <= 0:
             raise ValueError("Whisper batch_size must be positive")
         self.model_dir = Path(model_dir).resolve()
@@ -51,7 +54,10 @@ class WhisperDecoder:
             with torch.inference_mode():
                 ids = self.model.generate(input_features=features.to("cuda", torch.bfloat16), language="vi",
                     task="transcribe", num_beams=1, do_sample=False, max_new_tokens=225, return_timestamps=False)
-            result.extend(t.strip() for t in self.processor.batch_decode(ids, skip_special_tokens=True))
+            if getattr(self, 'rule_safety', False):
+                result.extend(self.processor.batch_decode(ids, skip_special_tokens=True, clean_up_tokenization_spaces=False))
+            else:
+                result.extend(t.strip() for t in self.processor.batch_decode(ids, skip_special_tokens=True))
         if len(result) != len(waves):
             raise ValueError("Incomplete Whisper decode")
         return result

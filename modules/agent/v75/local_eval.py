@@ -108,5 +108,7 @@ class LocalEvalAgent(V75Agent):
 
     def setup(self, split):
         if self.transcriber is None and (os.environ.get("V75_TEXT") == "gold" or os.environ.get("V75_ASR_CACHE")):
+            if self.cfg.asr_rule_safety and os.environ.get("V75_ASR_CACHE"):
+                raise ValueError("Legacy V75_ASR_CACHE cannot verify raw evidence; use a safe live ASR transcriber")
             self.transcriber = local_transcriber(split)
         super().setup(split)

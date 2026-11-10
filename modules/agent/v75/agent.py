@@ -70,6 +70,7 @@ class V75Agent(Agent):
         self.backend = None
         self.live_asr = False
         self.transcriber = transcriber
+        self.asr_evidence_status = 'legacy'
         self.catalog: dict[str, dict] = {}
         self.split = None
         self.trace_full = bool(os.environ.get("V75_TRACE_FULL"))
@@ -87,7 +88,8 @@ class V75Agent(Agent):
         if self.transcriber is None:
             from modules.asr import transcriber_for_split
 
-            self.transcriber = transcriber_for_split(split)
+            self.transcriber = (transcriber_for_split(split, rule_safety=True)
+                                if self.cfg.asr_rule_safety else transcriber_for_split(split))
             self.live_asr = True
 
     def _build_llm(self):

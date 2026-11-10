@@ -31,11 +31,14 @@ def inference_item(sample):
                 context={"user_profile": deepcopy(context.get("user_profile", {}))})
 
 
-def fuse_turn(session_id, audio, gip, whisper, *, history=False):
-    block = build({"main": gip["text"], "alt_whisper": whisper})
+def fuse_turn(session_id, audio, gip, whisper, *, history=False, rule_safety=False):
+    if rule_safety and not isinstance(gip.get('raw_selected'), str):
+        raise ValueError('Safe ASR fusion requires explicit selected raw decoder text')
+    main = gip['raw_selected'] if rule_safety else gip['text']
+    block = build({"main": main, "alt_whisper": whisper}, safe=rule_safety)
     if not coverage_ok(block):
         raise ValueError(f"ASR alignment coverage failed for {session_id}")
-    return dict(id=session_id, audio=audio, text=gip["text"], hypotheses=block["raw"],
+    return dict(id=session_id, audio=audio, text=main, hypotheses=block["raw"],
                 slots=block["slots"], user_speech=render(block, history=history))
 
 
@@ -43,13 +46,16 @@ class ASRPipeline:
 
 
     def __init__(self, gip_model=None, whisper_model=None, *, gip_config=None, whisper_batch_size=32,
-                 gip_decoder=None, whisper_decoder=None):
+                 gip_decoder=None, whisper_decoder=None, rule_safety=False):
+        if type(rule_safety) is not bool:
+            raise ValueError("rule_safety must be a bool")
+        self.rule_safety = rule_safety
         if gip_decoder is None and gip_model is None:
             raise ValueError("gip_model is required")
         if whisper_decoder is None and whisper_model is None:
             raise ValueError("whisper_model is required")
-        self.gip = gip_decoder if gip_decoder is not None else GipDecoder(gip_model, gip_config or GipConfig())
-        self.whisper = whisper_decoder if whisper_decoder is not None else WhisperDecoder(whisper_model, whisper_batch_size)
+        self.gip = gip_decoder if gip_decoder is not None else GipDecoder(gip_model, gip_config or GipConfig(), rule_safety=rule_safety)
+        self.whisper = whisper_decoder if whisper_decoder is not None else WhisperDecoder(whisper_model, whisper_batch_size, rule_safety=rule_safety)
 
     def transcribe(self, sample, audio_root, *, mounted_split=False):
         item = inference_item(sample)
@@ -66,16 +72,21 @@ class ASRPipeline:
         whisper = self.whisper.transcribe(waves)
         if len(gip) != len(audios) or len(whisper) != len(audios):
             raise ValueError("Incomplete ASR output; no partial session returned")
-        return [fuse_turn(item["id"], au, g, w, history=i < len(audios)-1)
+        return [fuse_turn(item["id"], au, g, w, history=i < len(audios)-1, rule_safety=self.rule_safety)
                 for i, (au, g, w) in enumerate(zip(audios, gip, whisper))]
 
     def settings(self):
-        return dict(gip=self.gip.settings(), whisper=self.whisper.settings(), sources=["main", "alt_whisper"])
+        result = dict(gip=self.gip.settings(), whisper=self.whisper.settings(), sources=["main", "alt_whisper"])
+        if self.rule_safety:
+            result['rule_safety'] = True
+        return result
 
     def for_agent(self, audio_root):
         """Callback accepted by V75Agent: sample -> {audio: user_speech block}."""
         def transcriber(sample):
             return {row["audio"]: row["user_speech"] for row in self.transcribe(sample, audio_root, mounted_split=True)}
+        if self.rule_safety:
+            transcriber.asr_evidence_format = 'raw_preserving_v1'
         return transcriber
 
     def model_receipts(self):
@@ -102,11 +113,11 @@ class ASRPipeline:
         return receipts
 
 
-def transcriber_for_split(split: str):
+def transcriber_for_split(split: str, *, rule_safety=False):
     """Load the selected local checkpoints once and bind the mounted split."""
     from common.env import REPO_ROOT, data_root
 
     weights = REPO_ROOT / "weights"
     gip = os.environ.get("ASR_GIP_DIR") or weights / "gipformer_v3_a7"
     whisper = os.environ.get("ASR_WHISPER_DIR") or weights / "whisper_ft_all_v2_20261106"
-    return ASRPipeline(gip, whisper).for_agent(data_root() / split)
+    return ASRPipeline(gip, whisper, rule_safety=rule_safety).for_agent(data_root() / split)

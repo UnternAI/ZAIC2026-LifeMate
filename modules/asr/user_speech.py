@@ -1,8 +1,28 @@
 from __future__ import annotations
+import hashlib
+from copy import deepcopy
 from . import textnorm as tn
 from . import equiv
 
 SOURCES = ('main', 'alt_plain', 'alt_whisper')
+
+
+def attach_blocks(sample: dict, hypotheses: dict, *, rule_safety=False) -> dict:
+
+    result = deepcopy(sample)
+    turns = [h for h in result.get('history', []) if h.get('role') == 'user'] + [result]
+    audios = [turn['audio'] for turn in turns]
+    if len(set(audios)) != len(audios):
+        raise ValueError('Duplicate audio within a session')
+    for i, turn in enumerate(turns):
+        hyps = hypotheses.get(turn['audio'], {})
+        if any(not isinstance(hyps.get(src), str) for src in ('main', 'alt_whisper')):
+            raise ValueError('Every audio needs main and alt_whisper hypotheses')
+        block = build(hyps, safe=rule_safety)
+        if not coverage_ok(block):
+            raise ValueError('ASR alignment coverage failed')
+        turn['user_speech'] = render(block, history=i < len(turns) - 1)
+    return result
 
 
 def toks(text: str) -> list[str]:
@@ -38,8 +58,31 @@ def _align(a: list[str], b: list[str]):
     return merged
 
 
-def build(hyps: dict[str, str]) -> dict:
+def _build_safe(hyps: dict[str, str]) -> dict:
+    """Keep opaque raw spans; do not equate words, case, numbers or punctuation.
+
+    A whole-utterance slot costs more tokens but avoids a second semantic
+    normalizer. This opt-in format needs a separate downstream evaluation.
+    """
+    srcs = [s for s in SOURCES if hyps.get(s) is not None]
+    if not srcs or srcs[0] != 'main' or any(not isinstance(hyps[s], str) for s in srcs):
+        raise ValueError('safe hypotheses require main and string values')
+    raw = {s: hyps[s] for s in srcs}
+    tokens = {s: raw[s].split() for s in srcs}
+    slots = []
+    if any(raw[s] != raw['main'] for s in srcs[1:]):
+        slots = [dict(id='s1', start=0, end=len(tokens['main']), options=dict(raw))]
+    return dict(sources=srcs, raw=raw, tokens=tokens, slots=slots,
+                mode='raw_preserving_v1',
+                source_hashes={s: hashlib.sha256(raw[s].encode('utf-8')).hexdigest() for s in srcs})
+
+
+def build(hyps: dict[str, str], *, safe: bool = False) -> dict:
     """hyps: {'main': ..., 'alt_plain': ..., 'alt_whisper': ...}; bản thiếu được bỏ qua."""
+    if type(safe) is not bool:
+        raise ValueError('safe must be a bool')
+    if safe:
+        return _build_safe(hyps)
     srcs = [s for s in SOURCES if hyps.get(s) is not None]
     assert srcs and srcs[0] == 'main', 'cần có main'
     T = {s: toks(hyps[s]) for s in srcs}
@@ -93,7 +136,49 @@ def reconstruct(b: dict, src: str) -> list[str]:
 
 def coverage_ok(b: dict) -> bool:
     """Mọi bản dựng lại được từ main + slot, tới mức đồng nghĩa (slot chỉ khác từ đồng nghĩa đã được bỏ)."""
+    if 'mode' in b or 'source_hashes' in b:
+        return b.get('mode') == 'raw_preserving_v1' and strict_coverage_ok(b)
     return all(''.join(equiv.seq_key(reconstruct(b, s))) == ''.join(equiv.seq_key(b['tokens'][s])) for s in b['sources'])
+
+
+def strict_coverage_ok(b: dict) -> bool:
+
+    try:
+        if b.get('mode') != 'raw_preserving_v1':
+            return False
+        srcs = b['sources']
+        if not srcs or srcs[0] != 'main' or len(set(srcs)) != len(srcs) or set(srcs) - set(SOURCES):
+            return False
+        if any(set(b[key]) != set(srcs) for key in ('raw', 'tokens', 'source_hashes')):
+            return False
+        for s in srcs:
+            raw = b['raw'][s]
+            if not isinstance(raw, str) or hashlib.sha256(raw.encode('utf-8')).hexdigest() != b['source_hashes'][s]:
+                return False
+            if b['tokens'][s] != raw.split():
+                return False
+        end, pos = len(b['raw']['main'].split()), 0
+        for slot in b['slots']:
+            start, stop = slot['start'], slot['end']
+            if type(start) is not int or type(stop) is not int or not pos <= start <= stop <= end:
+                return False
+            if set(slot['options']) != set(srcs) or any(not isinstance(v, str) for v in slot['options'].values()):
+                return False
+            pos = stop
+
+
+        differs = any(b['raw'][s] != b['raw']['main'] for s in srcs[1:])
+        if differs:
+            if len(b['slots']) != 1:
+                return False
+            slot = b['slots'][0]
+            if slot['start'] != 0 or slot['end'] != end or slot['options'] != b['raw']:
+                return False
+        elif b['slots']:
+            return False
+        return all(reconstruct(b, s) == b['raw'][s].split() for s in srcs)
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return False
 
 
 def _slot_text(sl, srcs):

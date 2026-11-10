@@ -38,7 +38,10 @@ def fallback(main, backup, theta):
 class GipDecoder:
     required_files = ("encoder.onnx", "decoder.onnx", "joiner.onnx", "tokens.txt", "bpe.vocab")
 
-    def __init__(self, model_dir, config=None):
+    def __init__(self, model_dir, config=None, *, rule_safety=False):
+        if type(rule_safety) is not bool:
+            raise ValueError("rule_safety must be a bool")
+        self.rule_safety = rule_safety
         self.config = config or GipConfig()
         self.model_dir = Path(model_dir).resolve()
         for name in self.required_files:
@@ -70,7 +73,7 @@ class GipDecoder:
                 stream.accept_waveform(SAMPLE_RATE, wave)
                 streams.append(stream)
             recognizer.decode_streams(streams)
-            result.extend(s.result.text.strip().lower() for s in streams)
+            result.extend(s.result.text if self.rule_safety else s.result.text.strip().lower() for s in streams)
         return result
 
     def transcribe(self, waves, item):
@@ -85,8 +88,11 @@ class GipDecoder:
         result = []
         for p, h, m in zip(plain, hot4, main):
             chosen = fallback(m, fallback(h, p, c.guard_theta), c.guard_theta)
-            result.append(dict(text=normalize_variants(chosen), raw_plain=p, raw_hot4=h,
-                               raw_main=m, used_fallback=chosen != m))
+            row = dict(text=normalize_variants(chosen), raw_plain=p, raw_hot4=h,
+                       raw_main=m, used_fallback=chosen != m)
+            if self.rule_safety:
+                row['raw_selected'] = chosen
+            result.append(row)
         return result
 
     def settings(self):

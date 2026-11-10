@@ -30,10 +30,13 @@ def inference_item(sample):
 
 
 def fuse_turn(session_id, audio, gip, whisper, *, history=False, rule_safety=False):
-    block = build({"main": gip["text"], "alt_whisper": whisper}, safe=rule_safety)
+    if rule_safety and not isinstance(gip.get('raw_selected'), str):
+        raise ValueError('Safe ASR fusion requires explicit selected raw decoder text')
+    main = gip['raw_selected'] if rule_safety else gip['text']
+    block = build({"main": main, "alt_whisper": whisper}, safe=rule_safety)
     if not coverage_ok(block):
         raise ValueError(f"ASR alignment coverage failed for {session_id}")
-    return dict(id=session_id, audio=audio, text=gip["text"], hypotheses=block["raw"],
+    return dict(id=session_id, audio=audio, text=main, hypotheses=block["raw"],
                 slots=block["slots"], user_speech=render(block, history=history))
 
 
@@ -49,8 +52,8 @@ class ASRPipeline:
             raise ValueError("gip_model is required")
         if whisper_decoder is None and whisper_model is None:
             raise ValueError("whisper_model is required")
-        self.gip = gip_decoder if gip_decoder is not None else GipDecoder(gip_model, gip_config or GipConfig())
-        self.whisper = whisper_decoder if whisper_decoder is not None else WhisperDecoder(whisper_model, whisper_batch_size)
+        self.gip = gip_decoder if gip_decoder is not None else GipDecoder(gip_model, gip_config or GipConfig(), rule_safety=rule_safety)
+        self.whisper = whisper_decoder if whisper_decoder is not None else WhisperDecoder(whisper_model, whisper_batch_size, rule_safety=rule_safety)
 
     def transcribe(self, sample, audio_root):
         item = inference_item(sample)

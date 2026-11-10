@@ -13,10 +13,11 @@ from pathlib import Path
 from .ask_derivable import (
     ParamSpec,
     TimeTable,
-    _DATE,
     _candidates,
     _param_derivable,
     param_spec as _param_spec,
+    parse_profile,
+    parse_time,
 )
 from .ask_shape import ask_count_rejected, ask_shape_rejected, askable_names, underivable_target
 from .rule4 import ASK_ALL_REQUIRED
@@ -29,7 +30,6 @@ _FUNC = re.compile(r"<function=([^>\s]+)>\s*(.*?)\s*</function>", re.S)
 _PARAM = re.compile(r"<parameter=([^>\s]+)>\n?(.*?)\n?</parameter>", re.S)
 _THINK = re.compile(r"<think>.*?</think>", re.S)
 _MSG = re.compile(r"<\|im_start\|>([A-Za-z0-9_]+)\n?")
-
 _SPEECH = re.compile(r"<user_speech\b[^>]*>(.*?)</user_speech>", re.S)
 _MAIN = re.compile(r"(?m)^main:\s*(.*)$")
 _RESPONSE = re.compile(r"<tool_response>\s*(.*?)\s*</tool_response>", re.S)
@@ -228,7 +228,6 @@ class _Parsed:
     profile: dict[str, str]
     table: TimeTable
     user_blob: str
-    prior: list[tuple[str, dict]]
     results: list[tuple[str, object]]
     label_calls: list[tuple[str | None, dict | None]]
     uncertain: bool
@@ -291,8 +290,8 @@ def judge_text(text: str, config: AskGate | None = None) -> Verdict:
             if spec is None:
                 continue
             values, ambiguous = _candidates(
-                spec, tool_name, parsed.user_blob, parsed.profile, parsed.table,
-                parsed.tools, parsed.results, parsed.prior,
+                spec, parsed.user_blob, parsed.profile, parsed.table,
+                parsed.tools, parsed.results,
             )
             if _exact_candidate_count(values, ambiguous, config.derivable_candidates):
                 shown = next(iter(values))
@@ -303,9 +302,9 @@ def judge_text(text: str, config: AskGate | None = None) -> Verdict:
             derivable = {
                 name for name in tool.askable
                 if _param_derivable(
-                    tool.params.get(name), tool_name, parsed.user_blob,
+                    tool.params.get(name), parsed.user_blob,
                     profile=parsed.profile, table=parsed.table, tools=parsed.tools,
-                    results=parsed.results, prior=parsed.prior, exact=config.derivable_candidates,
+                    results=parsed.results, exact=config.derivable_candidates,
                 )
             }
             needed, groups = underivable_target(tool.ask_schema, derivable)

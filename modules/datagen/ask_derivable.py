@@ -10,6 +10,10 @@ _CLOCK_COLON = re.compile(r"(?<!\w)(\d{1,2}):(\d{2})(?!\w)")
 _NUMBER = re.compile(r"(?<!\w)(-?\d+(?:\.\d+)?)(?!\w)")
 
 
+_NOUN_DISTANCE = 3
+_MONEY_DISTANCE = 2
+
+
 @dataclass(frozen=True)
 class ParamSpec:
     name: str
@@ -55,10 +59,14 @@ def param_spec(name: str, spec: dict) -> ParamSpec:
     )
 
 
+def _token_char(ch: str) -> bool:
+    return ch.isalnum() or ch == "_"
+
+
 def _bounded(text: str, start: int, end: int) -> bool:
     before = text[start - 1] if start else ""
     after = text[end] if end < len(text) else ""
-    return not before.isalnum() and not after.isalnum()
+    return not _token_char(before) and not _token_char(after)
 
 
 def _phrase_hits(text: str, phrases: list[str]) -> list[str]:
@@ -97,12 +105,42 @@ def _enum_values(param: ParamSpec, blob: str) -> set[str]:
     return {value for value in param.enum if _phrase_hits(blob, [value])}
 
 
+def _money_param(param: ParamSpec) -> bool:
+    text = f"{param.name} {param.description}".casefold()
+    return any(mark in text for mark in _AMOUNT_MARK)
+
+
+def _description_tokens(param: ParamSpec) -> set[str]:
+    return {
+        token for token in re.findall(r"\w+", (param.description or "").casefold(), flags=re.UNICODE)
+        if len(token) >= 2
+    }
+
+
+def _token_spans(text: str):
+    return list(re.finditer(r"\w+", text.casefold(), flags=re.UNICODE))
+
+
+def _near(spans, index: int, vocab: set[str], window: int) -> bool:
+    for other, span in enumerate(spans):
+        if abs(other - index) <= window and span.group(0) in vocab:
+            return True
+    return False
+
+
 def _number_values(param: ParamSpec, blob: str) -> set[str] | None:
     if param.type_name not in {"integer", "number"}:
         return None
+    nouns = _description_tokens(param)
+    spans = _token_spans(blob)
     found = set()
     for match in _NUMBER.finditer(blob):
         raw = match.group(1)
+        index = next((i for i, span in enumerate(spans) if span.start() == match.start(1)), None)
+        if index is None or not nouns or not _near(spans, index, nouns, _NOUN_DISTANCE):
+            continue
+        if _money_param(param) and not _near(spans, index, set(_MONEY), _MONEY_DISTANCE):
+            continue
         if param.type_name == "integer":
             if not re.fullmatch(r"-?\d+", raw):
                 continue
@@ -132,12 +170,17 @@ def _profile_values(param: ParamSpec, blob: str, profile: dict[str, str], fmt: s
     if fmt or param.enum or param.xref or param.type_name not in {None, "string"}:
         return None
     folded = blob.casefold()
+    description = (param.description or "").casefold()
     found = set()
     for value in profile.values():
         if _value_in_text(folded, value):
             found.add(value)
     for cue, key in _PROFILE_CUES:
-        if key in profile and _phrase_hits(folded, [cue.casefold()]):
+        if key not in profile:
+            continue
+        if not any(mark in description for mark in _CUE_MARK[key]):
+            continue
+        if _phrase_hits(folded, [cue.casefold()]):
             found.add(profile[key])
     return found
 
@@ -171,6 +214,12 @@ def _entity_lists(result):
         yield [result]
 
 
+def _one_string(value) -> str | None:
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    return None
+
+
 def _entity_id(entity: dict, field_name: str):
     if "id" in entity and isinstance(entity["id"], (str, int)) and not isinstance(entity["id"], bool):
         return entity["id"]
@@ -196,32 +245,19 @@ def _xref_values(param: ParamSpec, blob: str, tools: dict, results) -> set[str] 
                 identity = _entity_id(entity, field_name)
                 if identity is not None:
                     usable.append((entity, identity))
-            if len(usable) == 1:
-                found.add(str(usable[0][1]))
-                continue
             for entity, identity in usable:
-                for key, value in entity.items():
-                    if isinstance(value, str) and value.strip() and _value_in_text(folded, value):
+                for value in entity.values():
+                    text = _one_string(value)
+                    if text and _value_in_text(folded, text):
                         found.add(str(identity))
                         break
     return found
 
 
-def _history_values(param: ParamSpec, tool_name: str, prior) -> set[str]:
-    found = set()
-    for name, args in prior:
-        if name != tool_name or not isinstance(args, dict) or param.name not in args:
-            continue
-        raw = args[param.name]
-        if isinstance(raw, (dict, list)) or raw is None or isinstance(raw, bool):
-            continue
-        text = str(raw).strip()
-        if text:
-            found.add(text)
-    return found
-
-
-def _candidates(param: ParamSpec, tool_name: str, blob: str, profile, table, tools, results, prior) -> tuple[set[str], bool]:
+def _candidates(param: ParamSpec, blob: str, profile, table, tools, results) -> tuple[set[str], bool]:
+    if param.xref:
+        xref = _xref_values(param, blob, tools, results) or set()
+        return {value for value in xref if value}, False
     found: set[str] = set()
     ambiguous = False
     fmt = _temporal_format(param)
@@ -231,9 +267,6 @@ def _candidates(param: ParamSpec, tool_name: str, blob: str, profile, table, too
         values, time_ambiguous = _temporal_values(param, blob, table)
         found |= values
         ambiguous = ambiguous or time_ambiguous
-    xref = _xref_values(param, blob, tools, results)
-    if xref is not None:
-        found |= xref
     numbers = _number_values(param, blob)
     if numbers is not None and not fmt:
         found |= numbers
@@ -243,39 +276,15 @@ def _candidates(param: ParamSpec, tool_name: str, blob: str, profile, table, too
     quotes = _quote_values(param, blob, fmt)
     if quotes is not None:
         found |= quotes
-    found |= _history_values(param, tool_name, prior)
     return {value for value in found if value}, ambiguous
 
 
-def _param_derivable(spec, tool_name, text, *, profile=None, table=None, tools=None, results=(), prior=(), exact=1) -> bool:
+def _param_derivable(spec, text, *, profile=None, table=None, tools=None, results=(), exact=1) -> bool:
 
     if spec is None:
         return False
     profile = {} if profile is None else profile
     table = TimeTable() if table is None else table
     tools = {} if tools is None else tools
-    values, ambiguous = _candidates(spec, tool_name or "", text or "", profile, table, tools, results, prior)
+    values, ambiguous = _candidates(spec, text or "", profile, table, tools, results)
     return not ambiguous and len(values) == exact
-
-
-def derivable_names(schema, tool_name, text, *, profile=None, table=None, tools=None, results=(), prior=(), exact=1) -> set[str]:
-    props = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
-    names = set()
-    for name in schema.get("required") or []:
-        if isinstance(name, str):
-            names.add(name)
-    groups = schema.get("x-one-of") or []
-    if isinstance(groups, list):
-        for group in groups:
-            if isinstance(group, (list, tuple)):
-                names.update(key for key in group if isinstance(key, str))
-    found = set()
-    for name in names:
-        raw = props.get(name)
-        spec = param_spec(name, raw) if isinstance(raw, dict) else None
-        if _param_derivable(
-            spec, tool_name, text, profile=profile, table=table, tools=tools,
-            results=results, prior=prior, exact=exact,
-        ):
-            found.add(name)
-    return found

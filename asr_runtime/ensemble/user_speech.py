@@ -3,8 +3,11 @@ import json, sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-import textnorm_frozen as tn
-import equiv
+if __package__:
+    from . import equiv, textnorm_frozen as tn
+else:
+    import equiv
+    import textnorm_frozen as tn
 
 
 def toks(text: str) -> list[str]:

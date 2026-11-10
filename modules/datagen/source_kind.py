@@ -76,6 +76,8 @@ def _tool_names_from_catalog_object(cat: object) -> set[str]:
             if not isinstance(name, str):
                 raise ValueError(f'apps[{i}].tools[{j}] must have string "name"')
             names.add(name)
+    if not names:
+        raise ValueError("catalog has no tool names")
     return names
 
 

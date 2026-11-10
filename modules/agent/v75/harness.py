@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import re
 import time
 import traceback
 from collections import Counter
@@ -101,21 +100,7 @@ class Agent:
         elif k == "write":
             ep.seen = {key: v for key, v in ep.seen.items() if key.split(".")[0] != app}
 
-
-    @staticmethod
-    def _context_value_present(ep: Episode, param: str) -> bool:
-        def walk(obj) -> bool:
-            if isinstance(obj, dict):
-                if param in obj and obj[param] not in (None, "", [], {}):
-                    return True
-                return any(walk(v) for v in obj.values())
-            if isinstance(obj, list):
-                return any(walk(x) for x in obj)
-            return False
-        return walk(ep.item.get("context")) or walk(ep.item.get("history"))
-
-
-    def _fix_ask(self, ep: Episode, args: dict) -> dict:
+    def _fix_ask(self, args: dict) -> dict:
 
         tool, ps = args.get("tool_name"), args.get("params")
         schema = (self.catalog.get(tool, {}).get("parameters") or {})
@@ -130,7 +115,6 @@ class Agent:
         if required:
             req = set(required)
             keep = [p for p in keep if p in req]
-        keep = [p for p in keep if not self._param_derivable(ep, tool, p)]
         if not keep:
             keep = valid[:1]
         return {**args, "params": keep}

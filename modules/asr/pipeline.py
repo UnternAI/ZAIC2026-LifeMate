@@ -1,0 +1,112 @@
+"""Reusable sample-level ASR. No agent, ToolEnv, label access or implicit corpus reads."""
+import ast
+import os
+from copy import deepcopy
+import json
+from pathlib import Path
+
+from .audio import load_audio, safe_path
+from .gip import GipConfig, GipDecoder
+from .whisper import WhisperDecoder
+from .user_speech import build, coverage_ok, render
+
+
+def inference_item(sample):
+
+    context = sample.get("context", {})
+    if isinstance(context, str):
+        try:
+            context = json.loads(context)
+        except json.JSONDecodeError:
+            context = ast.literal_eval(context)
+    if not isinstance(context, dict):
+        raise ValueError("context must be a mapping")
+    history = []
+    for row in sample.get("history", []):
+        if row.get("role") == "user":
+            history.append(dict(role="user", audio=row["audio"]))
+        elif row.get("role") == "assistant":
+            history.append({k: deepcopy(row[k]) for k in ("role", "text", "tool_results", "tool_calls") if k in row})
+    return dict(id=sample["id"], audio=sample["audio"], history=history,
+                context={"user_profile": deepcopy(context.get("user_profile", {}))})
+
+
+def fuse_turn(session_id, audio, gip, whisper, *, history=False):
+    block = build({"main": gip["text"], "alt_whisper": whisper})
+    if not coverage_ok(block):
+        raise ValueError(f"ASR alignment coverage failed for {session_id}")
+    return dict(id=session_id, audio=audio, text=gip["text"], hypotheses=block["raw"],
+                slots=block["slots"], user_speech=render(block, history=history))
+
+
+class ASRPipeline:
+
+
+    def __init__(self, gip_model=None, whisper_model=None, *, gip_config=None, whisper_batch_size=32,
+                 gip_decoder=None, whisper_decoder=None):
+        if gip_decoder is None and gip_model is None:
+            raise ValueError("gip_model is required")
+        if whisper_decoder is None and whisper_model is None:
+            raise ValueError("whisper_model is required")
+        self.gip = gip_decoder if gip_decoder is not None else GipDecoder(gip_model, gip_config or GipConfig())
+        self.whisper = whisper_decoder if whisper_decoder is not None else WhisperDecoder(whisper_model, whisper_batch_size)
+
+    def transcribe(self, sample, audio_root, *, mounted_split=False):
+        item = inference_item(sample)
+        audios = [h["audio"] for h in item["history"] if h["role"] == "user"] + [item["audio"]]
+        if len(set(audios)) != len(audios):
+            raise ValueError("Duplicate audio within a session")
+        paths = [safe_path(audio_root, audio) for audio in audios]
+        if mounted_split:
+            audio_dir = Path(audio_root).resolve() / "audio"
+            if any(not path.is_relative_to(audio_dir) for path in paths):
+                raise ValueError("ASR path must be under the mounted split's audio directory")
+        waves = [load_audio(path) for path in paths]
+        gip = self.gip.transcribe(waves, item)
+        whisper = self.whisper.transcribe(waves)
+        if len(gip) != len(audios) or len(whisper) != len(audios):
+            raise ValueError("Incomplete ASR output; no partial session returned")
+        return [fuse_turn(item["id"], au, g, w, history=i < len(audios)-1)
+                for i, (au, g, w) in enumerate(zip(audios, gip, whisper))]
+
+    def settings(self):
+        return dict(gip=self.gip.settings(), whisper=self.whisper.settings(), sources=["main", "alt_whisper"])
+
+    def for_agent(self, audio_root):
+        """Callback accepted by V75Agent: sample -> {audio: user_speech block}."""
+        def transcriber(sample):
+            return {row["audio"]: row["user_speech"] for row in self.transcribe(sample, audio_root, mounted_split=True)}
+        return transcriber
+
+    def model_receipts(self):
+        """Hash runtime files for the run report; this does not attest training ancestry."""
+        from .weights import sha256
+
+        receipts = {}
+        for name, decoder in (("gip", self.gip), ("whisper", self.whisper)):
+            if not hasattr(decoder, "model_dir"):
+                receipts[name] = {"status": "injected_backend_without_weight_identity"}
+                continue
+            directory = decoder.model_dir
+            names = set()
+            for pattern in ("*.onnx", "model*.safetensors", "pytorch_model*.bin", "*.index.json"):
+                names.update(p.name for p in directory.glob(pattern))
+            names.update(n for n in ("config.json", "generation_config.json", "tokens.txt", "bpe.model", "bpe.vocab",
+                "preprocessor_config.json", "tokenizer.json", "tokenizer_config.json", "vocab.json", "merges.txt",
+                "normalizer.json", "added_tokens.json", "special_tokens_map.json") if (directory / n).exists())
+            files = []
+            for n in sorted(names):
+                p = safe_path(directory, n)
+                files.append(dict(file=n, bytes=p.stat().st_size, sha256=sha256(p)))
+            receipts[name] = {"model_dir": str(directory), "files": files, "scope": "current runtime file bytes"}
+        return receipts
+
+
+def transcriber_for_split(split: str):
+    """Load the selected local checkpoints once and bind the mounted split."""
+    from common.env import REPO_ROOT, data_root
+
+    weights = REPO_ROOT / "weights"
+    gip = os.environ.get("ASR_GIP_DIR") or weights / "gipformer_v3_a7"
+    whisper = os.environ.get("ASR_WHISPER_DIR") or weights / "whisper_ft_all_v2_20261106"
+    return ASRPipeline(gip, whisper).for_agent(data_root() / split)

@@ -7,7 +7,6 @@ import time
 from pathlib import Path
 
 import numpy as np
-import soundfile as sf
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / 'vendor'))
@@ -16,7 +15,6 @@ from hotwords import build_hotwords, format_hotwords
 from textnorm_frozen import key, norm
 
 SR = 16000
-sys.stdout.reconfigure(encoding='utf-8')
 
 
 class Gipformer:
@@ -46,6 +44,8 @@ class Gipformer:
 
 def load_audio(path, stats):
     """Tiền xử lý: chỉ đưa về đúng định dạng model cần. Không VAD, không khử nhiễu vì đã đo là không tốt hơn audio gốc."""
+    import soundfile as sf
+
     x, sr = sf.read(str(path), dtype='float32')
     if x.ndim > 1:
         stats['đưa về mono'] += 1
@@ -64,6 +64,30 @@ def fallback(main, base, theta):
     return base if len(norm(main)) < theta * len(norm(base)) else main
 
 
+class GipDecoder:
+    def __init__(self, config=HERE / 'config.json', threads=8):
+        with config.open(encoding='utf-8') as stream:
+            c = self.config = json.load(stream)
+        model_dir = self.model_dir = (config.parent / c['model_dir']).resolve()
+        self.plain = Gipformer(model_dir, threads, False, 0, c['backup_beam'], 0.0)
+        self.hot4 = Gipformer(model_dir, threads, True, c['backup_score'], c['backup_beam'], 0.0)
+        self.main = Gipformer(model_dir, threads, True, c['score'], c['beam'], c['blank_penalty'])
+
+    def decode(self, item, waves):
+        c = self.config
+        main_hotwords = format_hotwords(build_hotwords(
+            item, mode=c['hotword_mode'], max_n=c['max_hotwords'], min_syl=c['min_syllables']))
+        backup_hotwords = format_hotwords(build_hotwords(item, mode=c['hotword_mode'], max_n=20, min_syl=2))
+        return list(zip(self.plain.transcribe(waves), self.hot4.transcribe(waves, backup_hotwords),
+                        self.main.transcribe(waves, main_hotwords), strict=True))
+
+    def select(self, plain, hot4, main):
+        theta = self.config['guard_theta']
+        chosen = fallback(main, fallback(hot4, plain, theta), theta)
+        text = normalize_variants(chosen) if 'variants' in self.config['post'] else chosen
+        return text, chosen
+
+
 def candidates(rows):
     seen, out = set(), []
     for t in rows:
@@ -75,6 +99,7 @@ def candidates(rows):
 
 
 def main():
+    sys.stdout.reconfigure(encoding='utf-8')
     ap = argparse.ArgumentParser()
     ap.add_argument('--root', type=Path, required=True)
     ap.add_argument('--jsonl', required=True)
@@ -83,13 +108,10 @@ def main():
     ap.add_argument('--threads', type=int, default=8)
     ap.add_argument('--limit', type=int, default=0)
     a = ap.parse_args()
-    C = json.load(open(a.config, encoding='utf-8'))
     a.out.mkdir(parents=True, exist_ok=True)
-    model_dir = (a.config.parent / C['model_dir']).resolve()
     t0 = time.time()
-    plain = Gipformer(model_dir, a.threads, False, 0, C['backup_beam'], 0.0)
-    hot4 = Gipformer(model_dir, a.threads, True, C['backup_score'], C['backup_beam'], 0.0)
-    main_dec = Gipformer(model_dir, a.threads, True, C['score'], C['beam'], C['blank_penalty'])
+    decoder = GipDecoder(a.config, a.threads)
+    C, model_dir = decoder.config, decoder.model_dir
     load_s = time.time() - t0
     print(f'nạp 3 bộ giải mã {load_s:.1f}s', flush=True)
     items = [json.loads(x) for x in open(a.root / a.jsonl, encoding='utf-8') if x.strip()]
@@ -118,19 +140,15 @@ def main():
             try:
                 xs = [load_audio(a.root / p, stats) for p in aud]
                 t = time.time()
-                hw_main = format_hotwords(build_hotwords(x, mode=C['hotword_mode'], max_n=C['max_hotwords'], min_syl=C['min_syllables']))
-                hw_back = format_hotwords(build_hotwords(x, mode=C['hotword_mode'], max_n=20, min_syl=2))
-                p, h4, m = plain.transcribe(xs), hot4.transcribe(xs, hw_back), main_dec.transcribe(xs, hw_main)
+                decoded = decoder.decode(x, xs)
                 dt = time.time() - t
                 lat.append(dt)
             except Exception as e:
                 errors.append(dict(id=x['id'], error=str(e)[:200]))
                 print('LỖI', x['id'], str(e)[:120], flush=True)
                 continue
-            for au, ro, pi, hi, mi in zip(aud, roles, p, h4, m):
-                base = fallback(hi, pi, C['guard_theta'])
-                chosen = fallback(mi, base, C['guard_theta'])
-                text = normalize_variants(chosen) if 'variants' in C['post'] else chosen
+            for au, ro, (pi, hi, mi) in zip(aud, roles, decoded, strict=True):
+                text, chosen = decoder.select(pi, hi, mi)
                 cand = candidates([text, normalize_variants(mi), normalize_variants(hi), normalize_variants(pi)])
                 stats['dự phòng'] += chosen != mi
                 stats['không chắc'] += len(cand) > 1

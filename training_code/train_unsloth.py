@@ -5,10 +5,6 @@ import json
 import random
 from pathlib import Path
 
-import unsloth
-from unsloth import FastLanguageModel, is_bfloat16_supported
-
-
 def load_examples(path: Path, tok, max_len: int):
     rows, skipped = [], 0
     with open(path, encoding="utf-8") as f:
@@ -62,6 +58,8 @@ def main():
 
     import os
 
+
+    from unsloth import FastLanguageModel, is_bfloat16_supported
     from transformers import Trainer, TrainingArguments
 
 

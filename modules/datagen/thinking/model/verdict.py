@@ -12,6 +12,7 @@ class ThinkingTask(StrEnum):
     UPDATE_OR_CREATE = "update_or_create"
     SINGLE_OR_BULK = "single_or_bulk"
     TEMPORAL = "temporal"
+    FIDELITY = "fidelity"
 
 
 class ActionStage(StrEnum):
@@ -35,6 +36,7 @@ class ThinkingCriterion(StrEnum):
     OPERATION_IDENTITY = "operation_identity"
     MUTATION_SCOPE = "mutation_scope"
     TEMPORAL_DERIVATION = "temporal_derivation"
+    ARGUMENT_FIDELITY = "argument_fidelity"
 
 
 class ThinkingStatus(StrEnum):

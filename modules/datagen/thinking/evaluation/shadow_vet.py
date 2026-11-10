@@ -9,9 +9,9 @@ from lmgen.harness.backends import Decision, TeacherBackend
 from lmgen.harness.loop import DECISION_GATES
 from lmgen.orchestrate.ladder import load_rollout, make_env, solve_ctx
 
-from .lmgen_thinking_agents import ThinkingAgent
-from .prompt_ab import CONTROL, TREATMENT
-from .targeted_thinking import PromptVariant, ThinkingTask, criterion_ids
+from modules.datagen.thinking.agents.teacher import ThinkingAgent
+from modules.datagen.thinking.evaluation.prompt_ab import CONTROL, TREATMENT
+from modules.datagen.thinking.agents.prompts import PromptVariant, ThinkingTask, criterion_ids
 
 MAX_POSITIVES_PER_GROUP = 2
 

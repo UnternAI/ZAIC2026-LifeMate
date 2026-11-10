@@ -6,7 +6,7 @@ from typing import Literal, NotRequired, TypedDict
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
-from .models import Contract, Digest, Nonempty, canonical_hash
+from modules.datagen.models import Contract, Digest, Nonempty, canonical_hash
 
 MAX_REPAIRS = 3
 _FEEDBACK_REASON_LIMIT = 300

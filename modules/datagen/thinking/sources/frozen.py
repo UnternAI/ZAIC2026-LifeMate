@@ -15,8 +15,8 @@ from lmgen.ledger.blobs import BlobStore
 from lmgen.schemas.persist import PlanRowRecord
 from lmgen.world.appspec import AppSpec
 
-from .lmgen_curriculum import CurriculumSource
-from .lmgen_targeted_source import TargetedRepairSource
+from modules.datagen.lmgen_curriculum import CurriculumSource
+from modules.datagen.thinking.sources.targeted import TargetedRepairSource
 
 
 @dataclass(frozen=True)

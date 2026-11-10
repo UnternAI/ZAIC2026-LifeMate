@@ -6,8 +6,8 @@ pytest.importorskip("lmgen")
 
 from lmgen.plan.cells import Cell
 
-from modules.datagen.lmgen_targeted_source import TargetedRepairSource
-from modules.datagen.lmgen_targeted_wave import TargetedConfirmationSource
+from modules.datagen.thinking.sources.targeted import TargetedRepairSource
+from modules.datagen.thinking.sources.confirmation import TargetedConfirmationSource
 
 
 def test_confirmation_wave_has_disjoint_apps_and_complete_group_coverage():

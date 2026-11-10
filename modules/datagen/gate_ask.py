@@ -9,9 +9,10 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .rule4 import ASK_ALL_REQUIRED
+
 ASK_TOOL = "sys.ask_missing_info"
 GATE_NAME = "ask"
-ASK_ALL_REQUIRED = False
 
 
 _FUNC = re.compile(r"<function=([^>\s]+)>\s*(.*?)\s*</function>", re.S)
@@ -89,12 +90,14 @@ def ask_count_rejected(params, *, allow_multi: bool) -> bool:
     return len(params) < 1
 
 
-def ask_shape_rejected(params, required, *, allow_multi: bool = False) -> bool:
-    if ask_count_rejected(params, allow_multi=allow_multi):
+def ask_shape_rejected(params, required, *, allow_multi: bool = False, ask_all_required: bool = False) -> bool:
+    if ask_all_required or allow_multi:
+        if len(params) < 1:
+            return True
+        return any(name not in required for name in params)
+    if ask_count_rejected(params, allow_multi=False):
         return True
-    if not allow_multi:
-        return params[0] not in required
-    return any(name not in required for name in params)
+    return params[0] not in required
 
 
 def _bound(value):
@@ -510,6 +513,16 @@ def _exact_candidate_count(values: set[str], ambiguous: bool, exact: int) -> boo
     return not ambiguous and len(values) == exact
 
 
+def _param_derivable(spec, tool_name: str, parsed, config: AskGate) -> bool:
+    if spec is None:
+        return False
+    values, ambiguous = _candidates(
+        spec, tool_name, parsed.user_blob, parsed.profile, parsed.table,
+        parsed.tools, parsed.results, parsed.prior,
+    )
+    return _exact_candidate_count(values, ambiguous, config.derivable_candidates)
+
+
 def judge_text(text: str, config: AskGate | None = None) -> Verdict:
     config = config or AskGate()
     parsed = _parse_row(text)
@@ -538,7 +551,7 @@ def judge_text(text: str, config: AskGate | None = None) -> Verdict:
             param_names.extend(params)
         if tool_name is None or params is None:
             continue
-        if isinstance(params, list) and ask_count_rejected(params, allow_multi=config.allow_multi):
+        if isinstance(params, list) and not config.ask_all_required and ask_count_rejected(params, allow_multi=config.allow_multi):
             reasons.append("ask_one_param")
         tool = parsed.tools.get(tool_name) if tool_name else None
         if tool is None:
@@ -559,6 +572,13 @@ def judge_text(text: str, config: AskGate | None = None) -> Verdict:
                 notes.append(f"candidate {name}={shown}")
                 reasons.append("ask_derivable")
                 break
+        if config.ask_all_required and isinstance(params, list):
+            missing = {
+                name for name in tool.askable
+                if not _param_derivable(tool.params.get(name), tool_name, parsed, config)
+            }
+            if not params or set(params) != missing or len(params) != len(set(params)):
+                reasons.append("ask_incomplete")
     ordered = tuple(reason for reason in REASON_ORDER if reason in reasons)
     summary = _one_line(
         f"{','.join(ordered)} {','.join(tool_names) or '-'} {','.join(param_names)} {' '.join(notes)}"
@@ -584,7 +604,8 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--gate", choices=("on", "off"), help="on blocks rows; off is the default and blocks none")
     parser.add_argument("--enabled", action="store_true", help="turn the gate on; same as --gate on")
     parser.add_argument("--allow-multi", action="store_true", help="allow more than one required parameter")
-    parser.add_argument("--ask-all-required", action="store_true", help="ASK_ALL_REQUIRED switch; default off")
+    parser.add_argument("--ask-all-required", action="store_true",
+                        help="ask every missing underivable required parameter; default off")
     parser.add_argument("--derivable-candidates", type=int, default=1,
                         help="block when a parameter has exactly this many candidates (default 1)")
     return parser

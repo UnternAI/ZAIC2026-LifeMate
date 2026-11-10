@@ -14,6 +14,7 @@ from .models import (ArtifactRef, CaseVersion, Contract, Digest, SolverAttempt,
 from .runtime import Observation, ResultProjection
 from .visibility import project_solver
 from .gates import ExternalProof, strict_json
+from .rule4 import rules_by_name
 from .schema_dialect import parser_identity
 
 def _json_tree(value):
@@ -51,9 +52,14 @@ def verify_catalog(case, ledger):
     return _catalog_sequence(case,catalog)
 
 
-RULES_V2US = RULES_V2.replace(_V2_HEAD, USER_SPEECH_NOTE)
+def _rules_for(ask_all_required: bool = False) -> dict[str, str]:
+    chosen = rules_by_name(ask_all_required)
+    return {"v2": chosen["v2"], "v2us": chosen["v2us"]}
 
-RULES_BY_NAME = {'v2': RULES_V2, 'v2us': RULES_V2US}
+
+RULES_BY_NAME = _rules_for()
+RULES_V2 = RULES_BY_NAME["v2"]
+RULES_V2US = RULES_BY_NAME["v2us"]
 
 
 def render_prompt(tok, messages, tools):

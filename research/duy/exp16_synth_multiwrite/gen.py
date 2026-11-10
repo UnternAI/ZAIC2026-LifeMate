@@ -27,9 +27,10 @@ def rnow(rng) -> datetime:
 
 
 class Checker:
-    def __init__(self, zt, cat: dict, *, allow_multi_ask: bool = False):
+    def __init__(self, zt, cat: dict, *, allow_multi_ask: bool = False, ask_all_required: bool = False):
         self.zt, self.cat = zt, cat
         self.allow_multi_ask = bool(allow_multi_ask)
+        self.ask_all_required = bool(ask_all_required)
         self.kinds = {t["name"]: t["kind"] for a in cat["apps"] for t in a["tools"]}
         self.specs = {t["name"]: t for a in cat["apps"] for t in a["tools"]}
 
@@ -71,7 +72,9 @@ class Checker:
             params = self.specs.get(a["tool_name"], {}).get("parameters") or {}
             req = askable_names(params)
             if (asks != [len(calls) - 1] or a["tool_name"] not in installed
-                    or ask_shape_rejected(a["params"], req, allow_multi=self.allow_multi_ask)):
+                    or ask_shape_rejected(
+                        a["params"], req, allow_multi=self.allow_multi_ask,
+                        ask_all_required=self.ask_all_required)):
                 return "ask_format", {}
         if case.behaviour == "ask" and not asks:
             return "ask_missing", {}

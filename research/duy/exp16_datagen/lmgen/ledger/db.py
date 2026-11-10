@@ -105,6 +105,7 @@ class Ledger:
         if not self._has_c2_slots():
             return
         if current is None:
+            self.close()
             raise LedgerError("configs/domains.yaml: cannot open a C2 ledger without domains_yaml_hash")
         if stored is None:
             self.close()

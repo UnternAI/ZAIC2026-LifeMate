@@ -30,7 +30,6 @@ class AgentConfig:
     keep_reasoning: bool = False
     app_block: bool = False
     rules: str = "v1"
-    ask_all_required: bool = False
     trace_full: bool = False
     rollout_dump: bool = False
     oracle_ledger: bool = False

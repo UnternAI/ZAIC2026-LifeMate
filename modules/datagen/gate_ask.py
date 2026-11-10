@@ -20,7 +20,8 @@ from .ask_derivable import (
     parse_time,
 )
 from .ask_shape import ask_count_rejected, ask_shape_rejected, askable_names, underivable_target
-from .rule4 import ASK_ALL_REQUIRED
+
+ASK_ALL_REQUIRED = False
 
 ASK_TOOL = "sys.ask_missing_info"
 GATE_NAME = "ask"

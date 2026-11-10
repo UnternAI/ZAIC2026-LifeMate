@@ -40,19 +40,11 @@ def classify_source(
     return "asr" if "<user_speech>" in first else "text"
 
 
-def _user_chunk_is_tool_call_json(chunk: str) -> bool:
-
-    s = chunk.lstrip()
-    return s.startswith("{") and '"name"' in s
-
-
 def _prompt_has_packaged_speech(prompt: str) -> bool:
     for m in USER_TURN.finditer(prompt):
         start = m.end()
         end = prompt.find("<|im_end|>", start)
         chunk = prompt[start:end] if end >= 0 else prompt[start:]
-        if _user_chunk_is_tool_call_json(chunk):
-            continue
         if ASR_TAG.search(chunk):
             return True
     return False
@@ -64,9 +56,32 @@ def is_hammer_row(action: str, train_tool_names: set[str]) -> bool:
     return bool(names) and all(n not in train_tool_names for n in names)
 
 
+def _tool_names_from_catalog_object(cat: object) -> set[str]:
+    if not isinstance(cat, dict):
+        raise ValueError("catalog must be a JSON object")
+    apps = cat.get("apps")
+    if not isinstance(apps, list):
+        raise ValueError('catalog must have "apps" as a list')
+    names: set[str] = set()
+    for i, app in enumerate(apps):
+        if not isinstance(app, dict):
+            raise ValueError(f"apps[{i}] must be an object")
+        tools = app.get("tools")
+        if not isinstance(tools, list):
+            raise ValueError(f'apps[{i}] must have "tools" as a list')
+        for j, tool in enumerate(tools):
+            if not isinstance(tool, dict):
+                raise ValueError(f"apps[{i}].tools[{j}] must be an object")
+            name = tool.get("name")
+            if not isinstance(name, str):
+                raise ValueError(f'apps[{i}].tools[{j}] must have string "name"')
+            names.add(name)
+    return names
+
+
 def load_train_tool_names(catalog_path: Path) -> set[str]:
-    cat = json.loads(catalog_path.read_text(encoding="utf-8"))
-    return {t["name"] for app in cat["apps"] for t in app["tools"]}
+    text = catalog_path.read_text(encoding="utf-8")
+    return _tool_names_from_catalog_object(json.loads(text))
 
 
 def count_rows(
@@ -151,6 +166,9 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         except json.JSONDecodeError as exc:
             print(f"error: invalid JSON in tools catalog {catalog}: {exc}", file=sys.stderr)
+            return 1
+        except ValueError as exc:
+            print(f"error: invalid tools catalog {catalog}: {exc}", file=sys.stderr)
             return 1
         detect_hammer = True
 

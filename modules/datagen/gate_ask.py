@@ -11,6 +11,7 @@ from pathlib import Path
 
 ASK_TOOL = "sys.ask_missing_info"
 GATE_NAME = "ask"
+ASK_ALL_REQUIRED = False
 
 
 _FUNC = re.compile(r"<function=([^>\s]+)>\s*(.*?)\s*</function>", re.S)
@@ -60,8 +61,9 @@ class TimeTable:
 
 @dataclass(frozen=True)
 class AskGate:
-    enabled: bool = True
+    enabled: bool = False
     allow_multi: bool = False
+    ask_all_required: bool = ASK_ALL_REQUIRED
     derivable_candidates: int = 1
 
 
@@ -579,8 +581,10 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--seed", type=int, default=70)
     parser.add_argument("--split", choices=("all", "holdout", "rest"), default="all")
     parser.add_argument("--holdout-frac", type=float, default=0.2)
+    parser.add_argument("--gate", choices=("on", "off"), help="on blocks rows; off is the default and blocks none")
+    parser.add_argument("--enabled", action="store_true", help="turn the gate on; same as --gate on")
     parser.add_argument("--allow-multi", action="store_true", help="allow more than one required parameter")
-    parser.add_argument("--disable", action="store_true", help="count rows and measure multi-param asks, but block nothing")
+    parser.add_argument("--ask-all-required", action="store_true", help="ASK_ALL_REQUIRED switch; default off")
     parser.add_argument("--derivable-candidates", type=int, default=1,
                         help="block when a parameter has exactly this many candidates (default 1)")
     return parser
@@ -597,13 +601,17 @@ def main(argv: list[str] | None = None) -> int:
     if not 0.0 <= args.holdout_frac <= 1.0:
         print("holdout-frac must be between 0 and 1", file=sys.stderr)
         return 2
+    if args.gate == "off" and args.enabled:
+        print("--gate off conflicts with --enabled", file=sys.stderr)
+        return 2
     source = Path(args.input)
     if not source.is_file():
         print("input not found", file=sys.stderr)
         return 2
     config = AskGate(
-        enabled=not args.disable,
+        enabled=args.enabled or args.gate == "on",
         allow_multi=args.allow_multi,
+        ask_all_required=args.ask_all_required,
         derivable_candidates=args.derivable_candidates,
     )
     report = build_report(

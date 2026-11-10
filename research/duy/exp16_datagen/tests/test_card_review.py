@@ -1,11 +1,12 @@
 import json
+import os
 import re
 from pathlib import Path
 
+import pytest
 import yaml
 
 from lmgen.card_review import review_cards, train_apps_from_catalog
-
 
 DOMAINS = Path(__file__).resolve().parent.parent / "configs" / "domains.yaml"
 

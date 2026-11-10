@@ -1,0 +1,102 @@
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from typing import Any
+
+from lmgen.contracts import GateResult
+from lmgen.gates import GateCtx, make_result, unknown
+from lmgen.gates.provenance import _text_has, speech_texts
+from lmgen.gates.textutil import contains_term, leaves, norm
+
+
+_CODE_TOKEN = re.compile(r"\b[a-z]+_\d+\b|\b[a-z_]+\.[a-z_]{3,}\b")
+_JSON_LIKE = re.compile(r"[{}\[\]]|\"\s*:")
+
+
+@dataclass(frozen=True)
+class RequestBounds:
+
+
+    min_words: int = 3
+    max_words: int = 80
+
+
+def _author(case: Any, ctx: GateCtx) -> dict | None:
+    return ctx.blobs.get_json(case.author_sha) if case.author_sha else None
+
+
+def _texts(case: Any, ctx: GateCtx) -> tuple[str, str]:
+
+    spoken = speech_texts(case, "text", ctx).get(case.public.utterance.audio, case.public.utterance.audio_text)
+    return case.public.utterance.audio_text, spoken
+
+
+def history_texts(case: Any, ctx: GateCtx) -> list[str]:
+
+    spoken = speech_texts(case, "text", ctx)
+    out = []
+    for t in case.public.history:
+        if t.get("role") == "user":
+            out += [t.get("audio_text", ""), spoken.get(t.get("audio", ""), "")]
+        else:
+            out.append(str(t.get("text") or ""))
+    return [x for x in out if x.strip()]
+
+
+def history_result_has(case: Any, value: Any) -> bool:
+
+    for t in case.public.history:
+        for _, leaf in leaves(list(t.get("tool_results") or [])):
+            if leaf is not None and not isinstance(leaf, bool) and (
+                    norm(leaf) == norm(value) or (isinstance(leaf, str) and contains_term(leaf, str(value)))):
+                return True
+    return False
+
+
+def must_say_gate(case: Any, rollout: Any, ctx: GateCtx) -> GateResult:
+    name, author = "MUST_SAY", _author(case, ctx)
+    if author is None:
+        return unknown(ctx, name, "no_author_notes", must_say_gate)
+    values = [v for v in author.get("must_say", []) if str(v).strip()]
+    if not values:
+        return unknown(ctx, name, "empty_applicable_set", must_say_gate)
+    _, spoken = _texts(case, ctx)
+    reasons = [f"missing:{i}" for i, v in enumerate(values) if not _text_has(v, spoken)]
+    return make_result(ctx, name, "fail" if reasons else "pass", reasons,
+                       {"case_id": case.case_id, "must_say": values, "spoken": spoken}, must_say_gate)
+
+
+def must_not_say_gate(case: Any, rollout: Any, ctx: GateCtx) -> GateResult:
+    name, author = "MUST_NOT_SAY", _author(case, ctx)
+    if author is None:
+        return unknown(ctx, name, "no_author_notes", must_not_say_gate)
+    values = [v for v in author.get("must_not_say", []) if str(v).strip()]
+    if not values:
+        return unknown(ctx, name, "empty_applicable_set", must_not_say_gate)
+    written, spoken = _texts(case, ctx)
+    reasons = [f"said:{i}" for i, v in enumerate(values) if contains_term(written, v) or contains_term(spoken, v)]
+    history = history_texts(case, ctx)
+    reasons += [f"said_history:{i}" for i, v in enumerate(values)
+                if any(contains_term(h, v) for h in history) and not history_result_has(case, v)]
+    return make_result(ctx, name, "fail" if reasons else "pass", reasons,
+                       {"case_id": case.case_id, "must_not_say": values, "written": written, "history": history},
+                       must_not_say_gate)
+
+
+def req_style_gate(case: Any, rollout: Any, ctx: GateCtx, bounds: RequestBounds = RequestBounds()) -> GateResult:
+    name, written = "REQ_STYLE", case.public.utterance.audio_text
+    if not written.strip():
+        return unknown(ctx, name, "empty_request", req_style_gate)
+    reasons = []
+    n = len(written.split())
+    if not bounds.min_words <= n <= bounds.max_words:
+        reasons.append(f"length_{n}w")
+    if _JSON_LIKE.search(written):
+        reasons.append("json_like")
+    if _CODE_TOKEN.search(written):
+        reasons.append("code_token")
+    if any(norm(written).startswith(o) for o in STOCK_OPENERS):
+        reasons.append("stock_opener")
+    return make_result(ctx, name, "fail" if reasons else "pass", reasons, {"case_id": case.case_id, "request": written},
+                       req_style_gate, {"min_words": bounds.min_words, "max_words": bounds.max_words})

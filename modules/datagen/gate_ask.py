@@ -24,6 +24,7 @@ from .rule4 import ASK_ALL_REQUIRED
 
 ASK_TOOL = "sys.ask_missing_info"
 GATE_NAME = "ask"
+WARN_ONLY_REASONS = frozenset({"ask_optional_param", "ask_derivable"})
 
 
 _FUNC = re.compile(r"<function=([^>\s]+)>\s*(.*?)\s*</function>", re.S)
@@ -61,6 +62,7 @@ class AskGate:
 @dataclass(frozen=True)
 class Verdict:
     reasons: tuple[str, ...]
+    warnings: tuple[str, ...]
     summary: str
     multi_param: bool
     flagged: bool
@@ -253,12 +255,12 @@ def judge_text(text: str, config: AskGate | None = None) -> Verdict:
     config = config or AskGate()
     parsed = _parse_row(text)
     if parsed is None:
-        return Verdict((), "", False, True)
+        return Verdict((), (), "", False, True)
     asks = _asks(parsed)
     flagged = parsed.uncertain or any(tool_name is None or params is None for _i, tool_name, params in asks)
     multi = any(isinstance(params, list) and len(params) > 1 for _i, _tool, params in asks)
     if not asks:
-        return Verdict((), "", False, flagged)
+        return Verdict((), (), "", False, flagged)
     reasons = []
     notes = []
     tool_names = []
@@ -269,7 +271,7 @@ def judge_text(text: str, config: AskGate | None = None) -> Verdict:
         reasons.append("ask_not_last")
     if not config.enabled:
         summary = _one_line("disabled " + " ".join(tool or "-" for _i, tool, _p in asks))
-        return Verdict((), summary, multi, flagged)
+        return Verdict((), (), summary, multi, flagged)
     for _index, tool_name, params in asks:
         if tool_name:
             tool_names.append(tool_name)
@@ -311,10 +313,12 @@ def judge_text(text: str, config: AskGate | None = None) -> Verdict:
             if ask_shape_rejected(params, needed, ask_all_required=True, groups=groups):
                 reasons.append("ask_incomplete")
     ordered = tuple(reason for reason in REASON_ORDER if reason in reasons)
+    blocking = tuple(r for r in ordered if r not in WARN_ONLY_REASONS)
+    warnings = tuple(r for r in ordered if r in WARN_ONLY_REASONS)
     summary = _one_line(
         f"{','.join(ordered)} {','.join(tool_names) or '-'} {','.join(param_names)} {' '.join(notes)}"
     )
-    return Verdict(ordered, summary, multi, flagged)
+    return Verdict(blocking, warnings, summary, multi, flagged)
 
 
 def _same_report_target(source: Path, dest: Path) -> bool:
@@ -390,7 +394,10 @@ def main(argv: list[str] | None = None) -> int:
     except OSError:
         print("cannot write report", file=sys.stderr)
         return 1
-    print(f"total={report['total']} blocked={report['blocked']} out={args.out}")
+    print(
+        f"total={report['total']} blocked={report['blocked']} "
+        f"warned={report['warned']} out={args.out}"
+    )
     return 0
 
 

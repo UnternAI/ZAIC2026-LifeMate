@@ -7,9 +7,17 @@ import os
 import random
 import re
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
+from .ask_derivable import (
+    ParamSpec,
+    TimeTable,
+    _DATE,
+    _candidates,
+    _param_derivable,
+    param_spec as _param_spec,
+)
 from .ask_shape import ask_count_rejected, ask_shape_rejected, askable_names, underivable_target
 from .rule4 import ASK_ALL_REQUIRED
 
@@ -22,27 +30,9 @@ _PARAM = re.compile(r"<parameter=([^>\s]+)>\n?(.*?)\n?</parameter>", re.S)
 _THINK = re.compile(r"<think>.*?</think>", re.S)
 _MSG = re.compile(r"<\|im_start\|>([A-Za-z0-9_]+)\n?")
 
-_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
-
-_CLOCK_COLON = re.compile(r"(?<!\w)(\d{1,2}):(\d{2})(?!\w)")
-_NUMBER = re.compile(r"(?<!\w)(-?\d+(?:\.\d+)?)(?!\w)")
-
 _SPEECH = re.compile(r"<user_speech\b[^>]*>(.*?)</user_speech>", re.S)
 _MAIN = re.compile(r"(?m)^main:\s*(.*)$")
 _RESPONSE = re.compile(r"<tool_response>\s*(.*?)\s*</tool_response>", re.S)
-
-
-@dataclass(frozen=True)
-class ParamSpec:
-    name: str
-    type_name: str | None
-    enum: tuple[str, ...]
-    fmt: str | None
-    xref: str | None
-    xmatch: str | None
-    description: str
-    minimum: float | None
-    maximum: float | None
 
 
 @dataclass(frozen=True)
@@ -55,20 +45,17 @@ class ToolSpec:
 
 
 @dataclass(frozen=True)
-class TimeTable:
-    now_stamp: str | None = None
-    now_date: str | None = None
-    now_time: str | None = None
-    offset: str = ""
-    labels: dict[str, tuple[str, ...]] = field(default_factory=dict)
-
-
-@dataclass(frozen=True)
 class AskGate:
     enabled: bool = False
     allow_multi: bool = False
     ask_all_required: bool = ASK_ALL_REQUIRED
     derivable_candidates: int = 1
+
+    def __post_init__(self):
+        if self.allow_multi:
+            raise ValueError(
+                "allow_multi is refused until the inference prompt supports more than one parameter name"
+            )
 
 
 @dataclass(frozen=True)
@@ -77,49 +64,6 @@ class Verdict:
     summary: str
     multi_param: bool
     flagged: bool
-
-
-def _bound(value):
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    return value
-
-
-def _param_spec(name: str, spec: dict) -> ParamSpec:
-    enum = spec.get("enum") if isinstance(spec.get("enum"), list) else []
-    values = tuple(
-        str(item) for item in enum
-        if isinstance(item, (str, int, float)) and not isinstance(item, bool)
-    )
-    type_name = spec.get("type") if isinstance(spec.get("type"), str) else None
-    fmt = spec.get("format") if isinstance(spec.get("format"), str) else None
-    xref = spec.get("x-ref") if isinstance(spec.get("x-ref"), str) else None
-    xmatch = spec.get("x-match") if isinstance(spec.get("x-match"), str) else None
-    description = spec.get("description") if isinstance(spec.get("description"), str) else ""
-    return ParamSpec(
-        name=name, type_name=type_name, enum=values, fmt=fmt, xref=xref, xmatch=xmatch,
-        description=description, minimum=_bound(spec.get("minimum")), maximum=_bound(spec.get("maximum")),
-    )
-
-
-def _tool_spec(fn: dict) -> ToolSpec | None:
-    name = fn.get("name")
-    if not isinstance(name, str) or not name:
-        return None
-    description = fn.get("description") if isinstance(fn.get("description"), str) else ""
-    schema = fn.get("parameters") if isinstance(fn.get("parameters"), dict) else {}
-    props = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
-    params = {}
-    for key, spec in props.items():
-        if isinstance(key, str) and isinstance(spec, dict):
-            params[key] = _param_spec(key, spec)
-    required = schema.get("required") if isinstance(schema.get("required"), list) else []
-    one_of = schema.get("x-one-of") if isinstance(schema.get("x-one-of"), list) else []
-    ask_schema = {"required": list(required), "x-one-of": one_of}
-    return ToolSpec(
-        name=name, kind=_kind(description), params=params,
-        askable=frozenset(askable_names(schema)), ask_schema=ask_schema,
-    )
 
 
 def _parse_tools(system: str) -> dict[str, ToolSpec]:
@@ -170,29 +114,6 @@ def _section(text: str, header: str) -> str:
         if index >= 0:
             end = min(end, index)
     return rest[:end].strip()
-
-
-def _bounded(text: str, start: int, end: int) -> bool:
-    before = text[start - 1] if start else ""
-    after = text[end] if end < len(text) else ""
-    return not before.isalnum() and not after.isalnum()
-
-
-def _phrase_hits(text: str, phrases: list[str]) -> list[str]:
-    hits = []
-    occupied = bytearray(len(text))
-    for phrase in sorted({item for item in phrases if len(item) >= 2}, key=len, reverse=True):
-        start = 0
-        while True:
-            index = text.find(phrase, start)
-            if index < 0:
-                break
-            end = index + len(phrase)
-            if not any(occupied[index:end]) and _bounded(text, index, end):
-                occupied[index:end] = b"\1" * (end - index)
-                hits.append(phrase)
-            start = index + 1
-    return hits
 
 
 def _messages(text: str) -> list[tuple[str, str]]:
@@ -282,175 +203,6 @@ def _parse_calls(text: str) -> tuple[list[tuple[str | None, dict | None]], bool]
     return calls, uncertain
 
 
-def _clocks(text: str) -> set[tuple[int, int]]:
-    found = set()
-    for match in _CLOCK_WORD.finditer(text):
-        hour = int(match.group(1))
-        minute = int(match.group(2) or 0)
-        if hour <= 23 and minute <= 59:
-            found.add((hour, minute))
-    for match in _CLOCK_COLON.finditer(text):
-        hour = int(match.group(1))
-        minute = int(match.group(2))
-        if hour <= 23 and minute <= 59:
-            found.add((hour, minute))
-    return found
-
-
-def _enum_values(param: ParamSpec, blob: str) -> set[str]:
-    return {value for value in param.enum if _phrase_hits(blob, [value])}
-
-
-def _number_values(param: ParamSpec, blob: str) -> set[str] | None:
-    if param.type_name not in {"integer", "number"}:
-        return None
-    found = set()
-    for match in _NUMBER.finditer(blob):
-        raw = match.group(1)
-        if param.type_name == "integer":
-            if not re.fullmatch(r"-?\d+", raw):
-                continue
-            number = int(raw)
-            text = str(number)
-        else:
-            number = float(raw)
-            text = str(int(number)) if number.is_integer() and re.fullmatch(r"-?\d+", raw) else str(number)
-        if param.minimum is not None and number < param.minimum:
-            continue
-        if param.maximum is not None and number > param.maximum:
-            continue
-        found.add(text)
-    return found
-
-
-def _value_in_text(folded: str, value: str) -> bool:
-    needle = value.casefold()
-    if not needle:
-        return False
-    if re.search(r"\s", needle):
-        return needle in folded
-    return bool(_phrase_hits(folded, [needle]))
-
-
-def _profile_values(param: ParamSpec, blob: str, profile: dict[str, str], fmt: str | None) -> set[str] | None:
-    if fmt or param.enum or param.xref or param.type_name not in {None, "string"}:
-        return None
-    folded = blob.casefold()
-    found = set()
-    for value in profile.values():
-        if _value_in_text(folded, value):
-            found.add(value)
-    for cue, key in _PROFILE_CUES:
-        if key in profile and _phrase_hits(folded, [cue.casefold()]):
-            found.add(profile[key])
-    return found
-
-
-def _quote_values(param: ParamSpec, blob: str, fmt: str | None) -> set[str] | None:
-    if fmt or param.enum or param.xref or param.type_name not in {None, "string"}:
-        return None
-    spans = [piece for match in _QUOTE.finditer(blob) for piece in match.groups() if piece]
-    if len(spans) == 1:
-        return {spans[0]}
-    if len(spans) > 1:
-        return set(spans)
-    return set()
-
-
-def _entity_lists(result):
-    if isinstance(result, list) and result and all(isinstance(item, dict) for item in result):
-        yield result
-        return
-    if not isinstance(result, dict):
-        return
-    lists = [
-        value for value in result.values()
-        if isinstance(value, list) and value and all(isinstance(item, dict) for item in value)
-    ]
-    if lists:
-        for items in lists:
-            yield items
-        return
-    if "id" in result:
-        yield [result]
-
-
-def _entity_id(entity: dict, field_name: str):
-    if "id" in entity and isinstance(entity["id"], (str, int)) and not isinstance(entity["id"], bool):
-        return entity["id"]
-    keys = [key for key in entity if key == field_name or key.endswith("_id")]
-    if len(keys) == 1 and isinstance(entity[keys[0]], (str, int)) and not isinstance(entity[keys[0]], bool):
-        return entity[keys[0]]
-    return None
-
-
-def _xref_values(param: ParamSpec, blob: str, tools: dict[str, ToolSpec], results) -> set[str] | None:
-    if not param.xref or param.xref.count(".") != 1:
-        return None
-    app, field_name = param.xref.split(".", 1)
-    found = set()
-    folded = blob.casefold()
-    for tool_name, result in results:
-        spec = tools.get(tool_name)
-        if spec is None or spec.kind != "read" or not tool_name.startswith(app + "."):
-            continue
-        for entities in _entity_lists(result):
-            usable = []
-            for entity in entities:
-                identity = _entity_id(entity, field_name)
-                if identity is not None:
-                    usable.append((entity, identity))
-            if len(usable) == 1:
-                found.add(str(usable[0][1]))
-                continue
-            for entity, identity in usable:
-                for key, value in entity.items():
-                    if isinstance(value, str) and value.strip() and _value_in_text(folded, value):
-                        found.add(str(identity))
-                        break
-    return found
-
-
-def _history_values(param: ParamSpec, tool_name: str, prior) -> set[str]:
-    found = set()
-    for name, args in prior:
-        if name != tool_name or not isinstance(args, dict) or param.name not in args:
-            continue
-        raw = args[param.name]
-        if isinstance(raw, (dict, list)) or raw is None or isinstance(raw, bool):
-            continue
-        text = str(raw).strip()
-        if text:
-            found.add(text)
-    return found
-
-
-def _candidates(param: ParamSpec, tool_name: str, blob: str, profile, table, tools, results, prior) -> tuple[set[str], bool]:
-    found: set[str] = set()
-    ambiguous = False
-    fmt = _temporal_format(param)
-    if param.enum:
-        found |= _enum_values(param, blob)
-    if fmt:
-        values, time_ambiguous = _temporal_values(param, blob, table)
-        found |= values
-        ambiguous = ambiguous or time_ambiguous
-    xref = _xref_values(param, blob, tools, results)
-    if xref is not None:
-        found |= xref
-    numbers = _number_values(param, blob)
-    if numbers is not None and not fmt:
-        found |= numbers
-    profile_values = _profile_values(param, blob, profile, fmt)
-    if profile_values is not None:
-        found |= profile_values
-    quotes = _quote_values(param, blob, fmt)
-    if quotes is not None:
-        found |= quotes
-    found |= _history_values(param, tool_name, prior)
-    return {value for value in found if value}, ambiguous
-
-
 def _row_text(row: dict) -> str:
     segments = row.get("segments")
     if not isinstance(segments, list):
@@ -496,16 +248,6 @@ def _asks(parsed: _Parsed):
 
 def _exact_candidate_count(values: set[str], ambiguous: bool, exact: int) -> bool:
     return not ambiguous and len(values) == exact
-
-
-def _param_derivable(spec, tool_name: str, parsed, config: AskGate) -> bool:
-    if spec is None:
-        return False
-    values, ambiguous = _candidates(
-        spec, tool_name, parsed.user_blob, parsed.profile, parsed.table,
-        parsed.tools, parsed.results, parsed.prior,
-    )
-    return _exact_candidate_count(values, ambiguous, config.derivable_candidates)
 
 
 def judge_text(text: str, config: AskGate | None = None) -> Verdict:
@@ -560,7 +302,11 @@ def judge_text(text: str, config: AskGate | None = None) -> Verdict:
         if config.ask_all_required and isinstance(params, list):
             derivable = {
                 name for name in tool.askable
-                if _param_derivable(tool.params.get(name), tool_name, parsed, config)
+                if _param_derivable(
+                    tool.params.get(name), tool_name, parsed.user_blob,
+                    profile=parsed.profile, table=parsed.table, tools=parsed.tools,
+                    results=parsed.results, prior=parsed.prior, exact=config.derivable_candidates,
+                )
             }
             needed, groups = underivable_target(tool.ask_schema, derivable)
             if ask_shape_rejected(params, needed, ask_all_required=True, groups=groups):

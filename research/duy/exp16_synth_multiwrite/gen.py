@@ -19,20 +19,23 @@ from families import ASK, FAMILIES, MIX, Case
 from timewords import iso
 
 
-def _load_ask_shape():
-    path = ROOT / "modules" / "datagen" / "ask_shape.py"
-    spec = importlib.util.spec_from_file_location("_exp16_ask_shape", path)
+def _load_stdlib(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
     if spec is None or spec.loader is None:
         raise ImportError(path)
     module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
     spec.loader.exec_module(module)
     return module
 
 
-_ask_shape = _load_ask_shape()
+_ask_shape = _load_stdlib("_exp16_ask_shape", ROOT / "modules" / "datagen" / "ask_shape.py")
+_ask_derivable = _load_stdlib("_exp16_ask_derivable", ROOT / "modules" / "datagen" / "ask_derivable.py")
 ask_shape_rejected = _ask_shape.ask_shape_rejected
 askable_names = _ask_shape.askable_names
 underivable_target = _ask_shape.underivable_target
+_param_derivable = _ask_derivable._param_derivable
+param_spec = _ask_derivable.param_spec
 
 TZ = timezone(timedelta(hours=7))
 
@@ -44,24 +47,49 @@ def rnow(rng) -> datetime:
 
 class Checker:
     def __init__(self, zt, cat: dict, *, allow_multi_ask: bool = False, ask_all_required: bool = False):
+        if allow_multi_ask:
+            raise ValueError(
+                "allow_multi is refused until the inference prompt supports more than one parameter name"
+            )
         self.zt, self.cat = zt, cat
-        self.allow_multi_ask = bool(allow_multi_ask)
+        self.allow_multi_ask = False
         self.ask_all_required = bool(ask_all_required)
         self.kinds = {t["name"]: t["kind"] for a in cat["apps"] for t in a["tools"]}
         self.specs = {t["name"]: t for a in cat["apps"] for t in a["tools"]}
 
-    def _ask_rejected(self, case: Case, calls: list, installed: list[str]) -> bool:
+    def _ask_rejected(self, case: Case, calls: list, installed: list[str], results=None) -> bool:
         asks = [i for i, c in enumerate(calls) if c["name"] == ASK]
         if not asks:
             return False
         arguments = calls[asks[-1]]["arguments"]
-        schema = (self.specs.get(arguments.get("tool_name"), {}).get("parameters") or {})
+        tool_name = arguments.get("tool_name")
+        schema = (self.specs.get(tool_name, {}).get("parameters") or {})
         if self.ask_all_required:
-            derivable = set(case.meta.get("derivable") or ())
+            prior = []
+            paired = []
+            for index, call in enumerate(calls):
+                if index >= asks[-1]:
+                    break
+                name = call.get("name")
+                args = call.get("arguments") if isinstance(call.get("arguments"), dict) else {}
+                prior.append((name, args))
+                if results is not None and index < len(results):
+                    paired.append((name, results[index]))
+            tools = {name: type("Kind", (), {"kind": kind})() for name, kind in self.kinds.items()}
+            props = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
+            derivable = set()
+            for name in askable_names(schema):
+                raw = props.get(name)
+                spec = param_spec(name, raw) if isinstance(raw, dict) else None
+                if _param_derivable(
+                    spec, tool_name or "", case.utter or "",
+                    tools=tools, results=paired, prior=prior,
+                ):
+                    derivable.add(name)
             needed, groups = underivable_target(schema, derivable)
         else:
             needed, groups = askable_names(schema), ()
-        return (asks != [len(calls) - 1] or arguments.get("tool_name") not in installed
+        return (asks != [len(calls) - 1] or tool_name not in installed
                 or ask_shape_rejected(
                     arguments.get("params"), needed, allow_multi=self.allow_multi_ask,
                     ask_all_required=self.ask_all_required, groups=groups))
@@ -99,7 +127,7 @@ class Checker:
             if self.kinds.get(c["name"]) == "read":
                 app_seen[c["name"].split(".")[0]] += json.dumps(r, ensure_ascii=False)
         asks = [i for i, c in enumerate(calls) if c["name"] == ASK]
-        if self._ask_rejected(case, calls, installed):
+        if self._ask_rejected(case, calls, installed, results):
             return "ask_format", {}
         if case.behaviour == "ask" and not asks:
             return "ask_missing", {}

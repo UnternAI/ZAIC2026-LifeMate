@@ -49,7 +49,7 @@ def _cover_rejected(params, required, groups) -> bool:
     extra = set(chosen)
     for group in groups:
         hit = chosen & set(group)
-        if len(hit) != 1:
+        if len(hit) < 1:
             return True
         extra -= hit
     extra -= required

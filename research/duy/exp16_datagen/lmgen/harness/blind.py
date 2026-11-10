@@ -93,7 +93,8 @@ def teacher_tools(capture: RoundCapture, codec: ToolNameCodec) -> list[dict]:
     return codec.wire_tools(capture.tools)
 
 
-def critic_messages(public: PublicSession, spec: RenderSpec, codec: ToolNameCodec, prompt: str) -> list[dict]:
+def critic_messages(public: PublicSession, spec: RenderSpec, codec: ToolNameCodec, prompt: str,
+                    observed: Sequence[Turn] = ()) -> list[dict]:
 
     agent = HarnessAgent(spec, tool_map_from_catalog(public.catalog), llm_stub=_NoRender())
     msgs, tools = agent.messages(agent.start(public, _NoEnv()))
@@ -101,6 +102,12 @@ def critic_messages(public: PublicSession, spec: RenderSpec, codec: ToolNameCode
         "assistant_system_prompt": msgs[0]["content"],
         "tools": codec.wire_tools(tools),
         "conversation": _wire_history(msgs[1:], codec, replay=False),
+
+
+        "observed_tool_results": [
+            {"name": codec.to_wire(t.call["name"]), "arguments": t.call["arguments"], "result": t.result}
+            for t in observed if t.call is not None and t.result is not None
+            and t.call["name"] != "sys.ask_missing_info" and (t.validate or {}).get("ok") is True],
     }
     return [{"role": "system", "content": prompt},
             {"role": "user", "content": json.dumps(packet, ensure_ascii=False, indent=1)}]

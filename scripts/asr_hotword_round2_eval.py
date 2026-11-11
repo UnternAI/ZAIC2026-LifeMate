@@ -189,8 +189,13 @@ def run(args):
     if not out.is_relative_to((REPO_ROOT / 'outputs').resolve()) or out.exists():
         raise ValueError('Use a new directory beneath ignored repo outputs/')
     rows, prepared, asr_summary, receipts = load_frozen(args)
+    no_reuse = getattr(args, 'no_reuse', False)
     report = dict(schema_version=1, status='prepared', diagnostic_only=True, promotion_allowed=False,
         scope='current Gip changes only; history main and all raw Whisper fixed', planned_sessions=len(rows),
+        reuse_policy=dict(enabled=not no_reuse,
+            mode='disabled_all_variants_actual_inference' if no_reuse else 'identical_input_after_passed_control',
+            interpretation='Paired agent deltas may include inference variability; reuse is explicitly disabled'
+                if no_reuse else 'Reuse requires identical inputs/model/config and a passed repeated control'),
         source_sha256=receipts, asr=asr_summary,
         unresolved=['Gip inherited TTS ancestry unknown', 'cached history/Whisper checkpoint lineage unknown',
                     'exact SFT app membership unknown', 'local HTTP runtime differs from target Docker',
@@ -208,7 +213,7 @@ def run(args):
         else:
             report['agent_config'] = runner.config
             report['model_identity'] = runner.model_receipt
-            results, control = execute(prepared, runner, emit=emit)
+            results, control = execute(prepared, runner, emit=emit, reuse=not no_reuse)
             try:
                 report['agent'] = dict(status='complete', variants=score_outputs(rows, results), deterministic_control=control)
                 failed = any(r['status'] != 'complete' for records in results.values() for r in records.values())

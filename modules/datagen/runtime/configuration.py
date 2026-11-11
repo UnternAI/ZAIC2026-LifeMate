@@ -14,6 +14,7 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel
 from pydantic import ConfigDict
+from pydantic import Field
 from pydantic import model_validator
 
 from modules.datagen.contracts.native import Contract
@@ -70,13 +71,6 @@ class PricingCfg(_Cfg):
     output_per_m: Decimal | None = None
     peak_multiplier: Decimal = Decimal(1)
     peak_windows_utc: tuple[str, ...] = ()
-
-
-class WriterCfg(_Cfg):
-    provider: str
-    thinking: Literal["enabled", "disabled"]
-    max_tokens: int
-    repair_max: int
 
 
 class LadderRungCfg(_Cfg):

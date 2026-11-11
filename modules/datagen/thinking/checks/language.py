@@ -30,6 +30,24 @@ def vietnamese_share(thinking: str) -> float | None:
     return sum(bool(VI_CHAR.search(w)) for w in words) / len(words)
 
 
+CODEISH = re.compile(r"`[^`]*`|\b\w*[_.]\w*\d*\w*\b|\b\w*\d\w*\b")
+
+
+def english_sentences(thinking: str) -> list[str]:
+
+    text = CODEISH.sub(" ", COPIED.sub(" ", thinking or ""))
+    out = []
+    for seg in SEGMENT.findall(text):
+        words = [w.lower() for w in WORD.findall(seg)]
+        if len(words) < 4:
+            continue
+        fn = {w for w in words if w in EN_FUNC}
+        vi = sum(bool(VI_CHAR.search(w)) for w in words) / len(words)
+        if (len(fn) >= 3 and vi <= 0.15) or (len(fn) >= 2 and vi == 0):
+            out.append(seg.strip()[:80])
+    return out
+
+
 def check_language(thinking: str) -> LanguageCheck:
     share = vietnamese_share(thinking)
     if share is None or share >= PASS_SHARE:

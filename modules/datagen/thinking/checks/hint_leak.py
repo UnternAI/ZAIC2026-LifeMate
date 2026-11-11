@@ -23,10 +23,19 @@ def _tokens(text: str) -> list[str]:
 
 def _ngrams(tokens: list[str]) -> set[tuple[str, ...]]:
     out = set()
-    en = [t for t in tokens if not VI_CHAR.search(t) and t not in STOP_EN]
+
+
+    runs, cur = [], []
+    for t in tokens:
+        if VI_CHAR.search(t):
+            runs.append(cur)
+            cur = []
+        elif t not in STOP_EN:
+            cur.append(t)
+    runs.append(cur)
+    for en in runs:
+        out |= {tuple(en[i:i + 3]) for i in range(len(en) - 2)}
     vi_run = [t for t in tokens if t not in STOP_VI and t not in STOP_EN]
-    out |= {tuple(en[i:i + 3]) for i in range(len(en) - 2)
-            if not any(VI_CHAR.search(w) for w in en[i:i + 3])}
     out |= {tuple(vi_run[i:i + VI_N]) for i in range(len(vi_run) - VI_N + 1)
             if sum(bool(VI_CHAR.search(w)) for w in vi_run[i:i + VI_N]) >= 2}
     return out - GENERIC

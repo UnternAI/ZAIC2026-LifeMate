@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass
 
 from . import fidelity as F
+from . import grounding as G
 from . import hint_leak as HL
 from . import language as L
 from . import meta as M
@@ -34,7 +35,8 @@ def leak_words(reference_text: str, visible: str) -> list[str]:
 def select_step(*, kind: str, gold: dict | None, later_gold: list[dict] | None, specs: dict[str, dict], visible: str,
                 reasoning: str, calls: list[dict], user_text: str = "", count_tokens=None,
                 max_tokens: int = MAX_THINKING_TOKENS, hidden_words: list[str] | None = None,
-                require_vietnamese: bool = True) -> StepSelection:
+                require_vietnamese: bool = True, last_user: str | None = None,
+                results_after_user: list[str] | None = None) -> StepSelection:
 
     reasoning = (reasoning or "").strip()
     reasons: list[str] = []
@@ -48,6 +50,8 @@ def select_step(*, kind: str, gold: dict | None, later_gold: list[dict] | None, 
         reasons.append("hint_leak")
     if require_vietnamese and L.check_language(reasoning).status.value == "fail":
         reasons.append("not_vietnamese")
+    elif require_vietnamese and L.english_sentences(reasoning):
+        reasons.append("english_sentence")
     n_tokens = count_tokens(reasoning) if count_tokens else len(reasoning) / CHARS_PER_TOKEN
     if n_tokens > max_tokens:
         reasons.append("too_long")
@@ -63,17 +67,27 @@ def select_step(*, kind: str, gold: dict | None, later_gold: list[dict] | None, 
         sel = F.select_teacher_response(spec, gold, reasoning, calls, later_gold=later_gold, spec_of=specs.get,
                                         require_fidelity=kind == "call" and is_write_tool(spec))
         if sel.tier is None:
-            reasons.append("selection:" + ("multi_call" if len(calls) > 1 else "no_call" if not calls else "mismatch"))
+
+
+            not_written = "not written out" in sel.reason or sel.reason.startswith("optional ")
+            reasons.append("selection:" + ("multi_call" if len(calls) > 1 else "no_call" if not calls
+                                           else "not_written" if not_written else "mismatch"))
         tier, sft_arguments, parallel = sel.tier, sel.sft_arguments, sel.parallel
     elif kind in ("stop", "no_call"):
         if calls:
             reasons.append("selection:called_tool")
         else:
             tier = "no_call"
+
+
+        if results_after_user and G.check_grounding(reasoning, last_user or "", results_after_user).status.value == "fail":
+            reasons.append("stale_thinking")
     else:
         raise ValueError(f"unknown step kind: {kind}")
     if calls:
         t = T.check_teacher_response(visible, reasoning, calls)
         if t.applicable and t.status.value != "pass":
             reasons.append("temporal_fail")
+            if IR_TALK_RE.search(reasoning):
+                reasons.append("ir_notation_talk")
     return StepSelection(not reasons, tuple(reasons), tier, sft_arguments, parallel)

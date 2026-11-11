@@ -1,15 +1,43 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
-from typing import Any
+from dataclasses import dataclass, replace
+from datetime import datetime
+from typing import Any, Callable
+from zoneinfo import ZoneInfo
 
 from modules.agent.react import BudgetForcing, Catalog, Episode, MarkerResolver, ReactConfig, Step, ToolCall
 from modules.agent.react.catalog import installed_tools
 
-from .prompt import dump_result, history_messages, installed_apps_block, system_prompt, tool_specs
+from .prompt import RULES_BY_NAME, dump_result, history_messages, installed_apps_block, tool_specs
 from .speech_placebo import SPEECH_SPEC, SPEECH_TOOL, placebo_result
+from .timeutil import time_table
 from .toolcall import parse_output
+
+
+def _now(ctx: dict) -> datetime:
+    now = datetime.fromisoformat(ctx["current_time"])
+    if ctx.get("timezone"):
+        tz = ZoneInfo(ctx["timezone"])
+        now = now.replace(tzinfo=tz) if now.tzinfo is None else now.astimezone(tz)
+    if now.utcoffset() is None:
+        raise ValueError("context must supply an offset-aware current_time or a valid timezone")
+    return now
+
+
+def _rules(item: dict, cfg: "V75Config", apps: str) -> str:
+    return RULES_BY_NAME[cfg.rules]
+
+
+def _apps(item: dict, cfg: "V75Config", apps: str) -> str:
+    return apps
+
+
+def render_system(item: dict, cfg: "V75Config", apps: str = "") -> str:
+    unknown = [n for n in cfg.sections if n not in SECTIONS]
+    if unknown:
+        raise ValueError(f"unknown prompt sections {unknown}; known: {', '.join(SECTIONS)}")
+    return "\n\n".join(t for t in (SECTIONS[n](item, cfg, apps) for n in cfg.sections) if t)
 
 
 class V75Contract:

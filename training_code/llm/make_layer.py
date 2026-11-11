@@ -22,8 +22,13 @@ def main(argv=None) -> int:
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--hammer-prompts", type=Path)
     ap.add_argument("--student-pass", type=Path)
+    ap.add_argument("--render-asr-cache", help="render rows for ASR-track train steps without a base row (train OOF blocks)")
+    ap.add_argument("--holdout", type=Path, default=ROOT / "configs" / "holdout_0.txt")
+    ap.add_argument("--tokenizer", default="unsloth/Qwen3.5-4B")
     a = ap.parse_args(argv)
-    stats = make_layer(a.kind, a.packet, a.samples, jl(a.base), a.out, a.name, a.hammer_prompts, a.student_pass)
+    render = ({"asr_cache": a.render_asr_cache, "holdout": a.holdout, "tokenizer": a.tokenizer}
+              if a.render_asr_cache else None)
+    stats = make_layer(a.kind, a.packet, a.samples, jl(a.base), a.out, a.name, a.hammer_prompts, a.student_pass, render)
     print(json.dumps(dict(sorted(stats.items())), ensure_ascii=False, indent=1))
     return 0
 

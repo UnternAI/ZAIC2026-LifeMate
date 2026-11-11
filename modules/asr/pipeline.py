@@ -47,7 +47,7 @@ class ASRPipeline:
 
     def __init__(self, gip_model=None, whisper_model=None, *, gip_config=None, whisper_batch_size=32,
                  gip_decoder=None, whisper_decoder=None, rule_safety=False,
-                 whisper_prompt=False, hotword_ner=None):
+                 whisper_prompt=False, hotword_ner=None, hotword_selector=None):
         if type(rule_safety) is not bool:
             raise ValueError("rule_safety must be a bool")
         self.rule_safety = rule_safety
@@ -58,11 +58,19 @@ class ASRPipeline:
             raise ValueError("Whisper prompts and NER require context_v1 hotword policy")
         self.whisper_prompt = whisper_prompt
         self.hotword_ner = hotword_ner
+        self.hotword_selector = hotword_selector
+        if self.gip_config.hotword_policy == "model" and hotword_selector is None:
+            raise ValueError("Model hotword policy requires an explicit local selector")
+        if hotword_selector is not None and self.gip_config.hotword_policy != "model":
+            raise ValueError("Model selector requires model hotword policy")
         if gip_decoder is None and gip_model is None:
             raise ValueError("gip_model is required")
         if whisper_decoder is None and whisper_model is None:
             raise ValueError("whisper_model is required")
-        self.gip = gip_decoder if gip_decoder is not None else GipDecoder(gip_model, self.gip_config, rule_safety=rule_safety)
+        gip_options = dict(rule_safety=rule_safety)
+        if hotword_selector is not None:
+            gip_options["hotword_selector"] = hotword_selector
+        self.gip = gip_decoder if gip_decoder is not None else GipDecoder(gip_model, self.gip_config, **gip_options)
         self.whisper = whisper_decoder if whisper_decoder is not None else WhisperDecoder(whisper_model, whisper_batch_size, rule_safety=rule_safety)
 
     def transcribe(self, sample, audio_root, *, mounted_split=False):
@@ -76,7 +84,11 @@ class ASRPipeline:
             if any(not path.is_relative_to(audio_dir) for path in paths):
                 raise ValueError("ASR path must be under the mounted split's audio directory")
         waves = [load_audio(path) for path in paths]
-        if self.gip_config.hotword_policy == "context_v1":
+        if self.gip_config.hotword_policy == "model":
+            selection = self.hotword_selector.select(item, mode=self.gip_config.hotword_mode,
+                max_n=self.gip_config.max_hotwords)
+            gip = self.gip.transcribe(waves, item, selection=selection)
+        elif self.gip_config.hotword_policy == "context_v1":
             from .contextual import select_hotwords
             selection = select_hotwords(item, mode=self.gip_config.hotword_mode,
                 max_n=self.gip_config.max_hotwords, ner=self.hotword_ner)
@@ -101,6 +113,8 @@ class ASRPipeline:
             result['hotword_policy'] = self.gip_config.hotword_policy
             result['whisper_prompt'] = self.whisper_prompt
             result['ner'] = getattr(self.hotword_ner, '__name__', None)
+        if self.hotword_selector is not None:
+            result['selector'] = self.hotword_selector.settings()
         return result
 
     def for_agent(self, audio_root):
@@ -132,14 +146,19 @@ class ASRPipeline:
                 p = safe_path(directory, n)
                 files.append(dict(file=n, bytes=p.stat().st_size, sha256=sha256(p)))
             receipts[name] = {"model_dir": str(directory), "files": files, "scope": "current runtime file bytes"}
+        if self.hotword_selector is not None:
+            receipts["selector"] = self.hotword_selector.model_receipts()
         return receipts
 
 
-def transcriber_for_split(split: str, *, rule_safety=False):
+def transcriber_for_split(split: str, *, rule_safety=False, hotword_selector=None):
     """Load the selected local checkpoints once and bind the mounted split."""
     from common.env import REPO_ROOT, data_root
 
     weights = REPO_ROOT / "weights"
     gip = os.environ.get("ASR_GIP_DIR") or weights / "gipformer_v3_a7"
     whisper = os.environ.get("ASR_WHISPER_DIR") or weights / "whisper_ft_all_v2_20261106"
-    return ASRPipeline(gip, whisper, rule_safety=rule_safety).for_agent(data_root() / split)
+    options = dict(rule_safety=rule_safety)
+    if hotword_selector is not None:
+        options.update(gip_config=GipConfig(hotword_policy="model"), hotword_selector=hotword_selector)
+    return ASRPipeline(gip, whisper, **options).for_agent(data_root() / split)

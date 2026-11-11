@@ -71,7 +71,7 @@ def _completion_condition(ctx, case):
 
 
 def _measure_insight_requests(arms):
-    return arms == completion_ab.INSIGHT_ARMS or set(arms) == {
+    return arms in (completion_ab.INSIGHT_ARMS, completion_ab.PROTOCOL_ARMS) or set(arms) == {
         completion_ab.FOLDED_TREATMENT, completion_ab.EXPERT_TREATMENT,
     }
 

@@ -54,9 +54,14 @@ def build_thinking_backend(
     teacher: TeacherBackend, *, tools, completion: bool = True, lookup_retry: bool = False,
     lookup_grounding: bool = True, efficient: bool = False,
     review_folded_queries: bool = False, expert_prompts: bool = False,
+    protocol_feedback=None, record_protocol=None,
     record_completion=None, record_lookup=None, check_served_model,
 ) -> Backend:
 
+    if protocol_feedback is not None:
+        from .agent.agent_protocol_feedback import ProtocolFeedbackBackend
+
+        teacher = ProtocolFeedbackBackend(teacher, protocol_feedback, record=record_protocol)
     backend = teacher
     if completion:
         backend = completion_backend(teacher, record_completion, check_served_model=check_served_model, efficient=efficient,

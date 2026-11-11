@@ -22,3 +22,4 @@ def test_output_cannot_enter_environment_directory(tmp_path):
         prepare(
             selection, labels, tmp_path / "invented_environment/derived", agent=Agent()
         )
+    assert not (tmp_path / "invented_environment").exists()

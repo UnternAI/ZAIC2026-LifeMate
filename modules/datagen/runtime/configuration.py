@@ -245,6 +245,7 @@ class Config(_Cfg):
     c2_source: Literal[
         "synthetic", "completion_curriculum", "intent_curriculum", "targeted_repair"
     ] = "synthetic"
+    case_kinds: tuple[Literal["c1", "c2", "c3", "c4", "c5"], ...] | None = None
     run: RunCfg
     pins: PinsCfg
     splits: SplitsCfg
@@ -257,6 +258,20 @@ class Config(_Cfg):
     render: RenderCfg
     asr: AsrCfg
     parity: ParityCfg
+
+
+    def selected_case_kinds(self) -> tuple[str, ...]:
+
+        if self.case_kinds is not None:
+            return self.case_kinds
+        if self.c2_source != "synthetic":
+            return ("c2",)
+        return (
+            "c1",
+            "c2",
+            "c3",
+            *(kind for kind in ("c4", "c5") if getattr(self.cases, kind).enabled),
+        )
 
     @model_validator(mode="after")
     def _providers_resolve(self) -> Config:

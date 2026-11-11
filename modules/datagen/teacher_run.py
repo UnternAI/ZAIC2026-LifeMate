@@ -10,7 +10,7 @@ import random
 
 
 from .job_models import JobPacket
-from .job_teacher_checker import TeacherSelectionReference, grade_teacher_response, selection_checker_hash
+from .job_teacher_checker import TeacherSelectionReference, grade_teacher_response, selection_checker_hash, validate_teacher_prompt
 from .teacher_run_export import export_run, read_jsonl
 
 

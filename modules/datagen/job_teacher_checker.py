@@ -7,7 +7,7 @@ import re
 from types import MappingProxyType
 from typing import Literal
 
-from pydantic import JsonValue
+from pydantic import JsonValue, model_validator
 
 from .job_projection import NativeNameProjection
 from .job_runtime_models import CandidateCheck
@@ -15,6 +15,7 @@ from .job_stages import JobChecker, checker_input
 from .models import Contract, Nonempty, canonical_bytes, canonical_hash
 from .thinking.checks import fidelity as F, meta as M, step as S, temporal as T
 from .thinking.model.rules import THINKING_HINTS_V8
+from .thinking.prompts.visibility import PACK_MARKER, PromptAttachment, checker_public_prefix
 
 CHECKER_ID = 'teacher_selection.v1'
 
@@ -40,6 +41,17 @@ class TeacherSelectionReference(Contract):
     later_gold: tuple[GoldCall, ...] | None = None
     kind: Literal['call', 'ask', 'stop', 'no_call'] | None = None
     hidden_words: tuple[str, ...] = ()
+    prompt_attachment: PromptAttachment | None = None
+
+    @model_validator(mode='after')
+    def compatible_prompt_attachment(self):
+        if self.prompt_attachment is not None:
+            receipt = self.prompt_attachment.receipt
+            if self.mode != 'v8' or self.kind is None or receipt.thinking_register != 'v84_vi':
+                raise ValueError('custom V8 packs require an explicit Vietnamese V8 step reference')
+            if receipt.role not in ('solver', 'enrich_thinker'):
+                raise ValueError('author/reviewer instructions cannot be a solver prompt attachment')
+        return self
 
 
 class SelectionVerdict(Contract):
@@ -66,6 +78,20 @@ def _selection_code(reason: str) -> str:
     if reason.endswith('differs from gold'):
         return 'selection_argument_differs'
     return 'selection_fidelity_not_written'
+
+
+def validate_teacher_prompt(*, tools, messages, reference, live=False):
+
+    attachment = reference.prompt_attachment
+    marked = any(PACK_MARKER in str(m.get('content') or '') for m in messages)
+    if attachment is None:
+        if marked:
+            raise ValueError('prompt-pack marker requires a local visibility attachment')
+        return messages
+    if live and attachment.receipt.consumer_contract != 'maintained_teacher_step_v8':
+        raise ValueError('preview-only prompt packs cannot be dispatched')
+    reference.compatible_prompt_attachment()
+    return checker_public_prefix(messages, tools, attachment)
 
 
 def source_digest(raw: bytes) -> str:

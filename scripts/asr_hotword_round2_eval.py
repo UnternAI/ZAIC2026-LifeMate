@@ -92,8 +92,13 @@ def input_identity(prepared, config, model_receipt):
 class AgentRunner:
 
 
+    def assert_identity(self):
+        from modules.asr.evaluation.model_identity import assert_live_model_binding
+        assert_live_model_binding(self.model_receipt['measured_live_identity'], session=self.live_session)
+
     def __call__(self, prepared):
         from common.env import new_env
+        self.assert_identity()
         sample, blocks = prepared['sample'], prepared['blocks']
         self.agent.transcriber = lambda item: deepcopy(blocks) if item['id'] == sample['id'] else {}
         self.agent.episodes.clear()
@@ -101,6 +106,7 @@ class AgentRunner:
         env = new_env('train', sample['id'])
         try:
             self.agent.run(sample, env)
+            self.assert_identity()
             if len(self.agent.episodes) != 1 or self.agent.episodes[0].error:
                 raise RuntimeError(self.agent.episodes[0].error if self.agent.episodes else 'No agent episode')
             return dict(status='complete', id=sample['id'], tool_calls=env.get_tool_calls(),
@@ -117,7 +123,18 @@ class AgentRunner:
 def execute(prepared, runner, *, emit=lambda variant, record: None, reuse=True, repeat_control=True):
 
     results = {v: {} for v in VARIANTS}
+    def identity_block(item):
+        try:
+            if hasattr(runner, 'assert_identity'):
+                runner.assert_identity()
+        except Exception as exc:
+            return dict(id=item['sample']['id'], status='blocked', stage='model_identity',
+                        error=repr(exc), agent_elapsed_s=None, reused=False)
+        return None
     def observe(item):
+        blocked = identity_block(item)
+        if blocked is not None:
+            return blocked
         try:
             return runner(item)
         except Exception as exc:
@@ -146,7 +163,10 @@ def execute(prepared, runner, *, emit=lambda variant, record: None, reuse=True, 
         for sid, item in prepared[variant].items():
             identity = input_identity(item, runner.config, runner.model_receipt)
             source = baseline[sid]
-            if control['reuse_enabled'] and source['status'] == 'complete' and identity == source['input_identity']:
+            blocked = identity_block(item)
+            if blocked is not None:
+                record = blocked
+            elif control['reuse_enabled'] and source['status'] == 'complete' and identity == source['input_identity']:
                 record = {k: deepcopy(source[k]) for k in ('id', 'status', 'tool_calls', 'state_hash', 'max_prompt_tokens_observed') if k in source}
                 record.update(reused=True, source_variant='legacy', source_input_identity=source['input_identity'],
                     source_model_receipt_sha256=digest(runner.model_receipt), agent_elapsed_s=None)

@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .cohort import guarded_path, sha256_file
 from .confusions import CATEGORIES
+from .model_identity import assert_live_model_binding, validate_live_model_identity
 
 
 def digest(value):
@@ -109,6 +110,17 @@ def request(schema, messages, *, model='base', max_tokens=1536):
                 chat_template_kwargs={'enable_thinking': False},
                 response_format={'type': 'json_schema', 'json_schema': {
                     'name': schema.__name__, 'schema': schema.model_json_schema(), 'strict': True}})
+
+
+PROMPT_PROFILES = ('original_v1', 'compact_v2')
+
+
+def prompt_profile_spec(profile):
+    if profile not in PROMPT_PROFILES:
+        raise ValueError('Unknown author prompt profile')
+    return dict(system=ORIGINAL_AUTHOR_SYSTEM if profile == 'original_v1' else COMPACT_AUTHOR_SYSTEM,
+                guidance=GROUP_GUIDANCE if profile == 'original_v1' else COMPACT_GROUP_GUIDANCE,
+                novelty='Choose a different invented domain/name family for this slot.')
 
 
 def key(text):

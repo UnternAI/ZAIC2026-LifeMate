@@ -49,6 +49,13 @@ class FlashV41TariffPolicy(_ReviewedPolicy):
     required_urls = FlashPeakTariffPolicy.required_urls
 
 
+class GatewayOperatorTariffPolicy(_ReviewedPolicy):
+
+
+    verifier_id = TariffVerifierID.GATEWAY_OPERATOR
+    required_urls = GATEWAY_SOURCE_URLS
+
+
 class LocalOperatorTariffPolicy(_ReviewedPolicy):
     verifier_id = TariffVerifierID.LOCAL_OPERATOR
 

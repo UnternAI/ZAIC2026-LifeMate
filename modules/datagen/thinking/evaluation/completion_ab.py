@@ -15,7 +15,9 @@ LOOKUP_TREATMENT = "completion_lookup"
 LOOKUP_ARMS = (TREATMENT, LOOKUP_TREATMENT)
 LOOKUP_TUNED_TREATMENT = "completion_lookup_tuned"
 LOOKUP_TUNED_ARMS = (TREATMENT, LOOKUP_TUNED_TREATMENT)
-LOOKUP_TREATMENTS = (LOOKUP_TREATMENT, LOOKUP_TUNED_TREATMENT)
+LOOKUP_GROUNDED_TREATMENT = "completion_lookup_grounded"
+LOOKUP_GROUNDED_ARMS = (LOOKUP_TREATMENT, LOOKUP_GROUNDED_TREATMENT)
+LOOKUP_TREATMENTS = (LOOKUP_TREATMENT, LOOKUP_TUNED_TREATMENT, LOOKUP_GROUNDED_TREATMENT)
 COMPLETION_ARMS = (TREATMENT, *LOOKUP_TREATMENTS)
 ERRORS = ("premature_stop", "extra_reads", "extra_writes", "unnecessary_ask",
           "missing_or_wrong_ask", "write_on_ask", "closing_failure")
@@ -47,7 +49,7 @@ def completion_metrics(case, calls, tools, terminal, *, state_match=True):
 
 def compare_completion(slots, *, arms=ARMS, expected_units=None):
 
-    lookup_comparison = arms in (LOOKUP_ARMS, LOOKUP_TUNED_ARMS)
+    lookup_comparison = arms in (LOOKUP_ARMS, LOOKUP_TUNED_ARMS, LOOKUP_GROUNDED_ARMS)
     pairs = {}
     for slot in slots:
         for row in slot["rows"]:

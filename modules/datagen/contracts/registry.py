@@ -160,7 +160,9 @@ class RegistryInputTokenBound(RequestProvenance):
                 or bound.input_tokens + bound.output_tokens > profile.input_capacity
             )
         ):
-            raise ValueError("reviewed Flash requires complete tokenizer input plus requested output to fit context")
+            raise ValueError(
+                "reviewed Flash requires complete tokenizer input plus requested output to fit context"
+            )
 
 
 class RegistryDispatchReceipt(DispatchReceipt, RequestProvenance):

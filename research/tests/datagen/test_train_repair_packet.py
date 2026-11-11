@@ -14,3 +14,11 @@ def test_source_snapshot_drift_blocks_preparation(tmp_path):
     with pytest.raises(ValueError, match="snapshot"):
         prepare(selection, labels, tmp_path / "packet", agent=Agent())
     assert not (tmp_path / "packet").exists()
+
+
+def test_output_cannot_enter_environment_directory(tmp_path):
+    labels, selection = inputs(tmp_path)
+    with pytest.raises(ValueError, match="environment"):
+        prepare(
+            selection, labels, tmp_path / "invented_environment/derived", agent=Agent()
+        )

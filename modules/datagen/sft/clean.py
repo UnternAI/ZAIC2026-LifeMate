@@ -4,6 +4,7 @@ import collections
 import re
 
 from ..thinking.checks.fidelity import _norm, is_fuzzy
+from ..thinking.checks.hint_leak import check_hint_leak
 from ..thinking.checks.language import check_language
 from ..thinking.checks.temporal import check_temporal
 from .rows import action_call, split, tool_specs
@@ -18,6 +19,8 @@ def row_findings(row: dict) -> list[str]:
     out = []
     if thinking and check_language(thinking).status.value == "fail":
         out.append("thinking_language")
+    if thinking and check_hint_leak(thinking, prompt).status.value == "fail":
+        out.append("hint_leak")
     specs = tool_specs(prompt)
     call = action_call(action, specs)
     if call is None:

@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass
 
 from . import fidelity as F
+from . import hint_leak as HL
 from . import language as L
 from . import meta as M
 from . import temporal as T
@@ -43,6 +44,8 @@ def select_step(*, kind: str, gold: dict | None, later_gold: list[dict] | None, 
         reasons.append("cjk")
     if M.check_meta(reasoning, user_text).status.value == "fail":
         reasons.append("meta_leak")
+    if HL.check_hint_leak(reasoning, visible).status.value == "fail":
+        reasons.append("hint_leak")
     if require_vietnamese and L.check_language(reasoning).status.value == "fail":
         reasons.append("not_vietnamese")
     n_tokens = count_tokens(reasoning) if count_tokens else len(reasoning) / CHARS_PER_TOKEN

@@ -72,6 +72,9 @@ class TaskRecipe(Contract):
                     (PreparationTask.V8_FILL_PACKET, "samples"),
                     (PreparationTask.V8_SAMPLE_PACKET, "exclude"),
                     (PreparationTask.SFT_LAYER, "samples"),
+
+                    (PreparationTask.HINT_AB, "control"),
+                    (PreparationTask.HINT_AB, "samples"),
                 }
                 if not repeated:
                     arguments.append(flag)

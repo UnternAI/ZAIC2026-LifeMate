@@ -11,8 +11,10 @@ import modules.datagen.checks.thinking.meta as M
 import modules.datagen.checks.thinking.temporal as T
 
 
-IDLIKE_RE = re.compile(r"\b(?=[A-Za-z0-9_\-]*[A-Za-z])(?=[A-Za-z0-9_\-]*\d)[A-Za-z][A-Za-z0-9]*(?:[_\-][A-Za-z0-9]+)+\b"
-                       r"|\b[a-z]+\d+[a-z0-9]*\b")
+IDLIKE_RE = re.compile(
+    r"\b(?=[A-Za-z0-9_\-]*[A-Za-z])(?=[A-Za-z0-9_\-]*\d)[A-Za-z][A-Za-z0-9]*(?:[_\-][A-Za-z0-9]+)+\b"
+    r"|\b[a-z]+\d+[a-z0-9]*\b"
+)
 MAX_THINKING_TOKENS = 1024
 CHARS_PER_TOKEN = 3.5
 
@@ -21,7 +23,9 @@ CHARS_PER_TOKEN = 3.5
 class StepSelection:
     passed: bool
     reasons: tuple[str, ...]
-    tier: str | None
+    tier: (
+        str | None
+    )
     sft_arguments: dict | None
     parallel: int = 0
 
@@ -32,11 +36,23 @@ def leak_words(reference_text: str, visible: str) -> list[str]:
     return sorted({w.lower() for w in WORD_RE.findall(reference_text or "")} - seen)
 
 
-def select_step(*, kind: str, gold: dict | None, later_gold: list[dict] | None, specs: dict[str, dict], visible: str,
-                reasoning: str, calls: list[dict], user_text: str = "", count_tokens=None,
-                max_tokens: int = MAX_THINKING_TOKENS, hidden_words: list[str] | None = None,
-                require_vietnamese: bool = True, last_user: str | None = None,
-                results_after_user: list[str] | None = None) -> StepSelection:
+def select_step(
+    *,
+    kind: str,
+    gold: dict | None,
+    later_gold: list[dict] | None,
+    specs: dict[str, dict],
+    visible: str,
+    reasoning: str,
+    calls: list[dict],
+    user_text: str = "",
+    count_tokens=None,
+    max_tokens: int = MAX_THINKING_TOKENS,
+    hidden_words: list[str] | None = None,
+    require_vietnamese: bool = True,
+    last_user: str | None = None,
+    results_after_user: list[str] | None = None,
+) -> StepSelection:
 
     reasoning = (reasoning or "").strip()
     reasons: list[str] = []
@@ -52,7 +68,9 @@ def select_step(*, kind: str, gold: dict | None, later_gold: list[dict] | None, 
         reasons.append("not_vietnamese")
     elif require_vietnamese and L.english_sentences(reasoning):
         reasons.append("english_sentence")
-    n_tokens = count_tokens(reasoning) if count_tokens else len(reasoning) / CHARS_PER_TOKEN
+    n_tokens = (
+        count_tokens(reasoning) if count_tokens else len(reasoning) / CHARS_PER_TOKEN
+    )
     if n_tokens > max_tokens:
         reasons.append("too_long")
     if any(tok not in visible for tok in IDLIKE_RE.findall(reasoning)):
@@ -64,14 +82,33 @@ def select_step(*, kind: str, gold: dict | None, later_gold: list[dict] | None, 
     tier, sft_arguments, parallel = None, None, 0
     if kind in ("call", "ask"):
         spec = specs.get(gold["name"], {})
-        sel = F.select_teacher_response(spec, gold, reasoning, calls, later_gold=later_gold, spec_of=specs.get,
-                                        require_fidelity=kind == "call" and is_write_tool(spec))
+        sel = F.select_teacher_response(
+            spec,
+            gold,
+            reasoning,
+            calls,
+            later_gold=later_gold,
+            spec_of=specs.get,
+            require_fidelity=kind == "call" and is_write_tool(spec),
+        )
         if sel.tier is None:
 
 
-            not_written = "not written out" in sel.reason or sel.reason.startswith("optional ")
-            reasons.append("selection:" + ("multi_call" if len(calls) > 1 else "no_call" if not calls
-                                           else "not_written" if not_written else "mismatch"))
+            not_written = "not written out" in sel.reason or sel.reason.startswith(
+                "optional "
+            )
+            reasons.append(
+                "selection:"
+                + (
+                    "multi_call"
+                    if len(calls) > 1
+                    else "no_call"
+                    if not calls
+                    else "not_written"
+                    if not_written
+                    else "mismatch"
+                )
+            )
         tier, sft_arguments, parallel = sel.tier, sel.sft_arguments, sel.parallel
     elif kind in ("stop", "no_call"):
         if calls:
@@ -80,7 +117,13 @@ def select_step(*, kind: str, gold: dict | None, later_gold: list[dict] | None, 
             tier = "no_call"
 
 
-        if results_after_user and G.check_grounding(reasoning, last_user or "", results_after_user).status.value == "fail":
+        if (
+            results_after_user
+            and G.check_grounding(
+                reasoning, last_user or "", results_after_user
+            ).status.value
+            == "fail"
+        ):
             reasons.append("stale_thinking")
     else:
         raise ValueError(f"unknown step kind: {kind}")
@@ -89,5 +132,7 @@ def select_step(*, kind: str, gold: dict | None, later_gold: list[dict] | None, 
         if t.applicable and t.status.value != "pass":
             reasons.append("temporal_fail")
             if IR_TALK_RE.search(reasoning):
-                reasons.append("ir_notation_talk")
+                reasons.append(
+                    "ir_notation_talk"
+                )
     return StepSelection(not reasons, tuple(reasons), tier, sft_arguments, parallel)

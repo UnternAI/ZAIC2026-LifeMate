@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Annotated; from typing import Literal; from typing import TYPE_CHECKING
+from typing import Annotated
+from typing import Literal
+from typing import TYPE_CHECKING
 
-from pydantic import Field; from pydantic import StringConstraints; from pydantic import model_validator
+from pydantic import Field
+from pydantic import StringConstraints
+from pydantic import model_validator
 
 from modules.datagen.contracts.core import Contract
 
@@ -12,17 +16,26 @@ if TYPE_CHECKING:
 
 
 ReviewStatus = Literal["complete", "continue", "abstain"]
-ReviewOutcome = Literal["completed", "continue", "abstained", "review_unavailable", "invalid_completion"]
+ReviewOutcome = Literal[
+    "completed", "continue", "abstained", "review_unavailable", "invalid_completion"
+]
 Outcome = Literal[
-    "completed", "abstained", "review_unavailable", "invalid_completion",
-    "handback", "handback_exhausted", "handback_unavailable",
+    "completed",
+    "abstained",
+    "review_unavailable",
+    "invalid_completion",
+    "handback",
+    "handback_exhausted",
+    "handback_unavailable",
 ]
 
 _ResultIndex = Annotated[int, Field(strict=True, ge=0)]
 
 
 class CompletionObligation(Contract):
-    effect: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=400)]
+    effect: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=400)
+    ]
     status: Literal["confirmed", "outstanding", "blocked", "unknown"]
     evidence_refs: tuple[_ResultIndex, ...] = Field(default=(), max_length=32)
 

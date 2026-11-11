@@ -1,11 +1,13 @@
 import asyncio
-from dataclasses import dataclass; from dataclasses import replace
+from dataclasses import dataclass
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
 
 import modules.datagen.graphs.completion as completion
-from modules.datagen.contracts.completion import CompletionObligation; from modules.datagen.contracts.completion import CompletionReview
+from modules.datagen.contracts.completion import CompletionObligation
+from modules.datagen.contracts.completion import CompletionReview
 
 
 def fixture(proposals, reviews, retries=()):
@@ -22,7 +24,11 @@ def fixture(proposals, reviews, retries=()):
         return next(retries)
 
     backend = completion.CompletionBackend(
-        SimpleNamespace(decide=solve, turn_gated=True), specialize, retry, scope_id="attempt", record=traces.append,
+        SimpleNamespace(decide=solve, turn_gated=True),
+        specialize,
+        retry,
+        scope_id="attempt",
+        record=traces.append,
     )
     return backend, traces, dispatches
 
@@ -30,11 +36,15 @@ def fixture(proposals, reviews, retries=()):
 def test_first_turn_empty_abstains_and_unavailable_review_preserves_original():
     blind = Decision()
     backend, traces, calls = fixture(
-        (blind, blind), (("abstain",), completion.CompletionUnavailable("malformed")),
+        (blind, blind),
+        (("abstain",), completion.CompletionUnavailable("malformed")),
     )
 
     async def run():
-        return [await backend.decide(capture(0, tool=False), [], resample=i) for i in range(2)]
+        return [
+            await backend.decide(capture(0, tool=False), [], resample=i)
+            for i in range(2)
+        ]
 
     assert asyncio.run(run()) == [blind, blind]
     assert [call[0] for call in calls] == ["solve", "specialist", "solve", "specialist"]

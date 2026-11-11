@@ -10,4 +10,6 @@ from modules.datagen.sources.frozen import FrozenCompletionCohort
 
 
 def test_completion_replay_preserves_the_source_preflight_gates():
-    assert FrozenCompletionCohort.external_gates is CompletionBoundarySource.external_gates
+    assert (
+        FrozenCompletionCohort.external_gates is CompletionBoundarySource.external_gates
+    )

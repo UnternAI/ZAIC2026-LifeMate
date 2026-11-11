@@ -5,7 +5,16 @@ from decimal import Decimal
 
 from pydantic import Field, JsonValue, model_validator
 
-from modules.datagen.contracts.core import AgentError, ArtifactRef, Contract, Digest, Nonempty, Usage, canonical_bytes, canonical_hash
+from modules.datagen.contracts.core import (
+    AgentError,
+    ArtifactRef,
+    Contract,
+    Digest,
+    Nonempty,
+    Usage,
+    canonical_bytes,
+    canonical_hash,
+)
 from modules.datagen.contracts.registry import RegistryDispatchReceipt, RegistryRunPlan
 from modules.datagen.runtime.profiles import DigestContract, Role
 
@@ -22,6 +31,7 @@ class NativeEpisodeToolCall(Contract):
 
 
 class NativeEpisodeGen(Contract):
+
 
     content: str | None
     reasoning_content: str | None
@@ -47,16 +57,24 @@ class NativeEpisodePacket(DigestContract):
 
     @model_validator(mode="after")
     def exact_protocol(self):
-        if self.role in {Role.STUDENT_REASONING, Role.BASE_REASONING, Role.STUDENT_NO_PREFIX}:
-            raise ValueError("native Chat episodes cannot select a downstream completion role")
+        if self.role in {
+            Role.STUDENT_REASONING,
+            Role.BASE_REASONING,
+            Role.STUDENT_NO_PREFIX,
+        }:
+            raise ValueError(
+                "native Chat episodes cannot select a downstream completion role"
+            )
         if (self.protocol == "native_tool") != bool(self.tools):
             raise ValueError("native tool protocol and visible tool catalog must agree")
         if self.protocol != "native_tool" and self.tool_choice is not None:
             raise ValueError("tool choice requires the native tool protocol")
         if (self.protocol == "structured_json") != (self.response_schema is not None):
             raise ValueError("structured JSON requires its exact Generation schema")
-        if any(message.get("role") not in {"system", "user", "assistant", "tool"}
-               for message in self.messages):
+        if any(
+            message.get("role") not in {"system", "user", "assistant", "tool"}
+            for message in self.messages
+        ):
             raise ValueError("unsupported visible message role")
         return self
 
@@ -70,6 +88,7 @@ class NativeEpisodeProfileAssignment(Contract):
 
 
 class NativeCompletionPacket(DigestContract):
+
 
     schema_version: Literal["4"] = "4"
     scope: Literal["episode_completion"] = "episode_completion"
@@ -91,7 +110,9 @@ class NativeCompletionPacket(DigestContract):
     @model_validator(mode="after")
     def causal_phase(self):
         if (self.phase == "action") != (self.prior_capture_id is not None):
-            raise ValueError("action completion requires its preceding thinking capture")
+            raise ValueError(
+                "action completion requires its preceding thinking capture"
+            )
         if self.phase == "thinking" and self.forced_close:
             raise ValueError("initial thinking cannot claim an inserted close")
         return self
@@ -116,39 +137,57 @@ class NativeCompletionCaptureRecord(Contract):
 
     @model_validator(mode="after")
     def native_capture_identity(self):
-        if (self.capture_id != self.dispatch.dispatch_id or self.dispatch.role != Role.STUDENT_NO_PREFIX
-                or self.prepared_request.sha256 != self.dispatch.prepared_request_hash):
+        if (
+            self.capture_id != self.dispatch.dispatch_id
+            or self.dispatch.role != Role.STUDENT_NO_PREFIX
+            or self.prepared_request.sha256 != self.dispatch.prepared_request_hash
+        ):
             raise ValueError("native completion capture differs from its dispatch")
         return self
 
 
 def parse_native_packet(payload: bytes):
     from modules.datagen.checks.engine import strict_json
+
     value = strict_json(payload)
-    model = NativeCompletionPacket if isinstance(value, dict) and value.get("scope") == "episode_completion" else NativeEpisodePacket
+    model = (
+        NativeCompletionPacket
+        if isinstance(value, dict) and value.get("scope") == "episode_completion"
+        else NativeEpisodePacket
+    )
     return model.model_validate(value)
 
 
 class NativeEpisodeRunPlan(RegistryRunPlan):
 
+
     schema_version: Literal["4"] = "4"
     plan_type: Literal["native_episode"] = "native_episode"
     purpose: Literal["diagnostic", "generation"] = "diagnostic"
-    per_group_cost_usd: dict[Nonempty, Annotated[Decimal, Field(ge=0)]] = Field(default_factory=dict)
-    profile_assignments: Annotated[tuple[NativeEpisodeProfileAssignment, ...], Field(min_length=1)]
+    per_group_cost_usd: dict[Nonempty, Annotated[Decimal, Field(ge=0)]] = Field(
+        default_factory=dict
+    )
+    profile_assignments: Annotated[
+        tuple[NativeEpisodeProfileAssignment, ...], Field(min_length=1)
+    ]
 
     @model_validator(mode="after")
     def unique_native_assignments(self):
-        keys = [(assignment.role, assignment.profile_id) for assignment in self.profile_assignments]
+        keys = [
+            (assignment.role, assignment.profile_id)
+            for assignment in self.profile_assignments
+        ]
         if len(keys) != len(set(keys)):
             raise ValueError("duplicate native episode role/profile assignment")
         return self
 
 
-NATIVE_EPISODE_PROTOCOL_HASH = canonical_hash({
-    "version": "native_episode.v4",
-    "packet": NativeEpisodePacket.model_json_schema(),
-    "generation": NativeEpisodeGen.model_json_schema(),
-    "completion_packet": NativeCompletionPacket.model_json_schema(),
-    "completion_capture": NativeCompletionCaptureRecord.model_json_schema(),
-})
+NATIVE_EPISODE_PROTOCOL_HASH = canonical_hash(
+    {
+        "version": "native_episode.v4",
+        "packet": NativeEpisodePacket.model_json_schema(),
+        "generation": NativeEpisodeGen.model_json_schema(),
+        "completion_packet": NativeCompletionPacket.model_json_schema(),
+        "completion_capture": NativeCompletionCaptureRecord.model_json_schema(),
+    }
+)

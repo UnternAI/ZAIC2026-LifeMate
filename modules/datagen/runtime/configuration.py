@@ -7,13 +7,20 @@ import math
 import stat
 from decimal import Decimal
 from pathlib import Path
-from typing import TYPE_CHECKING; from typing import Any; from typing import Literal
+from typing import TYPE_CHECKING
+from typing import Any
+from typing import Literal
 
 import yaml
-from pydantic import BaseModel; from pydantic import ConfigDict; from pydantic import model_validator
+from pydantic import BaseModel
+from pydantic import ConfigDict
+from pydantic import model_validator
 
-from modules.datagen.contracts.native import Contract; from modules.datagen.contracts.native import canonical_hash
-from modules.datagen.runtime.paths import CONFIGS; from modules.datagen.runtime.paths import REPO; from modules.datagen.runtime.paths import denylist_path
+from modules.datagen.contracts.native import Contract
+from modules.datagen.contracts.native import canonical_hash
+from modules.datagen.runtime.paths import CONFIGS
+from modules.datagen.runtime.paths import REPO
+from modules.datagen.runtime.paths import denylist_path
 
 if TYPE_CHECKING:
     from modules.datagen.runtime.providers.probe import ProbeReport
@@ -41,7 +48,9 @@ class PinsCfg(_Cfg):
     tokenizer_dir: str | None = None
     tokenizer_sha256: str | None = None
     parity_receipt: str | None = None
-    renderer: str | None = None
+    renderer: str | None = (
+        None
+    )
 
 
 class SplitsCfg(_Cfg):
@@ -233,7 +242,9 @@ class ParityCfg(_Cfg):
 class Config(_Cfg):
     recipe_type: Literal["episode_curriculum"] = "episode_curriculum"
     pipeline: Literal["synthesize", "diagnose"] = "synthesize"
-    c2_source: Literal["synthetic", "completion_curriculum", "intent_curriculum", "targeted_repair"] = "synthetic"
+    c2_source: Literal[
+        "synthetic", "completion_curriculum", "intent_curriculum", "targeted_repair"
+    ] = "synthetic"
     run: RunCfg
     pins: PinsCfg
     splits: SplitsCfg
@@ -249,8 +260,12 @@ class Config(_Cfg):
 
     @model_validator(mode="after")
     def _providers_resolve(self) -> Config:
-        used = [self.roles.writer.provider, self.roles.critic.provider, self.roles.audit.provider,
-                *(r.provider for r in self.roles.solver_ladder)]
+        used = [
+            self.roles.writer.provider,
+            self.roles.critic.provider,
+            self.roles.audit.provider,
+            *(r.provider for r in self.roles.solver_ladder),
+        ]
         for name in dict.fromkeys([*used, *self.providers]):
             self.resolve_profile(name)
         return self
@@ -284,7 +299,11 @@ def c2_families_scope(config_hash: str, domains_path: Path | None = None) -> str
 def _merge(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
     out = copy.deepcopy(base)
     for k, v in over.items():
-        out[k] = _merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else copy.deepcopy(v)
+        out[k] = (
+            _merge(out[k], v)
+            if isinstance(v, dict) and isinstance(out.get(k), dict)
+            else copy.deepcopy(v)
+        )
     return out
 
 
@@ -302,15 +321,24 @@ def load_config(*paths: Path, overrides: dict | None = None) -> Config:
 
 
 def _tree_hash(root: Path, *patterns: str) -> str:
-    files = sorted(f for pat in patterns for f in root.glob(pat) if f.is_file() and "__pycache__" not in f.parts)
+    files = sorted(
+        f
+        for pat in patterns
+        for f in root.glob(pat)
+        if f.is_file() and "__pycache__" not in f.parts
+    )
     h = hashlib.sha256()
     for f in files:
-        h.update(f.relative_to(root).as_posix().encode() + b"\0" + f.read_bytes() + b"\0")
+        h.update(
+            f.relative_to(root).as_posix().encode() + b"\0" + f.read_bytes() + b"\0"
+        )
     return h.hexdigest()
 
 
 def _file_sha(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else "missing"
+    return (
+        hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else "missing"
+    )
 
 
 class RecipeIdentity(Contract):

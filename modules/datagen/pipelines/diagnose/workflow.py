@@ -10,16 +10,39 @@ from modules.datagen.runtime.episode.adapter import tool_map_from_catalog
 from modules.datagen.runtime.episode.backends import Halted, TeacherBackend
 from modules.datagen.graphs.native_episode import run_episode
 from modules.datagen.runtime.storage.episode_store.db import BudgetExhausted
-from modules.datagen.pipelines.native.ladder import DEFERRED, SolveResult, gate_ctx, make_env, required_gates, solve_ctx
-from modules.datagen.pipelines.native.workflow import Authored, Blocked, SlotPlanned, SlotWorkflow, Unit, Unsent
+from modules.datagen.pipelines.native.ladder import (
+    DEFERRED,
+    SolveResult,
+    gate_ctx,
+    make_env,
+    required_gates,
+    solve_ctx,
+)
+from modules.datagen.pipelines.native.workflow import (
+    Authored,
+    Blocked,
+    SlotPlanned,
+    SlotWorkflow,
+    Unit,
+    Unsent,
+)
 from modules.datagen.runtime.providers.base import ProviderError
 from modules.datagen.runtime.thinking import build_thinking_backend
 from modules.datagen.agents.skills import agent_for
 from modules.datagen.agents.repair_base import VettingRejected
 import modules.datagen.evaluation.completion_ab as completion_ab
-from modules.datagen.pipelines.diagnose.configuration import ARMS, TUNED_ASSISTED, PROFILE_VARIANTS, _measure_insight_requests
+from modules.datagen.pipelines.diagnose.configuration import (
+    ARMS,
+    TUNED_ASSISTED,
+    PROFILE_VARIANTS,
+    _measure_insight_requests,
+)
 from modules.datagen.pipelines.diagnose.cohort import eligible_units
-from modules.datagen.pipelines.diagnose.scoring import score_effect, _completion_condition
+from modules.datagen.pipelines.diagnose.scoring import (
+    score_effect,
+    _completion_condition,
+)
+
 
 class EpisodeDiagnosticWorkflow(Workflow):
 
@@ -41,13 +64,17 @@ class EpisodeDiagnosticWorkflow(Workflow):
         fields = snapshot["fields"]
         reason = f"exception:{ev.step_name}:{type(ev.exception).__name__}"
         diagnostic = fields.get("diagnostic_summary") or {
-            **fields.get("diagnostic_units", {}), "slot": slot.source_ref,
-            "group": self.source.group_for(slot), "rows": fields.get("diagnostic_rows", []),
+            **fields.get("diagnostic_units", {}),
+            "slot": slot.source_ref,
+            "group": self.source.group_for(slot),
+            "rows": fields.get("diagnostic_rows", []),
             "accounting_unknown": "diagnostic_units" not in fields,
             "blocked": snapshot["disposition"] or reason,
         }
         if snapshot["disposition"] is None:
             diagnostic = {**diagnostic, "blocked": reason}
-            self.ctx.ledger.set_slot(slot.plan_id, "verifying", diagnostic_summary=diagnostic)
+            self.ctx.ledger.set_slot(
+                slot.plan_id, "verifying", diagnostic_summary=diagnostic
+            )
             self.ctx.ledger.dispose(slot.plan_id, "blocked_infra", None, (reason,))
         return StopEvent(result=diagnostic)

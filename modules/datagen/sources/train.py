@@ -3,13 +3,29 @@ from __future__ import annotations
 import dataclasses
 import json
 from pathlib import Path
-from typing import TYPE_CHECKING; from typing import Any
+from typing import TYPE_CHECKING
+from typing import Any
 
 import modules.datagen.runtime.identity as ids
-from modules.datagen.sources.base import HARD; from modules.datagen.sources.base import K_TAG; from modules.datagen.sources.base import PlanRow; from modules.datagen.sources.base import Rejection; from modules.datagen.sources.base import behaviour_of; from modules.datagen.sources.base import case_asr_gates; from modules.datagen.sources.base import ladder_from_cfg; from modules.datagen.sources.base import limit_ladder; from modules.datagen.sources.base import plan_row; from modules.datagen.sources.base import tag_k; from modules.datagen.sources.base import tool_kinds; from modules.datagen.sources.base import train_case; from modules.datagen.sources.base import train_samples; from modules.datagen.sources.base import with_speech
+from modules.datagen.sources.base import HARD
+from modules.datagen.sources.base import K_TAG
+from modules.datagen.sources.base import PlanRow
+from modules.datagen.sources.base import Rejection
+from modules.datagen.sources.base import behaviour_of
+from modules.datagen.sources.base import case_asr_gates
+from modules.datagen.sources.base import ladder_from_cfg
+from modules.datagen.sources.base import limit_ladder
+from modules.datagen.sources.base import plan_row
+from modules.datagen.sources.base import tag_k
+from modules.datagen.sources.base import tool_kinds
+from modules.datagen.sources.base import train_case
+from modules.datagen.sources.base import train_samples
+from modules.datagen.sources.base import with_speech
 import modules.datagen.checks.episode.registry as registry
 from modules.datagen.runtime.paths import REPO
-from modules.datagen.contracts.episodes.work import Behaviour; from modules.datagen.contracts.episodes.work import CaseSpec; from modules.datagen.contracts.episodes.work import Track
+from modules.datagen.contracts.episodes.work import Behaviour
+from modules.datagen.contracts.episodes.work import CaseSpec
+from modules.datagen.contracts.episodes.work import Track
 
 if TYPE_CHECKING:
     from modules.datagen.contracts.native import GateResult
@@ -30,10 +46,16 @@ def load_hardness(path: str | Path) -> dict[str, bool]:
 
 def tracks_for(cfg: Any, ctx: RunCtx, sample: dict) -> tuple[Track, ...]:
     cache = ctx.asr.get("cache")
-    return tuple(t for t in cfg.cases.c1.tracks if t == "text" or (cache is not None and has_blocks(cache, sample)))
+    return tuple(
+        t
+        for t in cfg.cases.c1.tracks
+        if t == "text" or (cache is not None and has_blocks(cache, sample))
+    )
 
 
-def pilot_subset(rows: list[PlanRow], pilot: int | None, digest: str, purpose: str) -> list[PlanRow]:
+def pilot_subset(
+    rows: list[PlanRow], pilot: int | None, digest: str, purpose: str
+) -> list[PlanRow]:
 
     if pilot is None or pilot >= len(rows):
         return rows
@@ -47,8 +69,11 @@ class TrainDistill:
     def __init__(self, cfg: Any, *, hardness: dict[str, bool] | None = None):
         self.cfg = cfg
         c1 = cfg.cases.c1
-        self.hardness = hardness if hardness is not None else (
-            load_hardness(c1.student_hardness) if c1.student_hardness else None)
+        self.hardness = (
+            hardness
+            if hardness is not None
+            else (load_hardness(c1.student_hardness) if c1.student_hardness else None)
+        )
 
     def _tags(self, sid: str) -> set[str]:
         c1 = self.cfg.cases.c1
@@ -67,16 +92,26 @@ class TrainDistill:
             s = samples[sid]
             prio = 1 if HARD in self._tags(sid) else 0
             beh = behaviour_of(s["label"]["tool_calls"], kinds)
-            rows.append(plan_row(ctx, "c1", beh, sid, tracks_for(self.cfg, ctx, s), prio))
+            rows.append(
+                plan_row(ctx, "c1", beh, sid, tracks_for(self.cfg, ctx, s), prio)
+            )
         return pilot_subset(rows, pilot, ctx.recipe.digest(), "c1_pilot")
 
     async def author(self, slot: PlanRow, ctx: RunCtx) -> list[CaseSpec] | Rejection:
         sample = train_samples()[slot.source_ref]
-        case = train_case(sample, ctx.rt, "c1", drop_apps=ctx.splits.excluded_apps, tags=self._tags(slot.source_ref))
+        case = train_case(
+            sample,
+            ctx.rt,
+            "c1",
+            drop_apps=ctx.splits.excluded_apps,
+            tags=self._tags(slot.source_ref),
+        )
         if case.gold.behaviour == "ask" and case.gold.ask_target is None:
             return Rejection(("gold_ask_not_single_param",))
         if "asr" in slot.tracks:
-            case = dataclasses.replace(case, public=with_speech(case.public, ctx.asr["cache"], slot.seed))
+            case = dataclasses.replace(
+                case, public=with_speech(case.public, ctx.asr["cache"], slot.seed)
+            )
         return [case]
 
     def ladder(self, case: CaseSpec, track: Track) -> tuple[Rung, ...]:
@@ -86,5 +121,7 @@ class TrainDistill:
     def required_gates(self, case: CaseSpec, behaviour: Behaviour) -> tuple[str, ...]:
         return registry.required_for(case.kind, behaviour)
 
-    def external_gates(self, case: CaseSpec, track: Track, ctx: RunCtx) -> dict[str, GateResult]:
+    def external_gates(
+        self, case: CaseSpec, track: Track, ctx: RunCtx
+    ) -> dict[str, GateResult]:
         return case_asr_gates(case, track, ctx.blobs)

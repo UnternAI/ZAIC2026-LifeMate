@@ -10,7 +10,11 @@ ASK = "sys.ask_missing_info"
 
 
 def scored(calls, cat):
-    return [c for c in calls if c["name"] == ASK or (cat.get(c["name"]) or {}).get("kind") == "write"]
+    return [
+        c
+        for c in calls
+        if c["name"] == ASK or (cat.get(c["name"]) or {}).get("kind") == "write"
+    ]
 
 
 def behaviour(calls, cat):
@@ -57,13 +61,35 @@ def breakpoint(env_calls, gold, cat, last_round):
             continue
         j = next((j for j, g in enumerate(left) if call_match(c, g, cat)), None)
         if j is None:
-            return {"type": "wrong_action", "round": c["round"], "call_index": k, "call": c, "gold_left": left}
+            return {
+                "type": "wrong_action",
+                "round": c["round"],
+                "call_index": k,
+                "call": c,
+                "gold_left": left,
+            }
         left.pop(j)
     if left:
-        return {"type": "early_stop", "round": last_round, "call_index": len(env_calls), "call": None, "gold_left": left}
-    return {"type": "hash_only", "round": last_round, "call_index": len(env_calls), "call": None, "gold_left": []}
+        return {
+            "type": "early_stop",
+            "round": last_round,
+            "call_index": len(env_calls),
+            "call": None,
+            "gold_left": left,
+        }
+    return {
+        "type": "hash_only",
+        "round": last_round,
+        "call_index": len(env_calls),
+        "call": None,
+        "gold_left": [],
+    }
 
 
 def round_calls(rollout: Rollout) -> list[dict]:
 
-    return [{**t.call, "round": t.round} for t in rollout.turns if t.call is not None and t.result is not None]
+    return [
+        {**t.call, "round": t.round}
+        for t in rollout.turns
+        if t.call is not None and t.result is not None
+    ]

@@ -21,9 +21,14 @@ def run(args: argparse.Namespace) -> int:
     if args.html:
         render_html(report, target / "report.html")
     t = report["ledger"]["total"]
-    print(f"run {report['run']}: planned {t['planned']} accepted {t['accepted']} "
-          f"balanced={report['ledger']['balanced']} release_ready={report['release_ready']}")
+    print(
+        f"run {report['run']}: planned {t['planned']} accepted {t['accepted']} "
+        f"balanced={report['ledger']['balanced']} release_ready={report['release_ready']}"
+    )
     for g in report["batch_gates"]:
         print(f"  {g['status']:7s} {g['name']}  {', '.join(g['reason_codes'])}")
-    print(f"wrote {target / 'report.json'}" + (f" and {target / 'report.html'}" if args.html else ""))
+    print(
+        f"wrote {target / 'report.json'}"
+        + (f" and {target / 'report.html'}" if args.html else "")
+    )
     return 0

@@ -39,7 +39,9 @@ class ProtocolProfile(Contract):
     roles: tuple[PromptRole, ...] = Field(min_length=1)
     reasoning_language: Literal["vietnamese", "role_schema", "source_request"]
     tool_call_policy: Literal["at_most_one", "ordered_native_calls", "none"]
-    reasoning_location: Literal["message_content", "captured_reasoning", "role_schema", "not_requested"]
+    reasoning_location: Literal[
+        "message_content", "captured_reasoning", "role_schema", "not_requested"
+    ]
     reasoning_max_words: int | None = Field(default=None, gt=0)
     hint_version: str | None = None
 
@@ -48,34 +50,53 @@ class ProtocolProfile(Contract):
         return canonical_hash(self)
 
 
-_PROFILES = MappingProxyType({
-    ProtocolProfileId.BLIND_EPISODE: ProtocolProfile(
-        profile_id=ProtocolProfileId.BLIND_EPISODE, wire="native_tools",
-        roles=(PromptRole.SOLVER,), reasoning_language="vietnamese",
-        tool_call_policy="at_most_one", reasoning_location="message_content", reasoning_max_words=90,
-    ),
-    ProtocolProfileId.STEP_ENRICHMENT: ProtocolProfile(
-        profile_id=ProtocolProfileId.STEP_ENRICHMENT, wire="native_tools",
-        roles=(PromptRole.SOLVER,), reasoning_language="vietnamese",
-        tool_call_policy="at_most_one", reasoning_location="captured_reasoning", reasoning_max_words=200,
-        hint_version="v8.4",
-    ),
-    ProtocolProfileId.STRUCTURED_REVIEW: ProtocolProfile(
-        profile_id=ProtocolProfileId.STRUCTURED_REVIEW, wire="structured_json",
-        roles=(PromptRole.VETTER, PromptRole.COMPLETION, PromptRole.LOOKUP),
-        reasoning_language="role_schema", tool_call_policy="none", reasoning_location="role_schema",
-    ),
-    ProtocolProfileId.STRUCTURED_GENERATION: ProtocolProfile(
-        profile_id=ProtocolProfileId.STRUCTURED_GENERATION, wire="structured_json",
-        roles=(PromptRole.AUTHOR, PromptRole.WRITER), reasoning_language="source_request",
-        tool_call_policy="none", reasoning_location="role_schema",
-    ),
-    ProtocolProfileId.RAW_WRITER: ProtocolProfile(
-        profile_id=ProtocolProfileId.RAW_WRITER, wire="raw_text",
-        roles=(PromptRole.WRITER,), reasoning_language="source_request",
-        tool_call_policy="none", reasoning_location="not_requested",
-    ),
-})
+_PROFILES = MappingProxyType(
+    {
+        ProtocolProfileId.BLIND_EPISODE: ProtocolProfile(
+            profile_id=ProtocolProfileId.BLIND_EPISODE,
+            wire="native_tools",
+            roles=(PromptRole.SOLVER,),
+            reasoning_language="vietnamese",
+            tool_call_policy="at_most_one",
+            reasoning_location="message_content",
+            reasoning_max_words=90,
+        ),
+        ProtocolProfileId.STEP_ENRICHMENT: ProtocolProfile(
+            profile_id=ProtocolProfileId.STEP_ENRICHMENT,
+            wire="native_tools",
+            roles=(PromptRole.SOLVER,),
+            reasoning_language="vietnamese",
+            tool_call_policy="at_most_one",
+            reasoning_location="captured_reasoning",
+            reasoning_max_words=200,
+            hint_version="v8.4",
+        ),
+        ProtocolProfileId.STRUCTURED_REVIEW: ProtocolProfile(
+            profile_id=ProtocolProfileId.STRUCTURED_REVIEW,
+            wire="structured_json",
+            roles=(PromptRole.VETTER, PromptRole.COMPLETION, PromptRole.LOOKUP),
+            reasoning_language="role_schema",
+            tool_call_policy="none",
+            reasoning_location="role_schema",
+        ),
+        ProtocolProfileId.STRUCTURED_GENERATION: ProtocolProfile(
+            profile_id=ProtocolProfileId.STRUCTURED_GENERATION,
+            wire="structured_json",
+            roles=(PromptRole.AUTHOR, PromptRole.WRITER),
+            reasoning_language="source_request",
+            tool_call_policy="none",
+            reasoning_location="role_schema",
+        ),
+        ProtocolProfileId.RAW_WRITER: ProtocolProfile(
+            profile_id=ProtocolProfileId.RAW_WRITER,
+            wire="raw_text",
+            roles=(PromptRole.WRITER,),
+            reasoning_language="source_request",
+            tool_call_policy="none",
+            reasoning_location="not_requested",
+        ),
+    }
+)
 
 
 def protocol_profile(profile_id: ProtocolProfileId | str) -> ProtocolProfile:
@@ -107,12 +128,21 @@ class PairedPromptResearch(Contract):
 
     @model_validator(mode="after")
     def coherent(self):
-        if (self.both_correct + self.both_incorrect + self.candidate_only_correct
-                + self.baseline_only_correct != self.paired_steps):
+        if (
+            self.both_correct
+            + self.both_incorrect
+            + self.candidate_only_correct
+            + self.baseline_only_correct
+            != self.paired_steps
+        ):
             raise ValueError("paired outcomes must cover the declared steps exactly")
-        if any(type(value) is not int or not 0 <= value <= self.paired_steps
-               for value in (*self.lora_seen_correct, *self.call_stratum_counts)):
-            raise ValueError("aggregate counts must be integers inside the paired denominator")
+        if any(
+            type(value) is not int or not 0 <= value <= self.paired_steps
+            for value in (*self.lora_seen_correct, *self.call_stratum_counts)
+        ):
+            raise ValueError(
+                "aggregate counts must be integers inside the paired denominator"
+            )
         return self
 
     @property

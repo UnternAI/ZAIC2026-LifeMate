@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping; from collections.abc import Sequence
+from collections.abc import Mapping
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 
@@ -38,18 +39,27 @@ def train_apps_from_catalog(catalog: Mapping) -> tuple[TrainApp, ...]:
                 names.append(tool)
             elif isinstance(tool, Mapping) and isinstance(tool.get("name"), str):
                 names.append(tool["name"])
-        apps.append(TrainApp(id=str(app.get("id", "")), name_vi=str(app.get("name_vi", "")),
-                             tool_names=frozenset(names)))
+        apps.append(
+            TrainApp(
+                id=str(app.get("id", "")),
+                name_vi=str(app.get("name_vi", "")),
+                tool_names=frozenset(names),
+            )
+        )
     return tuple(apps)
 
 
-def review_cards(cards: Sequence[Mapping], train_apps: Sequence[TrainApp]) -> tuple[CardDecision, ...]:
+def review_cards(
+    cards: Sequence[Mapping], train_apps: Sequence[TrainApp]
+) -> tuple[CardDecision, ...]:
 
     names, domains = _train_index(train_apps)
     return tuple(_one(card, names, domains) for card in cards)
 
 
-def _train_index(train_apps: Sequence[TrainApp]) -> tuple[set[str], tuple[tuple[str, frozenset[str]], ...]]:
+def _train_index(
+    train_apps: Sequence[TrainApp],
+) -> tuple[set[str], tuple[tuple[str, frozenset[str]], ...]]:
     names: set[str] = set()
     domains: list[tuple[str, frozenset[str]]] = []
     for app in train_apps:
@@ -65,31 +75,47 @@ def _train_index(train_apps: Sequence[TrainApp]) -> tuple[set[str], tuple[tuple[
     return names, tuple(domains)
 
 
-def _one(card: Mapping, names: set[str], domains: tuple[tuple[str, frozenset[str]], ...]) -> CardDecision:
+def _one(
+    card: Mapping, names: set[str], domains: tuple[tuple[str, frozenset[str]], ...]
+) -> CardDecision:
     card_id = card.get("id")
     if not isinstance(card_id, str) or not card_id:
         return CardDecision("", "drop", "drop: card has no id")
     if card_id.casefold() in names:
-        return CardDecision(card_id, "drop", f"drop: id {card_id!r} matches a train app id, tool name, or name_vi")
+        return CardDecision(
+            card_id,
+            "drop",
+            f"drop: id {card_id!r} matches a train app id, tool name, or name_vi",
+        )
     domain = card.get("domain")
     if not isinstance(domain, str) or not domain.strip():
         return CardDecision(card_id, "drop", "drop: card has no domain")
     words = _tokens(domain)
-    matched = [app_id for app_id, app_words in domains if app_words and app_words == words]
+    matched = [
+        app_id for app_id, app_words in domains if app_words and app_words == words
+    ]
     if matched:
-        return CardDecision(card_id, "drop", f"drop: domain {domain!r} matches train app {matched[0]!r}")
+        return CardDecision(
+            card_id, "drop", f"drop: domain {domain!r} matches train app {matched[0]!r}"
+        )
     if "tools" not in card:
         return CardDecision(
-            card_id, "admit",
+            card_id,
+            "admit",
             f"admit: domain {domain!r} equals no train app id, id {card_id!r} is not a train name, "
-            "and the card has no tool schema")
+            "and the card has no tool schema",
+        )
     problems = _schema_problems(card_id, card.get("tools"))
     if problems:
-        return CardDecision(card_id, "drop", "drop: tool schema: " + "; ".join(problems))
+        return CardDecision(
+            card_id, "drop", "drop: tool schema: " + "; ".join(problems)
+        )
     return CardDecision(
-        card_id, "admit",
+        card_id,
+        "admit",
         f"admit: domain {domain!r} equals no train app id, id {card_id!r} is not a train name, "
-        "and the tool schema matches the spec")
+        "and the tool schema matches the spec",
+    )
 
 
 def _tokens(text: str) -> frozenset[str]:
@@ -108,7 +134,13 @@ def _name_ok(card_id: str, name: str) -> bool:
     if _LOCAL.match(name):
         return True
     app, dot, local = name.partition(".")
-    return bool(dot) and "." not in local and app == card_id and bool(_LOCAL.match(app)) and bool(_LOCAL.match(local))
+    return (
+        bool(dot)
+        and "." not in local
+        and app == card_id
+        and bool(_LOCAL.match(app))
+        and bool(_LOCAL.match(local))
+    )
 
 
 def _parameter_problems(prefix: str, params: Mapping) -> list[str]:
@@ -119,7 +151,9 @@ def _parameter_problems(prefix: str, params: Mapping) -> list[str]:
     if not isinstance(props, Mapping):
         return problems + [f"{prefix} parameters.properties must be an object"]
     required = params.get("required", [])
-    if not isinstance(required, list) or not all(isinstance(item, str) for item in required):
+    if not isinstance(required, list) or not all(
+        isinstance(item, str) for item in required
+    ):
         problems.append(f"{prefix} parameters.required must be a list of names")
     elif any(item not in props for item in required):
         problems.append(f"{prefix} parameters.required names must be properties")
@@ -133,9 +167,16 @@ def _parameter_problems(prefix: str, params: Mapping) -> list[str]:
         problems.extend(_property_problems(label, spec))
     if "x-one-of" in params:
         groups = params.get("x-one-of")
-        ok = (isinstance(groups, list) and groups and all(
-            isinstance(group, list) and group and all(isinstance(name, str) and name in props for name in group)
-            for group in groups))
+        ok = (
+            isinstance(groups, list)
+            and groups
+            and all(
+                isinstance(group, list)
+                and group
+                and all(isinstance(name, str) and name in props for name in group)
+                for group in groups
+            )
+        )
         if not ok:
             problems.append(f"{prefix} x-one-of must be groups of property names")
     return problems
@@ -157,11 +198,17 @@ def _property_problems(label: str, spec: Mapping) -> list[str]:
     for bound in ("minimum", "maximum"):
         if bound in spec:
             value = spec.get(bound)
-            if kind not in ("integer", "number") or isinstance(value, bool) or not isinstance(value, (int, float)):
+            if (
+                kind not in ("integer", "number")
+                or isinstance(value, bool)
+                or not isinstance(value, (int, float))
+            ):
                 problems.append(f"{label} {bound} needs a number on a numeric property")
     if "format" in spec and not isinstance(spec.get("format"), str):
         problems.append(f"{label} format must be a string")
-    if "x-ref" in spec and (not isinstance(spec.get("x-ref"), str) or not spec.get("x-ref").strip()):
+    if "x-ref" in spec and (
+        not isinstance(spec.get("x-ref"), str) or not spec.get("x-ref").strip()
+    ):
         problems.append(f"{label} x-ref must be a non-empty string")
     if "x-match" in spec and spec.get("x-match") != "fuzzy":
         problems.append(f"{label} x-match must be fuzzy")

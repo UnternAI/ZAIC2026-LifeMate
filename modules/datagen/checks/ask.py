@@ -10,8 +10,17 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from modules.datagen.checks.ask_derivable import ParamSpec; from modules.datagen.checks.ask_derivable import TimeTable; from modules.datagen.checks.ask_derivable import _candidates; from modules.datagen.checks.ask_derivable import _param_derivable; from modules.datagen.checks.ask_derivable import param_spec as _param_spec; from modules.datagen.checks.ask_derivable import parse_profile; from modules.datagen.checks.ask_derivable import parse_time
-from modules.datagen.checks.ask_shape import ask_count_rejected; from modules.datagen.checks.ask_shape import ask_shape_rejected; from modules.datagen.checks.ask_shape import askable_names; from modules.datagen.checks.ask_shape import underivable_target
+from modules.datagen.checks.ask_derivable import ParamSpec
+from modules.datagen.checks.ask_derivable import TimeTable
+from modules.datagen.checks.ask_derivable import _candidates
+from modules.datagen.checks.ask_derivable import _param_derivable
+from modules.datagen.checks.ask_derivable import param_spec as _param_spec
+from modules.datagen.checks.ask_derivable import parse_profile
+from modules.datagen.checks.ask_derivable import parse_time
+from modules.datagen.checks.ask_shape import ask_count_rejected
+from modules.datagen.checks.ask_shape import ask_shape_rejected
+from modules.datagen.checks.ask_shape import askable_names
+from modules.datagen.checks.ask_shape import underivable_target
 
 ASK_ALL_REQUIRED = False
 
@@ -98,7 +107,7 @@ def _section(text: str, header: str) -> str:
     start = text.find(header)
     if start < 0:
         return ""
-    rest = text[start + len(header):]
+    rest = text[start + len(header) :]
     if rest.startswith("\n"):
         rest = rest[1:]
     end = len(rest)
@@ -204,7 +213,11 @@ def _row_text(row: dict) -> str:
         raise ValueError("segments")
     parts = []
     for segment in segments:
-        if not isinstance(segment, (list, tuple)) or not segment or not isinstance(segment[0], str):
+        if (
+            not isinstance(segment, (list, tuple))
+            or not segment
+            or not isinstance(segment[0], str)
+        ):
             raise ValueError("segment")
         parts.append(segment[0])
     return "".join(parts)
@@ -250,20 +263,30 @@ def judge_text(text: str, config: AskGate | None = None) -> Verdict:
     if parsed is None:
         return Verdict((), (), "", False, True)
     asks = _asks(parsed)
-    flagged = parsed.uncertain or any(tool_name is None or params is None for _i, tool_name, params in asks)
-    multi = any(isinstance(params, list) and len(params) > 1 for _i, _tool, params in asks)
+    flagged = parsed.uncertain or any(
+        tool_name is None or params is None for _i, tool_name, params in asks
+    )
+    multi = any(
+        isinstance(params, list) and len(params) > 1 for _i, _tool, params in asks
+    )
     if not asks:
         return Verdict((), (), "", False, flagged)
     reasons = []
     notes = []
     tool_names = []
     param_names = []
-    ask_at = [index for index, (name, _args) in enumerate(parsed.label_calls) if name == ASK_TOOL]
+    ask_at = [
+        index
+        for index, (name, _args) in enumerate(parsed.label_calls)
+        if name == ASK_TOOL
+    ]
     last = len(parsed.label_calls) - 1
     if not parsed.uncertain and ask_at != [last]:
         reasons.append("ask_not_last")
     if not config.enabled:
-        summary = _one_line("disabled " + " ".join(tool or "-" for _i, tool, _p in asks))
+        summary = _one_line(
+            "disabled " + " ".join(tool or "-" for _i, tool, _p in asks)
+        )
         return Verdict((), (), summary, multi, flagged)
     for _index, tool_name, params in asks:
         if tool_name:
@@ -272,7 +295,11 @@ def judge_text(text: str, config: AskGate | None = None) -> Verdict:
             param_names.extend(params)
         if tool_name is None or params is None:
             continue
-        if isinstance(params, list) and not config.ask_all_required and ask_count_rejected(params, allow_multi=config.allow_multi):
+        if (
+            isinstance(params, list)
+            and not config.ask_all_required
+            and ask_count_rejected(params, allow_multi=config.allow_multi)
+        ):
             reasons.append("ask_one_param")
         tool = parsed.tools.get(tool_name) if tool_name else None
         if tool is None:
@@ -285,8 +312,12 @@ def judge_text(text: str, config: AskGate | None = None) -> Verdict:
             if spec is None:
                 continue
             values, ambiguous = _candidates(
-                spec, parsed.current_user, parsed.profile, parsed.table,
-                parsed.tools, parsed.results,
+                spec,
+                parsed.current_user,
+                parsed.profile,
+                parsed.table,
+                parsed.tools,
+                parsed.results,
             )
             if _exact_candidate_count(values, ambiguous, config.derivable_candidates):
                 shown = next(iter(values))
@@ -295,11 +326,16 @@ def judge_text(text: str, config: AskGate | None = None) -> Verdict:
                 break
         if config.ask_all_required and isinstance(params, list):
             derivable = {
-                name for name in tool.askable
+                name
+                for name in tool.askable
                 if _param_derivable(
-                    tool.params.get(name), parsed.current_user,
-                    profile=parsed.profile, table=parsed.table, tools=parsed.tools,
-                    results=parsed.results, exact=config.derivable_candidates,
+                    tool.params.get(name),
+                    parsed.current_user,
+                    profile=parsed.profile,
+                    table=parsed.table,
+                    tools=parsed.tools,
+                    results=parsed.results,
+                    exact=config.derivable_candidates,
                 )
             }
             needed, groups = underivable_target(tool.ask_schema, derivable)
@@ -328,21 +364,41 @@ def _keep(row_id: str, split: str, seed: int, frac: float) -> bool:
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Block ask labels that are derivable or not required.")
+    parser = argparse.ArgumentParser(
+        description="Block ask labels that are derivable or not required."
+    )
     parser.add_argument("--input", required=True, help="SFT jsonl path")
     parser.add_argument("--out", required=True, help="report json path")
-    parser.add_argument("--examples", type=int, required=True, help="how many blocked examples to keep")
+    parser.add_argument(
+        "--examples", type=int, required=True, help="how many blocked examples to keep"
+    )
     parser.add_argument("--seed", type=int, default=70)
     parser.add_argument("--split", choices=("all", "holdout", "rest"), default="all")
     parser.add_argument("--holdout-frac", type=float, default=0.2)
-    parser.add_argument("--gate", choices=("on", "off"), help="on blocks rows; off is the default and blocks none")
-    parser.add_argument("--enabled", action="store_true", help="turn the gate on; same as --gate on")
-    parser.add_argument("--allow-multi", action="store_true",
-                        help="refused until the inference prompt supports more than one parameter name")
-    parser.add_argument("--ask-all-required", action="store_true",
-                        help="ask every missing underivable required parameter; default off")
-    parser.add_argument("--derivable-candidates", type=int, default=1,
-                        help="block when a parameter has exactly this many candidates (default 1)")
+    parser.add_argument(
+        "--gate",
+        choices=("on", "off"),
+        help="on blocks rows; off is the default and blocks none",
+    )
+    parser.add_argument(
+        "--enabled", action="store_true", help="turn the gate on; same as --gate on"
+    )
+    parser.add_argument(
+        "--allow-multi",
+        action="store_true",
+        help="refused until the inference prompt supports more than one parameter name",
+    )
+    parser.add_argument(
+        "--ask-all-required",
+        action="store_true",
+        help="ask every missing underivable required parameter; default off",
+    )
+    parser.add_argument(
+        "--derivable-candidates",
+        type=int,
+        default=1,
+        help="block when a parameter has exactly this many candidates (default 1)",
+    )
     return parser
 
 
@@ -361,8 +417,10 @@ def main(argv: list[str] | None = None) -> int:
         print("--gate off conflicts with --enabled", file=sys.stderr)
         return 2
     if args.allow_multi:
-        print("--allow-multi is refused until the inference prompt supports more than one parameter name",
-              file=sys.stderr)
+        print(
+            "--allow-multi is refused until the inference prompt supports more than one parameter name",
+            file=sys.stderr,
+        )
         return 2
     source = Path(args.input)
     dest = Path(args.out)
@@ -379,11 +437,17 @@ def main(argv: list[str] | None = None) -> int:
         derivable_candidates=args.derivable_candidates,
     )
     report = build_report(
-        source, config, split=args.split, holdout_frac=args.holdout_frac,
-        seed=args.seed, examples=args.examples,
+        source,
+        config,
+        split=args.split,
+        holdout_frac=args.holdout_frac,
+        seed=args.seed,
+        examples=args.examples,
     )
     try:
-        Path(args.out).write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        Path(args.out).write_text(
+            json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
     except OSError:
         print("cannot write report", file=sys.stderr)
         return 1

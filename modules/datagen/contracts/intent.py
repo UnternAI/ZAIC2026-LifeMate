@@ -23,5 +23,9 @@ class IntentLock:
         raise ValueError("writer changed a locked intent cue or shared phrase")
 
     def matches(self, arm: int, hypotheses: list[str]) -> bool:
-        allowed = {spoken_workflow_value(self.render(arm, ending)) for ending in POLITE_ENDINGS}
-        return bool(hypotheses) and all(spoken_workflow_value(text) in allowed for text in hypotheses)
+        allowed = {
+            spoken_workflow_value(self.render(arm, ending)) for ending in POLITE_ENDINGS
+        }
+        return bool(hypotheses) and all(
+            spoken_workflow_value(text) in allowed for text in hypotheses
+        )

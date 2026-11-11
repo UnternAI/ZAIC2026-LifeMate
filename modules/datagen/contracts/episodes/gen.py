@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import ConfigDict; from pydantic import Field; from pydantic import JsonValue
+from pydantic import ConfigDict
+from pydantic import Field
+from pydantic import JsonValue
 
 from modules.datagen.contracts.native import Contract
 
@@ -93,11 +95,15 @@ class WorldGen(Contract):
     city: str
     user_profile: dict[str, str]
     entities: dict[str, dict[str, tuple[dict, ...]]]
-    confusable_groups: tuple[ConfusableGroupGen, ...]
+    confusable_groups: tuple[
+        ConfusableGroupGen, ...
+    ]
 
 
 class ValueRefGen(Contract):
-    kind: Literal["utterance", "result", "calc", "free_text", "enum", "history", "context"]
+    kind: Literal[
+        "utterance", "result", "calc", "free_text", "enum", "history", "context"
+    ]
     step: int | None = None
     path: str | None = None
     expr: str | None = None
@@ -159,7 +165,9 @@ class RequestVariantGen(Contract):
 
     audio_text: str
 
-    speech_register: Literal["casual", "polite", "terse", "rambling"] = Field(alias="register")
+    speech_register: Literal["casual", "polite", "terse", "rambling"] = Field(
+        alias="register"
+    )
     opener: str
 
 

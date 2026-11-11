@@ -16,7 +16,7 @@ def split(row: dict) -> tuple[str, str, str] | None:
     i = full.rfind(OPEN)
     if i < 0 or "</think>" not in full[i:]:
         return None
-    prompt, rest = full[:i + len(OPEN)], full[i + len(OPEN):]
+    prompt, rest = full[: i + len(OPEN)], full[i + len(OPEN) :]
     thinking, action = rest.split("</think>", 1)
     return prompt, thinking.strip(), action
 
@@ -30,7 +30,11 @@ def source_of(row: dict, prompt: str) -> str:
 
     if row["id"].startswith("r3_"):
         return "r3"
-    first = prompt.split("<|im_start|>user", 1)[1][:4000] if "<|im_start|>user" in prompt else ""
+    first = (
+        prompt.split("<|im_start|>user", 1)[1][:4000]
+        if "<|im_start|>user" in prompt
+        else ""
+    )
     return "asr" if "<user_speech>" in first else "text"
 
 

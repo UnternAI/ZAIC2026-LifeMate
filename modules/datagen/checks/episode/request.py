@@ -5,9 +5,14 @@ from dataclasses import dataclass
 from typing import Any
 
 from modules.datagen.contracts.native import GateResult
-from modules.datagen.checks.episode import GateCtx; from modules.datagen.checks.episode import make_result; from modules.datagen.checks.episode import unknown
-from modules.datagen.checks.episode.provenance import _text_has; from modules.datagen.checks.episode.provenance import speech_texts
-from modules.datagen.checks.episode.textutil import contains_term; from modules.datagen.checks.episode.textutil import leaves; from modules.datagen.checks.episode.textutil import norm
+from modules.datagen.checks.episode import GateCtx
+from modules.datagen.checks.episode import make_result
+from modules.datagen.checks.episode import unknown
+from modules.datagen.checks.episode.provenance import _text_has
+from modules.datagen.checks.episode.provenance import speech_texts
+from modules.datagen.checks.episode.textutil import contains_term
+from modules.datagen.checks.episode.textutil import leaves
+from modules.datagen.checks.episode.textutil import norm
 
 
 _CODE_TOKEN = re.compile(r"\b[a-z]+_\d+\b|\b[a-z_]+\.[a-z_]{3,}\b")
@@ -28,7 +33,9 @@ def _author(case: Any, ctx: GateCtx) -> dict | None:
 
 def _texts(case: Any, ctx: GateCtx) -> tuple[str, str]:
 
-    spoken = speech_texts(case, "text", ctx).get(case.public.utterance.audio, case.public.utterance.audio_text)
+    spoken = speech_texts(case, "text", ctx).get(
+        case.public.utterance.audio, case.public.utterance.audio_text
+    )
     return case.public.utterance.audio_text, spoken
 
 
@@ -48,8 +55,14 @@ def history_result_has(case: Any, value: Any) -> bool:
 
     for t in case.public.history:
         for _, leaf in leaves(list(t.get("tool_results") or [])):
-            if leaf is not None and not isinstance(leaf, bool) and (
-                    norm(leaf) == norm(value) or (isinstance(leaf, str) and contains_term(leaf, str(value)))):
+            if (
+                leaf is not None
+                and not isinstance(leaf, bool)
+                and (
+                    norm(leaf) == norm(value)
+                    or (isinstance(leaf, str) and contains_term(leaf, str(value)))
+                )
+            ):
                 return True
     return False
 
@@ -63,8 +76,14 @@ def must_say_gate(case: Any, rollout: Any, ctx: GateCtx) -> GateResult:
         return unknown(ctx, name, "empty_applicable_set", must_say_gate)
     _, spoken = _texts(case, ctx)
     reasons = [f"missing:{i}" for i, v in enumerate(values) if not _text_has(v, spoken)]
-    return make_result(ctx, name, "fail" if reasons else "pass", reasons,
-                       {"case_id": case.case_id, "must_say": values, "spoken": spoken}, must_say_gate)
+    return make_result(
+        ctx,
+        name,
+        "fail" if reasons else "pass",
+        reasons,
+        {"case_id": case.case_id, "must_say": values, "spoken": spoken},
+        must_say_gate,
+    )
 
 
 def must_not_say_gate(case: Any, rollout: Any, ctx: GateCtx) -> GateResult:
@@ -75,16 +94,35 @@ def must_not_say_gate(case: Any, rollout: Any, ctx: GateCtx) -> GateResult:
     if not values:
         return unknown(ctx, name, "empty_applicable_set", must_not_say_gate)
     written, spoken = _texts(case, ctx)
-    reasons = [f"said:{i}" for i, v in enumerate(values) if contains_term(written, v) or contains_term(spoken, v)]
+    reasons = [
+        f"said:{i}"
+        for i, v in enumerate(values)
+        if contains_term(written, v) or contains_term(spoken, v)
+    ]
     history = history_texts(case, ctx)
-    reasons += [f"said_history:{i}" for i, v in enumerate(values)
-                if any(contains_term(h, v) for h in history) and not history_result_has(case, v)]
-    return make_result(ctx, name, "fail" if reasons else "pass", reasons,
-                       {"case_id": case.case_id, "must_not_say": values, "written": written, "history": history},
-                       must_not_say_gate)
+    reasons += [
+        f"said_history:{i}"
+        for i, v in enumerate(values)
+        if any(contains_term(h, v) for h in history) and not history_result_has(case, v)
+    ]
+    return make_result(
+        ctx,
+        name,
+        "fail" if reasons else "pass",
+        reasons,
+        {
+            "case_id": case.case_id,
+            "must_not_say": values,
+            "written": written,
+            "history": history,
+        },
+        must_not_say_gate,
+    )
 
 
-def req_style_gate(case: Any, rollout: Any, ctx: GateCtx, bounds: RequestBounds = RequestBounds()) -> GateResult:
+def req_style_gate(
+    case: Any, rollout: Any, ctx: GateCtx, bounds: RequestBounds = RequestBounds()
+) -> GateResult:
     name, written = "REQ_STYLE", case.public.utterance.audio_text
     if not written.strip():
         return unknown(ctx, name, "empty_request", req_style_gate)
@@ -98,5 +136,12 @@ def req_style_gate(case: Any, rollout: Any, ctx: GateCtx, bounds: RequestBounds 
         reasons.append("code_token")
     if any(norm(written).startswith(o) for o in STOCK_OPENERS):
         reasons.append("stock_opener")
-    return make_result(ctx, name, "fail" if reasons else "pass", reasons, {"case_id": case.case_id, "request": written},
-                       req_style_gate, {"min_words": bounds.min_words, "max_words": bounds.max_words})
+    return make_result(
+        ctx,
+        name,
+        "fail" if reasons else "pass",
+        reasons,
+        {"case_id": case.case_id, "request": written},
+        req_style_gate,
+        {"min_words": bounds.min_words, "max_words": bounds.max_words},
+    )

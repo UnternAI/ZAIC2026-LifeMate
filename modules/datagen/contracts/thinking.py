@@ -3,7 +3,9 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import Annotated
 
-from pydantic import Field; from pydantic import StringConstraints; from pydantic import model_validator
+from pydantic import Field
+from pydantic import StringConstraints
+from pydantic import model_validator
 
 from modules.datagen.contracts.core import Contract
 
@@ -49,7 +51,9 @@ class ThinkingStatus(StrEnum):
     UNKNOWN = "unknown"
 
 
-_BriefText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=400)]
+_BriefText = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=400)
+]
 
 
 class ThinkingVerdict(Contract):

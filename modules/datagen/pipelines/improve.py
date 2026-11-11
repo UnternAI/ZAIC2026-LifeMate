@@ -14,9 +14,9 @@ from modules.datagen.graphs.improvement import build_improvement_graph
 
 
 class ImprovementRecipe(Contract):
-    version: Literal['4'] = '4'
-    recipe_type: Literal['prompt_improvement'] = 'prompt_improvement'
-    pipeline: Literal['diagnose'] = 'diagnose'
+    version: Literal["4"] = "4"
+    recipe_type: Literal["prompt_improvement"] = "prompt_improvement"
+    pipeline: Literal["diagnose"] = "diagnose"
     run: ImprovementRun
 
 
@@ -40,7 +40,7 @@ class ImprovementWorkflow(Workflow):
     @step
     async def admit(self, ev: StartEvent) -> AdmittedRun:
         run = ImprovementRun.model_validate(ev.run)
-        raw = ev.get('resolution')
+        raw = ev.get("resolution")
         resolution = HumanResolution.model_validate(raw) if raw is not None else None
         return AdmittedRun(run=run, resolution=resolution)
 
@@ -48,23 +48,35 @@ class ImprovementWorkflow(Workflow):
     @staticmethod
     def _report(run, state, tasks):
         def dump(value):
-            return value.model_dump(mode='json') if hasattr(value, 'model_dump') else value
+            return (
+                value.model_dump(mode="json") if hasattr(value, "model_dump") else value
+            )
+
         interrupts = [dump(item.value) for task in tasks for item in task.interrupts]
-        return {'run_identity': run.identity,
-                'status': 'human_decision_required' if interrupts else 'complete',
-                'decision': dump(state.get('decision')),
-                'rounds': [dump(record) for record in state.get('records', ())],
-                'interrupts': interrupts, 'release_eligible': False}
+        return {
+            "run_identity": run.identity,
+            "status": "human_decision_required" if interrupts else "complete",
+            "decision": dump(state.get("decision")),
+            "rounds": [dump(record) for record in state.get("records", ())],
+            "interrupts": interrupts,
+            "release_eligible": False,
+        }
 
     @step
     async def report(self, ev: AssessedRun) -> StopEvent:
         self.out.parent.mkdir(parents=True, exist_ok=True)
 
         from tempfile import NamedTemporaryFile
-        with NamedTemporaryFile(mode='w', encoding='utf-8', dir=self.out.parent,
-                                prefix=self.out.name + '.', delete=False) as handle:
+
+        with NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=self.out.parent,
+            prefix=self.out.name + ".",
+            delete=False,
+        ) as handle:
             temporary = Path(handle.name)
             json.dump(ev.report, handle, ensure_ascii=False, indent=2)
-            handle.write('\n')
+            handle.write("\n")
         temporary.replace(self.out)
         return StopEvent(result=ev.report)

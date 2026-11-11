@@ -8,8 +8,12 @@ import inspect
 from dataclasses import replace
 from pathlib import Path
 
-from modules.datagen.sources.base import Rejection; from modules.datagen.sources.base import plan_row
-from modules.datagen.sources.synthetic.apps import Family; from modules.datagen.sources.synthetic.apps import SynthApps; from modules.datagen.sources.synthetic.apps import _atomic_write; from modules.datagen.sources.synthetic.apps import act_twin_cell
+from modules.datagen.sources.base import Rejection
+from modules.datagen.sources.base import plan_row
+from modules.datagen.sources.synthetic.apps import Family
+from modules.datagen.sources.synthetic.apps import SynthApps
+from modules.datagen.sources.synthetic.apps import _atomic_write
+from modules.datagen.sources.synthetic.apps import act_twin_cell
 from modules.datagen.pipelines.operations.run import build_ctx
 from modules.datagen.runtime.configuration import load_config
 from modules.datagen.pipelines.native.runner import run_case
@@ -32,8 +36,13 @@ class CurriculumSource(SynthApps):
 
         prompt = ctx.prompts["teacher_solver"]
         if policy.TERMINAL_NOTE_INSTRUCTION not in prompt:
-            ctx.prompts = {**ctx.prompts, "teacher_solver": f"{prompt}\n\n{policy.TERMINAL_NOTE_INSTRUCTION}"}
+            ctx.prompts = {
+                **ctx.prompts,
+                "teacher_solver": f"{prompt}\n\n{policy.TERMINAL_NOTE_INSTRUCTION}",
+            }
 
     @staticmethod
     def _seed(family):
-        return lmgen_workflow_seed.WorkflowSeed.from_card(family.cards[0], int(family.family_id[1:]))
+        return lmgen_workflow_seed.WorkflowSeed.from_card(
+            family.cards[0], int(family.family_id[1:])
+        )

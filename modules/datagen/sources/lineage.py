@@ -1,12 +1,16 @@
 from __future__ import annotations
 
-from collections.abc import Iterable; from collections.abc import Mapping
+from collections.abc import Iterable
+from collections.abc import Mapping
 
-from modules.datagen.contracts.core import Contract; from modules.datagen.contracts.core import Digest; from modules.datagen.contracts.core import Nonempty; from modules.datagen.contracts.core import canonical_hash
+from modules.datagen.contracts.core import Contract
+from modules.datagen.contracts.core import Digest
+from modules.datagen.contracts.core import Nonempty
+from modules.datagen.contracts.core import canonical_hash
 
 
 class SplitManifest(Contract):
-    schema_version: str = '1'
+    schema_version: str = "1"
     requested_ids: tuple[Nonempty, ...]
     allowed_ids: tuple[Nonempty, ...]
     excluded_ids: tuple[Nonempty, ...]
@@ -21,23 +25,28 @@ class SplitManifest(Contract):
         return self.components[source_id]
 
 
-def freeze_sources(allowed_ids: Iterable[str], exclusion_sets: Mapping[str, Iterable[str]],
-                   lineage_edges: Iterable[tuple[str, str]]) -> SplitManifest:
+def freeze_sources(
+    allowed_ids: Iterable[str],
+    exclusion_sets: Mapping[str, Iterable[str]],
+    lineage_edges: Iterable[tuple[str, str]],
+) -> SplitManifest:
 
     requested = tuple(sorted(set(allowed_ids)))
-    exclusions = {name: tuple(sorted(set(ids))) for name, ids in sorted(exclusion_sets.items())}
+    exclusions = {
+        name: tuple(sorted(set(ids))) for name, ids in sorted(exclusion_sets.items())
+    }
     edges = tuple(sorted({tuple(sorted(edge)) for edge in lineage_edges}))
     nodes = set(requested)
     for name, ids in exclusions.items():
         if not isinstance(name, str) or not name:
-            raise ValueError('exclusion names must be nonempty strings')
+            raise ValueError("exclusion names must be nonempty strings")
         nodes.update(ids)
     for edge in edges:
         if len(edge) != 2:
-            raise ValueError('lineage edges need exactly two IDs')
+            raise ValueError("lineage edges need exactly two IDs")
         nodes.update(edge)
     if any(not isinstance(node, str) or not node for node in nodes):
-        raise ValueError('source IDs must be nonempty strings')
+        raise ValueError("source IDs must be nonempty strings")
     parent = {node: node for node in nodes}
 
     def find(node):
@@ -53,6 +62,14 @@ def freeze_sources(allowed_ids: Iterable[str], exclusion_sets: Mapping[str, Iter
         groups.setdefault(find(node), []).append(node)
     excluded_roots = {find(node) for ids in exclusions.values() for node in ids}
     excluded = tuple(sorted(node for node in nodes if find(node) in excluded_roots))
-    components = {node: canonical_hash(group) for group in groups.values() for node in group}
-    return SplitManifest(requested_ids=requested, allowed_ids=tuple(node for node in requested if node not in excluded),
-        excluded_ids=excluded, exclusion_sets=exclusions, lineage_edges=edges, components=components)
+    components = {
+        node: canonical_hash(group) for group in groups.values() for node in group
+    }
+    return SplitManifest(
+        requested_ids=requested,
+        allowed_ids=tuple(node for node in requested if node not in excluded),
+        excluded_ids=excluded,
+        exclusion_sets=exclusions,
+        lineage_edges=edges,
+        components=components,
+    )

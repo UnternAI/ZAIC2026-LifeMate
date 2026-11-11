@@ -9,7 +9,8 @@ import re
 import sys
 import unicodedata
 from collections import Counter
-from dataclasses import dataclass; from dataclasses import field
+from dataclasses import dataclass
+from dataclasses import field
 from fractions import Fraction
 from pathlib import Path
 
@@ -19,12 +20,16 @@ CALIBRATED_RECALL_BLOCK = 0.6
 CALIBRATED_RECALL_FLAG = 0.8
 CALIBRATED_LENGTH_RATIO = 1.3
 FLAG_REASONS = ("fuzzy_manual_read", "dropped_user_value")
-HISTOGRAM_LABELS = tuple(f"{index / 10:.1f}-{(index + 1) / 10:.1f}" for index in range(10))
+HISTOGRAM_LABELS = tuple(
+    f"{index / 10:.1f}-{(index + 1) / 10:.1f}" for index in range(10)
+)
 
 
 _TOKEN = re.compile(r"\w+")
 _ASSISTANT_MARK = "<|im_start|>assistant\n"
-_TURN = re.compile(r"<\|im_start\|>(system|user|assistant|tool)\n(.*?)<\|im_end\|>", re.S)
+_TURN = re.compile(
+    r"<\|im_start\|>(system|user|assistant|tool)\n(.*?)<\|im_end\|>", re.S
+)
 _TOOLS = re.compile(r"<tools>\n(.*?)</tools>", re.S)
 _FUNCTION = re.compile(r"<function=([^>\s]+)>\s*(.*?)\s*</function>", re.S)
 _PARAMETER = re.compile(r"<parameter=([^>\s]+)>\n?(.*?)\n?</parameter>", re.S)
@@ -63,7 +68,12 @@ class PriorContext:
 
     def counts(self) -> Counter:
         bag: Counter = Counter()
-        for text in (self.profile, *self.utterances, *self.tool_results, *self.assistant_text):
+        for text in (
+            self.profile,
+            *self.utterances,
+            *self.tool_results,
+            *self.assistant_text,
+        ):
             bag.update(tokenize(text))
         return bag
 
@@ -93,15 +103,26 @@ def validate_config(config: GateConfig) -> None:
         raise ValueError("split must be all, holdout, or rest")
     if not 0 <= config.holdout_frac <= 1:
         raise ValueError("holdout_frac must be between 0 and 1")
-    for name in ("recall_block", "recall_flag", "drop_recall_block", "drop_recall_flag"):
+    for name in (
+        "recall_block",
+        "recall_flag",
+        "drop_recall_block",
+        "drop_recall_flag",
+    ):
         value = getattr(config, name)
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 1:
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not 0 <= value <= 1
+        ):
             raise ValueError(f"{name} must be between 0 and 1")
     if config.recall_block > config.recall_flag:
         raise ValueError("recall_block must be <= recall_flag")
     if config.drop_recall_block > config.drop_recall_flag:
         raise ValueError("drop_recall_block must be <= drop_recall_flag")
-    if isinstance(config.length_ratio, bool) or not isinstance(config.length_ratio, (int, float)):
+    if isinstance(config.length_ratio, bool) or not isinstance(
+        config.length_ratio, (int, float)
+    ):
         raise ValueError("length_ratio must be a number > 0")
     if not config.length_ratio > 0:
         raise ValueError("length_ratio must be > 0")
@@ -123,7 +144,10 @@ def split_of(row_id: str, *, seed: int, holdout_frac: float) -> str:
 def in_split(row_id: str, config: GateConfig) -> bool:
     if config.split == "all":
         return True
-    return split_of(row_id, seed=config.seed, holdout_frac=config.holdout_frac) == config.split
+    return (
+        split_of(row_id, seed=config.seed, holdout_frac=config.holdout_frac)
+        == config.split
+    )
 
 
 def _overlap(needle: list[str], hay: Counter) -> int:
@@ -182,8 +206,14 @@ def parse_prior(prior: str) -> PriorContext:
                 bare_tools.append(text)
     profile_match = _PROFILE.search(prior)
     profile = profile_match.group(1).strip() if profile_match else ""
-    tagged = [match.group(1).strip() for match in _TOOL_RESPONSE.finditer(prior) if match.group(1).strip()]
-    return PriorContext(tuple(utterances), profile, tuple(tagged + bare_tools), tuple(assistants))
+    tagged = [
+        match.group(1).strip()
+        for match in _TOOL_RESPONSE.finditer(prior)
+        if match.group(1).strip()
+    ]
+    return PriorContext(
+        tuple(utterances), profile, tuple(tagged + bare_tools), tuple(assistants)
+    )
 
 
 def fuzzy_index(render: str) -> dict[str, set[str]] | None:
@@ -206,7 +236,11 @@ def fuzzy_index(render: str) -> dict[str, set[str]] | None:
         if not isinstance(function, dict):
             continue
         name = function.get("name")
-        properties = (function.get("parameters") or {}).get("properties") if isinstance(function.get("parameters"), dict) else None
+        properties = (
+            (function.get("parameters") or {}).get("properties")
+            if isinstance(function.get("parameters"), dict)
+            else None
+        )
         if not isinstance(name, str) or not isinstance(properties, dict):
             continue
         parsed = True
@@ -241,8 +275,17 @@ def parse_calls(label: str) -> list[tuple[str, dict[str, str]]]:
             obj = json.loads(block.group(1))
         except json.JSONDecodeError:
             continue
-        if isinstance(obj, dict) and isinstance(obj.get("name"), str) and isinstance(obj.get("arguments"), dict):
-            calls.append((obj["name"], {key: _stringify(value) for key, value in obj["arguments"].items()}))
+        if (
+            isinstance(obj, dict)
+            and isinstance(obj.get("name"), str)
+            and isinstance(obj.get("arguments"), dict)
+        ):
+            calls.append(
+                (
+                    obj["name"],
+                    {key: _stringify(value) for key, value in obj["arguments"].items()},
+                )
+            )
     return calls
 
 
@@ -250,7 +293,7 @@ def split_label(render: str) -> tuple[str, str]:
     index = render.rfind(_ASSISTANT_MARK)
     if index < 0:
         return render, ""
-    return render[:index], render[index + len(_ASSISTANT_MARK):]
+    return render[:index], render[index + len(_ASSISTANT_MARK) :]
 
 
 def render_text(row: dict) -> str:
@@ -259,14 +302,20 @@ def render_text(row: dict) -> str:
         raise ValueError("segments")
     parts: list[str] = []
     for segment in segments:
-        if not isinstance(segment, (list, tuple)) or not segment or not isinstance(segment[0], str):
+        if (
+            not isinstance(segment, (list, tuple))
+            or not segment
+            or not isinstance(segment[0], str)
+        ):
             raise ValueError("segment")
         parts.append(segment[0])
     return "".join(parts)
 
 
 def _quoted_or_cued(utterance: str) -> str:
-    spans = [part for match in _QUOTED.finditer(utterance) for part in match.groups() if part]
+    spans = [
+        part for match in _QUOTED.finditer(utterance) for part in match.groups() if part
+    ]
     if not spans:
         cue = _CUE.search(utterance)
         if cue:
@@ -321,7 +370,9 @@ def judge_row(row: dict, config: GateConfig) -> RowVerdict:
             numer = _overlap(arg_tokens, context)
             denom = len(arg_tokens)
             verdict.recalls.append((numer, denom))
-            recall_outcome = _band(numer, denom, config.recall_block, config.recall_flag)
+            recall_outcome = _band(
+                numer, denom, config.recall_block, config.recall_flag
+            )
             too_long = _too_long(denom, len(last_tokens), config.length_ratio)
             if recall_outcome == "block":
                 verdict.block_reasons.append("fuzzy_low_recall")
@@ -343,7 +394,12 @@ def judge_row(row: dict, config: GateConfig) -> RowVerdict:
             numer = _overlap(span_tokens, Counter(tokenize(arg.value)))
             if numer > best_numer:
                 best, best_numer = arg, numer
-        outcome = _band(best_numer, len(span_tokens), config.drop_recall_block, config.drop_recall_flag)
+        outcome = _band(
+            best_numer,
+            len(span_tokens),
+            config.drop_recall_block,
+            config.drop_recall_flag,
+        )
         one_token = len(span_tokens) < 2
         action = "flag" if one_token and outcome != "pass" else None
         if not one_token and outcome in {"block", "flag"}:
@@ -358,7 +414,9 @@ def judge_row(row: dict, config: GateConfig) -> RowVerdict:
                 f"tool={best.tool} param={best.param} content_recall="
                 f"{best_numer / len(span_tokens):.2f} span={_short(span)}{suffix}"
             )
-    verdict.block_reasons = [reason for reason in BLOCK_REASONS if reason in verdict.block_reasons]
+    verdict.block_reasons = [
+        reason for reason in BLOCK_REASONS if reason in verdict.block_reasons
+    ]
     seen_flags: list[str] = []
     for reason in list(FLAG_REASONS) + ["unparsed_catalog"]:
         if reason in verdict.flag_reasons and reason not in seen_flags:
@@ -374,7 +432,9 @@ def evaluate_path(path: Path, config: GateConfig) -> dict:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Block invented or dropped fuzzy values in an SFT jsonl.")
+    parser = argparse.ArgumentParser(
+        description="Block invented or dropped fuzzy values in an SFT jsonl."
+    )
     parser.add_argument("--input", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--examples", required=True, type=int)
@@ -384,8 +444,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--recall-block", type=float, default=CALIBRATED_RECALL_BLOCK)
     parser.add_argument("--recall-flag", type=float, default=CALIBRATED_RECALL_FLAG)
     parser.add_argument("--length-ratio", type=float, default=CALIBRATED_LENGTH_RATIO)
-    parser.add_argument("--drop-recall-block", type=float, default=CALIBRATED_RECALL_BLOCK)
-    parser.add_argument("--drop-recall-flag", type=float, default=CALIBRATED_RECALL_FLAG)
+    parser.add_argument(
+        "--drop-recall-block", type=float, default=CALIBRATED_RECALL_BLOCK
+    )
+    parser.add_argument(
+        "--drop-recall-flag", type=float, default=CALIBRATED_RECALL_FLAG
+    )
     parser.add_argument("--gate", choices=("on", "off"), default="off")
     return parser
 
@@ -433,6 +497,10 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
     report = evaluate_path(args.input, config)
-    args.out.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(f"total={report['total']} blocked={report['blocked']} split={report['split']}")
+    args.out.write_text(
+        json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    print(
+        f"total={report['total']} blocked={report['blocked']} split={report['split']}"
+    )
     return 0

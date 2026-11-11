@@ -5,11 +5,15 @@ import re
 from dataclasses import dataclass
 from datetime import datetime
 
-from modules.agent.v75.temporal_ir import now_from_prompt; from modules.agent.v75.temporal_ir import resolve_ctx
+from modules.agent.v75.temporal_ir import now_from_prompt
+from modules.agent.v75.temporal_ir import resolve_ctx
 
-from modules.datagen.contracts.thinking import ThinkingCriterion; from modules.datagen.contracts.thinking import ThinkingStatus
+from modules.datagen.contracts.thinking import ThinkingCriterion
+from modules.datagen.contracts.thinking import ThinkingStatus
 
-ISO_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(?:[T ]\d{1,2}:\d{2}(?::\d{2})?)?(?:Z|[+-]\d{2}:?\d{2})?$")
+ISO_RE = re.compile(
+    r"^\d{4}-\d{2}-\d{2}(?:[T ]\d{1,2}:\d{2}(?::\d{2})?)?(?:Z|[+-]\d{2}:?\d{2})?$"
+)
 
 
 HM_RE = re.compile(r"^(\d{1,2}):(\d{2})$")
@@ -50,7 +54,10 @@ def _same(a: str, b: str) -> bool:
         return True
     ha, hb = HM_RE.match(a), HM_RE.match(b)
     if ha or hb:
-        return bool(ha and hb) and (int(ha.group(1)), ha.group(2)) == (int(hb.group(1)), hb.group(2))
+        return bool(ha and hb) and (int(ha.group(1)), ha.group(2)) == (
+            int(hb.group(1)),
+            hb.group(2),
+        )
     try:
         da, db = datetime.fromisoformat(a), datetime.fromisoformat(b)
     except ValueError:
@@ -60,7 +67,9 @@ def _same(a: str, b: str) -> bool:
     return da == db
 
 
-def ir_steps(thinking: str, now: datetime | None) -> list[tuple[str, str | None, str | None]]:
+def ir_steps(
+    thinking: str, now: datetime | None
+) -> list[tuple[str, str | None, str | None]]:
 
     steps = []
     for m in IR_RE.finditer(thinking or ""):
@@ -78,7 +87,9 @@ def visible_without_time_table(prompt: str) -> str:
     return TABLE_RE.sub("", prompt)
 
 
-def check_teacher_response(prompt: str, reasoning: str, tool_calls: list[dict]) -> TemporalCheck:
+def check_teacher_response(
+    prompt: str, reasoning: str, tool_calls: list[dict]
+) -> TemporalCheck:
 
     args = {}
     for i, c in enumerate(tool_calls or []):

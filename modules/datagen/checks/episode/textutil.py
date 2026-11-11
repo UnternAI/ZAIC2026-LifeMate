@@ -3,12 +3,15 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
-from typing import Any; from typing import Iterator
+from typing import Any
+from typing import Iterator
 
 
 def norm(text: object) -> str:
 
-    return re.sub(r"\s+", " ", unicodedata.normalize("NFC", str(text)).casefold()).strip()
+    return re.sub(
+        r"\s+", " ", unicodedata.normalize("NFC", str(text)).casefold()
+    ).strip()
 
 
 def words(text: str) -> list[str]:
@@ -25,7 +28,7 @@ def span_f1(value: object, text: str) -> float:
     best = 0.0
     for n in range(max(1, len(v) // 2), min(len(t), 2 * len(v)) + 1):
         for i in range(len(t) - n + 1):
-            best = max(best, token_f1(" ".join(v), " ".join(t[i:i + n])))
+            best = max(best, token_f1(" ".join(v), " ".join(t[i : i + n])))
     return best
 
 
@@ -42,14 +45,20 @@ def sentences(text: str) -> list[str]:
 def contains_term(text: str, term: str) -> bool:
 
     t = norm(term)
-    return bool(t) and re.search(rf"(?<!\w){re.escape(t)}(?!\w)", norm(text)) is not None
+    return (
+        bool(t) and re.search(rf"(?<!\w){re.escape(t)}(?!\w)", norm(text)) is not None
+    )
 
 
 def parse_number(s: str) -> float | None:
 
     for sep in (".", ","):
         groups = s.split(sep)
-        if len(groups) > 1 and all(len(g) == 3 and g.isdigit() for g in groups[1:]) and groups[0].isdigit():
+        if (
+            len(groups) > 1
+            and all(len(g) == 3 and g.isdigit() for g in groups[1:])
+            and groups[0].isdigit()
+        ):
             s = s.replace(sep, "")
             break
     s = s.replace(",", ".")
@@ -96,7 +105,7 @@ def times_in_text(text: str) -> set[str]:
         if h > 23 or mi > 59 or h < 0:
             continue
         out.add(f"{h:02d}:{mi:02d}")
-        if h < 12 and _PM.search(d[m.end():m.end() + 14]):
+        if h < 12 and _PM.search(d[m.end() : m.end() + 14]):
             out.add(f"{h + 12:02d}:{mi:02d}")
     return out
 
@@ -126,7 +135,11 @@ def result_ids(obj: Any) -> set[str]:
     out: set[str] = set()
     if isinstance(obj, dict):
         for k, v in obj.items():
-            if (k == "id" or k.endswith("_id")) and isinstance(v, (str, int)) and len(str(v)) >= 3:
+            if (
+                (k == "id" or k.endswith("_id"))
+                and isinstance(v, (str, int))
+                and len(str(v)) >= 3
+            ):
                 out.add(str(v))
             out |= result_ids(v)
     elif isinstance(obj, list):
@@ -169,7 +182,11 @@ def message_text(msg: dict) -> str:
         fn = c.get("function", c)
         a = fn.get("arguments")
         try:
-            parts.append(json.dumps(json.loads(a) if isinstance(a, str) else a, ensure_ascii=False))
+            parts.append(
+                json.dumps(
+                    json.loads(a) if isinstance(a, str) else a, ensure_ascii=False
+                )
+            )
         except ValueError:
             parts.append(str(a))
     return "\n".join(parts)

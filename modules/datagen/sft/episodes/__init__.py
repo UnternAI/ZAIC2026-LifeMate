@@ -1,12 +1,16 @@
 from __future__ import annotations
 
+from modules.datagen.runtime.storage.readonly import readonly_uri
+
 import json
 import os
 import sqlite3
 import tempfile
-from dataclasses import dataclass; from dataclasses import field
+from dataclasses import dataclass
+from dataclasses import field
 from pathlib import Path
-from typing import Any; from typing import Iterable
+from typing import Any
+from typing import Iterable
 
 from modules.datagen.runtime.storage.episode_store.blobs import BlobStore
 from modules.datagen.runtime.paths import RunDir
@@ -21,7 +25,11 @@ def read_jsonl(path: Path) -> list[dict]:
 
     if not path.exists():
         return []
-    return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
+    return [
+        json.loads(x)
+        for x in path.read_text(encoding="utf-8").splitlines()
+        if x.strip()
+    ]
 
 
 def last_by(rows: Iterable[dict], key: Any) -> list[dict]:
@@ -41,7 +49,7 @@ def write_jsonl(path: Path, rows: Iterable[dict]) -> int:
 
 def sql(path: Path, query: str, *args: Any) -> list[tuple]:
 
-    db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    db = sqlite3.connect(readonly_uri(path), uri=True)
     try:
         return db.execute(query, args).fetchall()
     finally:
@@ -52,14 +60,24 @@ def sql(path: Path, query: str, *args: Any) -> list[tuple]:
 class Accepted:
 
 
-    slots: dict[str, dict] = field(default_factory=dict)
-    dev_synth: set[str] = field(default_factory=set)
+    slots: dict[str, dict] = field(
+        default_factory=dict
+    )
+    dev_synth: set[str] = field(
+        default_factory=set
+    )
 
     def keeps(self, plan_id: str, selected: set[str] | None = None) -> bool:
-        return plan_id in self.slots and plan_id not in self.dev_synth and (selected is None or plan_id in selected)
+        return (
+            plan_id in self.slots
+            and plan_id not in self.dev_synth
+            and (selected is None or plan_id in selected)
+        )
 
 
-RESCUE_REF = "rescue|"
+RESCUE_REF = (
+    "rescue|"
+)
 
 
 def case_shas(source_ref: str, fields: dict) -> list[str]:

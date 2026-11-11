@@ -7,9 +7,11 @@ from modules.datagen.pipelines.operations import config_from_args
 
 
 def run(args: argparse.Namespace) -> int:
-    from modules.datagen.sft.episodes import ExportError; from modules.datagen.sft.episodes import load_tok
+    from modules.datagen.sft.episodes import ExportError
+    from modules.datagen.sft.episodes import load_tok
     from modules.datagen.sft.episodes.sessions import export_sessions
-    from modules.datagen.sft.episodes.sft import export_dpo; from modules.datagen.sft.episodes.sft import export_sft
+    from modules.datagen.sft.episodes.sft import export_dpo
+    from modules.datagen.sft.episodes.sft import export_sft
     from modules.datagen.runtime.paths import resolve_run
 
     cfg = config_from_args(args)
@@ -26,7 +28,9 @@ def run(args: argparse.Namespace) -> int:
         else:
             result = export_dpo(rd, out_dir=out)
             if not result["pairs"]:
-                print("export: this run has no DPO pairs of accepted slots (C4 writes them)")
+                print(
+                    "export: this run has no DPO pairs of accepted slots (C4 writes them)"
+                )
                 return 1
     except ExportError as e:
         print(f"export: {e}")

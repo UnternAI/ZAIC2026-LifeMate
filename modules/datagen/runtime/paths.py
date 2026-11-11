@@ -34,16 +34,32 @@ class RunDir:
 
     def make(self) -> None:
 
-        for d in (self.root, self.blobs, self.apps, self.sessions, self.rows, self.report, self.released, self.pack):
+        for d in (
+            self.root,
+            self.blobs,
+            self.apps,
+            self.sessions,
+            self.rows,
+            self.report,
+            self.released,
+            self.pack,
+        ):
             d.mkdir(parents=True, exist_ok=True)
 
 
 def run_layout(root: Path) -> RunDir:
 
     return RunDir(
-        root=root, ledger=root / "ledger.sqlite", blobs=root / "blobs", apps=root / "apps",
-        sessions=root / "sessions", rows=root / "rows", report=root / "report", released=root / "released",
-        pack=root / "pack", events=root / "events.jsonl",
+        root=root,
+        ledger=root / "ledger.sqlite",
+        blobs=root / "blobs",
+        apps=root / "apps",
+        sessions=root / "sessions",
+        rows=root / "rows",
+        report=root / "report",
+        released=root / "released",
+        pack=root / "pack",
+        events=root / "events.jsonl",
     )
 
 
@@ -71,4 +87,8 @@ def denylist_path(cfg: Config) -> Path:
 
 def resolve_run(run: str, cfg: Config) -> RunDir:
 
-    return run_layout(Path(run).expanduser().resolve()) if "/" in run else run_dir(cfg, run)
+    return (
+        run_layout(Path(run).expanduser().resolve())
+        if "/" in run
+        else run_dir(cfg, run)
+    )

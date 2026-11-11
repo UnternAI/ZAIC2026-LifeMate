@@ -5,14 +5,21 @@ import hashlib
 import json
 from decimal import Decimal
 from pathlib import Path
-from typing import Annotated; from typing import Literal
+from typing import Annotated
+from typing import Literal
 
-from pydantic import BaseModel; from pydantic import ConfigDict; from pydantic import Field; from pydantic import JsonValue; from pydantic import model_validator
+from pydantic import BaseModel
+from pydantic import ConfigDict
+from pydantic import Field
+from pydantic import JsonValue
+from pydantic import model_validator
 
 Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 Nonempty = Annotated[str, Field(min_length=1)]
 Disposition = Literal["accepted", "rejected", "blocked_infra", "unsent"]
-RejectKind = Literal["fail", "unknown"]
+RejectKind = Literal[
+    "fail", "unknown"
+]
 
 
 class Contract(BaseModel):
@@ -28,7 +35,9 @@ def _default(obj: object) -> object:
     if dataclasses.is_dataclass(obj) and not isinstance(obj, type):
         return {f.name: getattr(obj, f.name) for f in dataclasses.fields(obj)}
     if isinstance(obj, (set, frozenset)):
-        return sorted(obj, key=lambda x: json.dumps(x, sort_keys=True, default=_default))
+        return sorted(
+            obj, key=lambda x: json.dumps(x, sort_keys=True, default=_default)
+        )
     if isinstance(obj, (Decimal, Path)):
         return str(obj)
     raise TypeError(f"not canonically serialisable: {type(obj).__name__}")
@@ -37,13 +46,22 @@ def _default(obj: object) -> object:
 def canonical_bytes(value: object) -> bytes:
 
     return json.dumps(
-        value, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False, default=_default
+        value,
+        sort_keys=True,
+        ensure_ascii=False,
+        separators=(",", ":"),
+        allow_nan=False,
+        default=_default,
     ).encode("utf-8")
 
 
 def canonical_hash(value: object) -> str:
 
-    data = bytes(value) if isinstance(value, (bytes, bytearray)) else canonical_bytes(value)
+    data = (
+        bytes(value)
+        if isinstance(value, (bytes, bytearray))
+        else canonical_bytes(value)
+    )
     return hashlib.sha256(data).hexdigest()
 
 
@@ -55,7 +73,9 @@ class ArtifactRef(Contract):
 
 class ToolCall(Contract):
     name: Nonempty = Field(description="Exact tool name from the visible catalog")
-    arguments: dict[str, JsonValue] = Field(description="Arguments supported by visible evidence")
+    arguments: dict[str, JsonValue] = Field(
+        description="Arguments supported by visible evidence"
+    )
 
 
 class GateResult(Contract):

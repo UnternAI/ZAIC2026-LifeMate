@@ -7,7 +7,9 @@ from dataclasses import dataclass
 from modules.datagen.contracts.thinking import ThinkingStatus
 
 CRITERION = "step_grounding"
-IDLIKE = re.compile(r"\b(?=[\w-]*[A-Za-z])(?=[\w-]*\d)[A-Za-z][\w-]*\b|\b[a-z]+_[a-z0-9_]+\b")
+IDLIKE = re.compile(
+    r"\b(?=[\w-]*[A-Za-z])(?=[\w-]*\d)[A-Za-z][\w-]*\b|\b[a-z]+_[a-z0-9_]+\b"
+)
 NUM = re.compile(r"\d[\d.,]*\d|\d")
 WORD = re.compile(r"[^\W_]+")
 
@@ -47,7 +49,11 @@ def result_evidence(results: list[str]) -> tuple[set[str], set[str], set[str]]:
 
 def user_phrases(utterance: str) -> set[str]:
     text = utterance or ""
-    lines = [ln.split(":", 1)[1] for ln in text.splitlines() if ln.startswith(("main:", "alt_whisper:"))] or [text]
+    lines = [
+        ln.split(":", 1)[1]
+        for ln in text.splitlines()
+        if ln.startswith(("main:", "alt_whisper:"))
+    ] or [text]
     out = set()
     for ln in lines:
         w = [x.lower() for x in WORD.findall(ln)]

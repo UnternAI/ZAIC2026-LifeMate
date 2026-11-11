@@ -1,4 +1,5 @@
-from collections.abc import Mapping; from collections.abc import Set
+from collections.abc import Mapping
+from collections.abc import Set
 from dataclasses import dataclass
 from typing import Literal
 import unicodedata
@@ -30,8 +31,10 @@ def completion_issue(name, calls, effects):
 
     draft = effects[writes[0].tool]
     terminals = {
-        tool for tool, effect in effects.items()
-        if effect.kind == "patch" and effect.collection == draft.collection
+        tool
+        for tool, effect in effects.items()
+        if effect.kind == "patch"
+        and effect.collection == draft.collection
         and any(field in effect.field_map for field in effect.require)
     }
     if name == "prepare":
@@ -46,7 +49,9 @@ def completion_issue(name, calls, effects):
     return None
 
 
-def paired_errors(baseline: Mapping[str, Set[str]], candidate: Mapping[str, Set[str]]) -> dict:
+def paired_errors(
+    baseline: Mapping[str, Set[str]], candidate: Mapping[str, Set[str]]
+) -> dict:
 
     if not baseline or baseline.keys() != candidate.keys():
         raise ValueError("paired evaluation requires the same nonempty case IDs")
@@ -54,7 +59,9 @@ def paired_errors(baseline: Mapping[str, Set[str]], candidate: Mapping[str, Set[
     for case_id, before in baseline.items():
         after = candidate[case_id]
         for error in sorted(before | after):
-            row = counts.setdefault(error, {"before": 0, "after": 0, "fixed": 0, "introduced": 0})
+            row = counts.setdefault(
+                error, {"before": 0, "after": 0, "fixed": 0, "introduced": 0}
+            )
             row["before"] += error in before
             row["after"] += error in after
             row["fixed"] += error in before and error not in after

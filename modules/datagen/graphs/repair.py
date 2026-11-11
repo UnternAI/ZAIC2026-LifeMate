@@ -1,17 +1,25 @@
 from __future__ import annotations
 
-from collections.abc import Awaitable; from collections.abc import Callable
-from typing import Literal; from typing import NotRequired; from typing import TypedDict
+from collections.abc import Awaitable, Callable
+from typing import Literal, NotRequired, TypedDict
 
-from langgraph.graph import END; from langgraph.graph import START; from langgraph.graph import StateGraph
+from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
 from modules.datagen.contracts.core import canonical_hash
 
-from modules.datagen.contracts.repair import RejectedRepairFeedback; from modules.datagen.contracts.repair import StopReason; from modules.datagen.contracts.repair import ThinkingCandidate; from modules.datagen.contracts.repair import ThinkingCheck; from modules.datagen.contracts.repair import ThinkingRepairRequest; from modules.datagen.contracts.repair import ThinkingRepairRound
+from modules.datagen.contracts.repair import (
+    CriterionState,
+    RejectedRepairFeedback,
+    StopReason,
+    ThinkingCandidate,
+    ThinkingCheck,
+    ThinkingRepairRequest,
+    ThinkingRepairRound,
+)
 
 MAX_CANDIDATE_ATTEMPTS = 3
-_FEEDBACK_REASON_LIMIT = 300
+_FEEDBACK_REASON_LIMIT = 2048
 
 
 class ThinkingRepairInput(TypedDict):
@@ -29,10 +37,17 @@ class ThinkingRepairState(ThinkingRepairInput):
 
 
 def _bounded(checks: tuple[ThinkingCheck, ...]) -> tuple[ThinkingCheck, ...]:
-    return tuple(check.model_copy(update={
-        "reason": check.reason[:_FEEDBACK_REASON_LIMIT],
-        "evidence": check.evidence[:_FEEDBACK_REASON_LIMIT] if check.evidence else None,
-    }) for check in checks)
+    return tuple(
+        check.model_copy(
+            update={
+                "reason": check.reason[:_FEEDBACK_REASON_LIMIT],
+                "evidence": check.evidence[:_FEEDBACK_REASON_LIMIT]
+                if check.evidence
+                else None,
+            }
+        )
+        for check in checks
+    )
 
 
 def _passes(checks: tuple[ThinkingCheck, ...]) -> set[str]:
@@ -40,4 +55,6 @@ def _passes(checks: tuple[ThinkingCheck, ...]) -> set[str]:
 
 
 def _failure_pattern(checks: tuple[ThinkingCheck, ...]) -> tuple[tuple[str, str], ...]:
-    return tuple((check.criterion, check.status) for check in checks if check.status != "pass")
+    return tuple(
+        (check.criterion, check.status) for check in checks if check.status != "pass"
+    )

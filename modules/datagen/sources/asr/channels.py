@@ -4,7 +4,15 @@ import json
 from pathlib import Path
 from typing import Sequence
 
-from modules.datagen.sources.asr.base import HISTORY_HEAD; from modules.datagen.sources.asr.base import AsrCacheMiss; from modules.datagen.sources.asr.base import AsrChannelError; from modules.datagen.sources.asr.base import SpeechRender; from modules.datagen.sources.asr.base import classify; from modules.datagen.sources.asr.base import make_render; from modules.datagen.sources.asr.base import parse_block; from modules.datagen.sources.asr.base import render_block; from modules.datagen.sources.asr.base import to_spoken
+from modules.datagen.sources.asr.base import HISTORY_HEAD
+from modules.datagen.sources.asr.base import AsrCacheMiss
+from modules.datagen.sources.asr.base import AsrChannelError
+from modules.datagen.sources.asr.base import SpeechRender
+from modules.datagen.sources.asr.base import classify
+from modules.datagen.sources.asr.base import make_render
+from modules.datagen.sources.asr.base import parse_block
+from modules.datagen.sources.asr.base import render_block
+from modules.datagen.sources.asr.base import to_spoken
 from modules.datagen.sources.asr.noise_fit import NoiseModel
 from modules.datagen.runtime.paths import REPO
 from modules.datagen.contracts.episodes.work import Utterance
@@ -38,7 +46,11 @@ class CacheChannel:
     def _history(self, audio: str) -> str:
 
         block = self.block(audio)
-        return block if block.startswith(HISTORY_HEAD) else render_block(parse_block(block), history=True)[0]
+        return (
+            block
+            if block.startswith(HISTORY_HEAD)
+            else render_block(parse_block(block), history=True)[0]
+        )
 
 
 class NoiseChannel:
@@ -59,10 +71,19 @@ class NoiseChannel:
         alt_raw = text if alt == clean else (" ".join(alt).capitalize() + ".")
         return {"main": " ".join(main), "alt_whisper": alt_raw}, " ".join(clean)
 
-    def render(self, utt: Utterance, history_texts: Sequence[str], seed: int,
-               *, history_audio: Sequence[str] = ()) -> SpeechRender:
+    def render(
+        self,
+        utt: Utterance,
+        history_texts: Sequence[str],
+        seed: int,
+        *,
+        history_audio: Sequence[str] = (),
+    ) -> SpeechRender:
         hyps, clean = self._hyps(utt.audio_text, (seed, 0))
-        hist = tuple(render_block(self._hyps(t, (seed, k + 1))[0], history=True)[0] for k, t in enumerate(history_texts))
+        hist = tuple(
+            render_block(self._hyps(t, (seed, k + 1))[0], history=True)[0]
+            for k, t in enumerate(history_texts)
+        )
         return make_render(hyps, hist, clean)
 
 
@@ -73,13 +94,27 @@ class TtsAsrChannel:
 
     def __init__(self, tts: str | None, gip_dir: Path | None, whisper_dir: Path | None):
         if not (tts and gip_dir and whisper_dir):
-            raise AsrChannelError("TtsAsrChannel is off: set asr.tts and both ASR model dirs to enable it")
+            raise AsrChannelError(
+                "TtsAsrChannel is off: set asr.tts and both ASR model dirs to enable it"
+            )
         compliance = REPO / "docs" / "compliance.md"
-        text = compliance.read_text(encoding="utf-8").lower() if compliance.is_file() else ""
+        text = (
+            compliance.read_text(encoding="utf-8").lower()
+            if compliance.is_file()
+            else ""
+        )
         if not any(tts.lower() in ln and "licen" in ln for ln in text.splitlines()):
-            raise AsrChannelError(f"docs/compliance.md has no licence entry for TTS {tts!r}")
+            raise AsrChannelError(
+                f"docs/compliance.md has no licence entry for TTS {tts!r}"
+            )
         self.tts, self.gip_dir, self.whisper_dir = tts, Path(gip_dir), Path(whisper_dir)
 
-    def render(self, utt: Utterance, history_texts: Sequence[str], seed: int,
-               *, history_audio: Sequence[str] = ()) -> SpeechRender:
+    def render(
+        self,
+        utt: Utterance,
+        history_texts: Sequence[str],
+        seed: int,
+        *,
+        history_audio: Sequence[str] = (),
+    ) -> SpeechRender:
         raise NotImplementedError("TTS->ASR synthesis is not wired in this build")

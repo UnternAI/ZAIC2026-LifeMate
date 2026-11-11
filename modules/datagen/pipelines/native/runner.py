@@ -3,25 +3,33 @@ from __future__ import annotations
 import asyncio
 import hashlib
 from collections import Counter
-from collections.abc import Awaitable; from collections.abc import Callable; from collections.abc import Mapping
-from dataclasses import dataclass; from dataclasses import field
-from datetime import datetime; from datetime import timezone
+from collections.abc import Awaitable
+from collections.abc import Callable
+from collections.abc import Mapping
+from dataclasses import dataclass
+from dataclasses import field
+from datetime import datetime
+from datetime import timezone
 from decimal import Decimal
-from typing import TYPE_CHECKING; from typing import Any
+from typing import TYPE_CHECKING
+from typing import Any
 
 from modules.datagen.runtime.episode.adapter import TokenizerLLM
 from modules.datagen.runtime.episode.backends import Halted
-from modules.datagen.pipelines.native.workflow import SlotPlanned; from modules.datagen.pipelines.native.workflow import SlotWorkflow
+from modules.datagen.pipelines.native.workflow import SlotPlanned
+from modules.datagen.pipelines.native.workflow import SlotWorkflow
 from modules.datagen.runtime.providers.pricing import is_peak
 
 if TYPE_CHECKING:
     from modules.datagen.sources.base import CaseSource
-    from modules.datagen.runtime.configuration import Config; from modules.datagen.runtime.configuration import RecipeIdentity
+    from modules.datagen.runtime.configuration import Config
+    from modules.datagen.runtime.configuration import RecipeIdentity
     from modules.datagen.contracts.native import GateResult
     from modules.datagen.runtime.storage.episode_store.blobs import BlobStore
     from modules.datagen.runtime.storage.episode_store.db import Ledger
     from modules.datagen.runtime.paths import RunDir
-    from modules.datagen.runtime.providers.base import Provider; from modules.datagen.runtime.providers.base import ProviderProfile
+    from modules.datagen.runtime.providers.base import Provider
+    from modules.datagen.runtime.providers.base import ProviderProfile
     from modules.datagen.runtime.environments.catalog import CatalogRuntime as Runtime
 
 PEAK_POLL_S = 60.0
@@ -48,15 +56,25 @@ class RunCtx:
     asr: dict[str, Any]
     deny: Any
     halt: asyncio.Event = field(default_factory=asyncio.Event)
-    prompts: Mapping[str, str] = field(default_factory=dict)
+    prompts: Mapping[str, str] = field(
+        default_factory=dict
+    )
     llm: object | None = None
-    renderer_pin: str | None = None
-    lineage: Callable[[Any], GateResult] | None = None
-    gate_extra: Mapping[str, Any] = field(default_factory=dict)
+    renderer_pin: str | None = (
+        None
+    )
+    lineage: Callable[[Any], GateResult] | None = (
+        None
+    )
+    gate_extra: Mapping[str, Any] = field(
+        default_factory=dict
+    )
     halt_reason: str | None = None
     clock: Callable[[], datetime] = _utcnow
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
-    halts_seen: int = field(init=False)
+    halts_seen: int = field(
+        init=False
+    )
 
     def __post_init__(self) -> None:
         self.halts_seen = len(self.ledger.halts())
@@ -83,7 +101,9 @@ class RunCtx:
                 self.halt_now(halts[-1]["reason"], record=False)
         return self.halt.is_set()
 
-    def halt_now(self, reason: str, detail: dict | None = None, *, record: bool = True) -> None:
+    def halt_now(
+        self, reason: str, detail: dict | None = None, *, record: bool = True
+    ) -> None:
 
         if self.halt.is_set():
             return
@@ -98,7 +118,11 @@ class RunCtx:
             if self.check_halts():
                 raise Halted(self.halt_reason or "halt")
             windows = profile.pricing.peak_windows_utc
-            if not (self.cfg.budget.offpeak_only and windows and is_peak(self.clock(), windows)):
+            if not (
+                self.cfg.budget.offpeak_only
+                and windows
+                and is_peak(self.clock(), windows)
+            ):
                 return
             await self.sleep(PEAK_POLL_S)
 
@@ -139,7 +163,9 @@ def _committed_usd(ledger: Ledger) -> Decimal:
     return s["reserved_open"] + s["settled"] + s["retained_uncertain"]
 
 
-async def _watch_balance(ctx: RunCtx, name: str, provider: Provider, every_s: float) -> None:
+async def _watch_balance(
+    ctx: RunCtx, name: str, provider: Provider, every_s: float
+) -> None:
     async for balance, available in provider.poll_balance(every_s):
         if not available:
             ctx.halt_now(f"{name}:balance_unavailable", {"balance": str(balance)})
@@ -166,22 +192,37 @@ async def halt_watch(ctx: RunCtx, *, poll_s: float = 1.0) -> None:
         await asyncio.gather(*pollers, return_exceptions=True)
 
 
-async def run_case(ctx: RunCtx, src: CaseSource, *, pilot: int | None = None, max_usd: Decimal | None = None,
-                   parallel: int = 8, poll_s: float = 1.0) -> dict:
+async def run_case(
+    ctx: RunCtx,
+    src: CaseSource,
+    *,
+    pilot: int | None = None,
+    max_usd: Decimal | None = None,
+    parallel: int = 8,
+    poll_s: float = 1.0,
+) -> dict:
 
     slots = ctx.ledger.next_slots(src.kind, pilot if pilot is not None else ALL_SLOTS)
     budget: dict[str, str | None] = {"stop": None}
 
     def stop() -> str | None:
-        return f"halt:{ctx.halt_reason or 'halt'}" if ctx.check_halts() else budget["stop"]
+        return (
+            f"halt:{ctx.halt_reason or 'halt'}" if ctx.check_halts() else budget["stop"]
+        )
 
     sem = asyncio.Semaphore(parallel)
 
     async def one(slot: Any) -> dict | None:
         async with sem:
-            if max_usd is not None and stop() is None and _committed_usd(ctx.ledger) >= max_usd:
+            if (
+                max_usd is not None
+                and stop() is None
+                and _committed_usd(ctx.ledger) >= max_usd
+            ):
                 return None
-            res = await SlotWorkflow(ctx, src, stop=stop).run(start_event=SlotPlanned(slot=slot))
+            res = await SlotWorkflow(ctx, src, stop=stop).run(
+                start_event=SlotPlanned(slot=slot)
+            )
             if any(r.startswith("budget_exhausted") for r in res["reasons"]):
                 budget["stop"] = "budget_exhausted"
             return res
@@ -193,7 +234,13 @@ async def run_case(ctx: RunCtx, src: CaseSource, *, pilot: int | None = None, ma
         watch.cancel()
         await asyncio.gather(watch, return_exceptions=True)
     done = [o for o in outs if o is not None]
-    return {"case": src.kind, "slots": len(slots), "dispositions": dict(Counter(o["disposition"] for o in done)),
-            "left_planned": len(outs) - len(done), "rows": sum(o["rows"] for o in done),
-            "halted": ctx.halt_reason if ctx.halt.is_set() else None, "stopped": budget["stop"],
-            "spend": ctx.ledger.spend()}
+    return {
+        "case": src.kind,
+        "slots": len(slots),
+        "dispositions": dict(Counter(o["disposition"] for o in done)),
+        "left_planned": len(outs) - len(done),
+        "rows": sum(o["rows"] for o in done),
+        "halted": ctx.halt_reason if ctx.halt.is_set() else None,
+        "stopped": budget["stop"],
+        "spend": ctx.ledger.spend(),
+    }

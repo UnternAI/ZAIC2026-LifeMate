@@ -9,9 +9,19 @@ from modules.datagen.contracts.maintenance import NativeOperation
 
 def _service(operation):
     from modules.datagen.pipelines.operations import (
-        doctor, status, report, parity, fit_noise, student_rollout, rescue, probe,
-        export, release, pack,
+        doctor,
+        status,
+        report,
+        parity,
+        fit_noise,
+        student_rollout,
+        rescue,
+        probe,
+        export,
+        release,
+        pack,
     )
+
     return {
         NativeOperation.READINESS: doctor.run,
         NativeOperation.STATUS: status.run,

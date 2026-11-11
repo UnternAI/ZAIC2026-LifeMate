@@ -57,10 +57,15 @@ def same_value(a: JsonValue, b: JsonValue) -> bool:
 
 def brackets(text: str) -> list[tuple[str, str, int]]:
 
-    return [(m.group(1).strip(), m.group(2), m.start()) for m in _BRACKET.finditer(text)]
+    return [
+        (m.group(1).strip(), m.group(2), m.start()) for m in _BRACKET.finditer(text)
+    ]
 
 
 def arith_claims(text: str) -> list[tuple[str, str, int]]:
 
 
-    return [(clean(m.group("expr")), clean(m.group("res")), m.start()) for m in _ARITH.finditer(text)]
+    return [
+        (clean(m.group("expr")), clean(m.group("res")), m.start())
+        for m in _ARITH.finditer(text)
+    ]

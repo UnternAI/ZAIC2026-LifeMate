@@ -8,17 +8,17 @@ from .core import Contract
 
 
 class NativeOperation(StrEnum):
-    READINESS = 'readiness'
-    STATUS = 'status'
-    REPORT = 'report'
-    PARITY = 'renderer_parity'
-    FIT_NOISE = 'fit_asr_noise'
-    STUDENT_ROLLOUT = 'student_rollout'
-    RESCUE = 'rescue'
-    PROBE = 'provider_probe'
-    EXPORT = 'native_export'
-    RELEASE = 'native_release'
-    PACK = 'evidence_pack'
+    READINESS = "readiness"
+    STATUS = "status"
+    REPORT = "report"
+    PARITY = "renderer_parity"
+    FIT_NOISE = "fit_asr_noise"
+    STUDENT_ROLLOUT = "student_rollout"
+    RESCUE = "rescue"
+    PROBE = "provider_probe"
+    EXPORT = "native_export"
+    RELEASE = "native_release"
+    PACK = "evidence_pack"
 
 
 class ReadinessOptions(Contract):
@@ -42,21 +42,16 @@ class NoiseOptions(Contract):
 
 
 class StudentRolloutOptions(Contract):
-    mode: Literal['greedy'] = 'greedy'
+    mode: Literal["greedy"] = "greedy"
     ids: Path | None = None
     accepted: bool = False
-    track: Literal['text', 'asr'] = 'text'
+    track: Literal["text", "asr"] = "text"
     k: Literal[1] = 1
 
 
 class ProbeOptions(Contract):
     profile: str = Field(min_length=1)
     n: int = Field(default=5, gt=0, le=100, strict=True)
-
-
-class ExportOptions(Contract):
-    format: Literal['sft', 'sessions', 'dpo'] = 'sft'
-    sources: tuple[str, ...] | None = None
 
 
 OPTION_TYPES = {
@@ -68,16 +63,16 @@ OPTION_TYPES = {
     NativeOperation.STUDENT_ROLLOUT: StudentRolloutOptions,
     NativeOperation.RESCUE: Contract,
     NativeOperation.PROBE: ProbeOptions,
-    NativeOperation.EXPORT: ExportOptions,
+    NativeOperation.EXPORT: Contract,
     NativeOperation.RELEASE: Contract,
     NativeOperation.PACK: Contract,
 }
 
 
 class NativeMaintenanceRecipe(Contract):
-    version: Literal['4'] = '4'
-    recipe_type: Literal['native_operation'] = 'native_operation'
-    pipeline: Literal['synthesize', 'diagnose', 'release']
+    version: Literal["4"] = "4"
+    recipe_type: Literal["native_operation"] = "native_operation"
+    pipeline: Literal["synthesize", "diagnose", "release"]
     name: str = Field(min_length=1)
     operation: NativeOperation
     config_files: tuple[Path, ...] = Field(min_length=1)
@@ -89,18 +84,39 @@ class NativeMaintenanceRecipe(Contract):
 
     @property
     def command(self):
-        if self.operation == NativeOperation.FIT_NOISE or (self.operation == NativeOperation.READINESS
-                and self.typed_options().build_denylist):
-            return 'prepare'
-        if self.operation in {NativeOperation.STUDENT_ROLLOUT, NativeOperation.RESCUE, NativeOperation.PROBE}:
-            return 'run'
-        if self.operation in {NativeOperation.EXPORT, NativeOperation.RELEASE, NativeOperation.PACK}:
-            return 'export'
-        return 'audit'
+        if self.operation == NativeOperation.FIT_NOISE or (
+            self.operation == NativeOperation.READINESS
+            and self.typed_options().build_denylist
+        ):
+            return "prepare"
+        if self.operation in {
+            NativeOperation.STUDENT_ROLLOUT,
+            NativeOperation.RESCUE,
+            NativeOperation.PROBE,
+        }:
+            return "run"
+        if self.operation in {
+            NativeOperation.EXPORT,
+            NativeOperation.RELEASE,
+            NativeOperation.PACK,
+        }:
+            return "export"
+        return "audit"
 
     def resolved(self, recipe_path):
         base = Path(recipe_path).resolve().parent
-        options = self.typed_options().model_dump(mode='python')
-        options = {key: absolute(value) if isinstance(value, Path) else value for key, value in options.items()}
-        return self.model_copy(update={'config_files': tuple(absolute(path) for path in self.config_files),
-                                       'options': self.typed_options().__class__(**options).model_dump(mode='json')})
+
+
+        options = self.typed_options().model_dump(mode="python")
+        options = {
+            key: absolute(value) if isinstance(value, Path) else value
+            for key, value in options.items()
+        }
+        return self.model_copy(
+            update={
+                "config_files": tuple(absolute(path) for path in self.config_files),
+                "options": self.typed_options()
+                .__class__(**options)
+                .model_dump(mode="json"),
+            }
+        )

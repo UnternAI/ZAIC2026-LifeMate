@@ -7,7 +7,8 @@ from modules.datagen.pipelines.operations import config_from_args
 
 def run(args: argparse.Namespace) -> int:
     from modules.datagen.runtime.paths import resolve_run
-    from modules.datagen.sft.episodes.pack import PackError; from modules.datagen.sft.episodes.pack import pack
+    from modules.datagen.sft.episodes.pack import PackError
+    from modules.datagen.sft.episodes.pack import pack
 
     rd = resolve_run(args.run, config_from_args(args))
     if not rd.root.is_dir():

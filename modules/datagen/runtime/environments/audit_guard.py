@@ -27,11 +27,17 @@ def _from_zaic_tools() -> bool:
 
 
 def _hook(event: str, args: tuple) -> None:
-    if event != "open" or not args or not isinstance(args[0], (str, bytes, os.PathLike)):
+    if (
+        event != "open"
+        or not args
+        or not isinstance(args[0], (str, bytes, os.PathLike))
+    ):
         return
     path = os.fsdecode(args[0])
     if _ENV_PATH.search(path) and not _from_zaic_tools():
-        raise PermissionError(f"datagen: opening {path!r} is forbidden (*_environment/ is off limits; use zaic_tools)")
+        raise PermissionError(
+            f"datagen: opening {path!r} is forbidden (*_environment/ is off limits; use zaic_tools)"
+        )
 
 
 def install() -> None:

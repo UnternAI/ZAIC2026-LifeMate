@@ -17,16 +17,22 @@ def ask_capture(rollout):
 
 def critic_conversation(messages):
 
-    last_user = max(i for i, message in enumerate(messages) if message["role"] == "user")
+    last_user = max(
+        i for i, message in enumerate(messages) if message["role"] == "user"
+    )
     conversation = []
     for index, message in enumerate(messages[1:], start=1):
         role = message["role"]
         if role == "assistant" and message.get("tool_calls"):
-            conversation.append({
-                "role": role,
-                "content": message.get("content", "") if index < last_user else "",
-                "tool_calls": [{"function": call["function"]} for call in message["tool_calls"]],
-            })
+            conversation.append(
+                {
+                    "role": role,
+                    "content": message.get("content", "") if index < last_user else "",
+                    "tool_calls": [
+                        {"function": call["function"]} for call in message["tool_calls"]
+                    ],
+                }
+            )
         elif role in {"tool", "user"} or (role == "assistant" and index < last_user):
             conversation.append({"role": role, "content": message.get("content", "")})
     return conversation

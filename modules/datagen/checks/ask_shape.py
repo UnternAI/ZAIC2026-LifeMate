@@ -14,13 +14,17 @@ def ask_count_rejected(params, *, allow_multi: bool) -> bool:
 
 
 def _names_are_exact(params, required) -> bool:
-    if not isinstance(params, list) or not all(isinstance(name, str) for name in params):
+    if not isinstance(params, list) or not all(
+        isinstance(name, str) for name in params
+    ):
         return False
     expected = set(required)
     return len(params) == len(set(params)) == len(expected) and set(params) == expected
 
 
-def underivable_target(schema: dict, derivable) -> tuple[set[str], tuple[frozenset[str], ...]]:
+def underivable_target(
+    schema: dict, derivable
+) -> tuple[set[str], tuple[frozenset[str], ...]]:
 
     known = set(derivable)
     required = schema.get("required") or []
@@ -38,7 +42,9 @@ def underivable_target(schema: dict, derivable) -> tuple[set[str], tuple[frozens
 
 
 def _cover_rejected(params, required, groups) -> bool:
-    if not isinstance(params, list) or not all(isinstance(name, str) for name in params):
+    if not isinstance(params, list) or not all(
+        isinstance(name, str) for name in params
+    ):
         return True
     if len(params) != len(set(params)):
         return True
@@ -56,8 +62,14 @@ def _cover_rejected(params, required, groups) -> bool:
     return bool(extra)
 
 
-def ask_shape_rejected(params, required, *, allow_multi: bool = False, ask_all_required: bool = False,
-                       groups=()) -> bool:
+def ask_shape_rejected(
+    params,
+    required,
+    *,
+    allow_multi: bool = False,
+    ask_all_required: bool = False,
+    groups=(),
+) -> bool:
     if ask_all_required:
         if groups:
             return _cover_rejected(params, required, groups)

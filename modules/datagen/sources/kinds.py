@@ -36,7 +36,11 @@ def classify_source(
         return "r3"
     if fix_user_speech:
         return "asr" if _prompt_has_packaged_speech(prompt) else "text"
-    first = prompt.split("<|im_start|>user", 1)[1][:4000] if "<|im_start|>user" in prompt else ""
+    first = (
+        prompt.split("<|im_start|>user", 1)[1][:4000]
+        if "<|im_start|>user" in prompt
+        else ""
+    )
     return "asr" if "<user_speech>" in first else "text"
 
 
@@ -87,4 +91,8 @@ def load_train_tool_names(catalog_path: Path) -> set[str]:
 
 
 def _read_jsonl(path: Path) -> list[dict]:
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return [
+        json.loads(line)
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]

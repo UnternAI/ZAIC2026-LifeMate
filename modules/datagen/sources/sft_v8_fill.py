@@ -32,7 +32,9 @@ def step_status(samples: list[Path]) -> dict[str, bool]:
 def swap_hint(request: dict, old: str, new: str) -> dict:
     content = request["body"]["messages"][0]["content"]
     if not content.endswith(old) or content.count(old) != 1:
-        raise ValueError(f"{request['key']}: the system prompt does not end with the expected hint")
+        raise ValueError(
+            f"{request['key']}: the system prompt does not end with the expected hint"
+        )
     out = json.loads(json.dumps(request))
-    out["body"]["messages"][0]["content"] = content[:-len(old)] + new
+    out["body"]["messages"][0]["content"] = content[: -len(old)] + new
     return out

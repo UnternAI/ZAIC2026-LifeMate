@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass; from dataclasses import field
+from dataclasses import dataclass
+from dataclasses import field
 
 
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -45,17 +46,27 @@ def _bound(value):
 def param_spec(name: str, spec: dict) -> ParamSpec:
     enum = spec.get("enum") if isinstance(spec.get("enum"), list) else []
     values = tuple(
-        str(item) for item in enum
+        str(item)
+        for item in enum
         if isinstance(item, (str, int, float)) and not isinstance(item, bool)
     )
     type_name = spec.get("type") if isinstance(spec.get("type"), str) else None
     fmt = spec.get("format") if isinstance(spec.get("format"), str) else None
     xref = spec.get("x-ref") if isinstance(spec.get("x-ref"), str) else None
     xmatch = spec.get("x-match") if isinstance(spec.get("x-match"), str) else None
-    description = spec.get("description") if isinstance(spec.get("description"), str) else ""
+    description = (
+        spec.get("description") if isinstance(spec.get("description"), str) else ""
+    )
     return ParamSpec(
-        name=name, type_name=type_name, enum=values, fmt=fmt, xref=xref, xmatch=xmatch,
-        description=description, minimum=_bound(spec.get("minimum")), maximum=_bound(spec.get("maximum")),
+        name=name,
+        type_name=type_name,
+        enum=values,
+        fmt=fmt,
+        xref=xref,
+        xmatch=xmatch,
+        description=description,
+        minimum=_bound(spec.get("minimum")),
+        maximum=_bound(spec.get("maximum")),
     )
 
 
@@ -72,7 +83,9 @@ def _bounded(text: str, start: int, end: int) -> bool:
 def _phrase_hits(text: str, phrases: list[str]) -> list[str]:
     hits = []
     occupied = bytearray(len(text))
-    for phrase in sorted({item for item in phrases if len(item) >= 2}, key=len, reverse=True):
+    for phrase in sorted(
+        {item for item in phrases if len(item) >= 2}, key=len, reverse=True
+    ):
         start = 0
         while True:
             index = text.find(phrase, start)
@@ -112,7 +125,10 @@ def _money_param(param: ParamSpec) -> bool:
 
 def _description_tokens(param: ParamSpec) -> set[str]:
     return {
-        token for token in re.findall(r"\w+", (param.description or "").casefold(), flags=re.UNICODE)
+        token
+        for token in re.findall(
+            r"\w+", (param.description or "").casefold(), flags=re.UNICODE
+        )
         if len(token) >= 2
     }
 
@@ -136,10 +152,14 @@ def _number_values(param: ParamSpec, blob: str) -> set[str] | None:
     found = set()
     for match in _NUMBER.finditer(blob):
         raw = match.group(1)
-        index = next((i for i, span in enumerate(spans) if span.start() == match.start(1)), None)
+        index = next(
+            (i for i, span in enumerate(spans) if span.start() == match.start(1)), None
+        )
         if index is None or not nouns or not _near(spans, index, nouns, _NOUN_DISTANCE):
             continue
-        if _money_param(param) and not _near(spans, index, set(_MONEY), _MONEY_DISTANCE):
+        if _money_param(param) and not _near(
+            spans, index, set(_MONEY), _MONEY_DISTANCE
+        ):
             continue
         if param.type_name == "integer":
             if not re.fullmatch(r"-?\d+", raw):
@@ -148,7 +168,11 @@ def _number_values(param: ParamSpec, blob: str) -> set[str] | None:
             text = str(number)
         else:
             number = float(raw)
-            text = str(int(number)) if number.is_integer() and re.fullmatch(r"-?\d+", raw) else str(number)
+            text = (
+                str(int(number))
+                if number.is_integer() and re.fullmatch(r"-?\d+", raw)
+                else str(number)
+            )
         if param.minimum is not None and number < param.minimum:
             continue
         if param.maximum is not None and number > param.maximum:
@@ -166,7 +190,9 @@ def _value_in_text(folded: str, value: str) -> bool:
     return bool(_phrase_hits(folded, [needle]))
 
 
-def _profile_values(param: ParamSpec, blob: str, profile: dict[str, str], fmt: str | None) -> set[str] | None:
+def _profile_values(
+    param: ParamSpec, blob: str, profile: dict[str, str], fmt: str | None
+) -> set[str] | None:
     if fmt or param.enum or param.xref or param.type_name not in {None, "string"}:
         return None
     folded = blob.casefold()
@@ -188,7 +214,9 @@ def _profile_values(param: ParamSpec, blob: str, profile: dict[str, str], fmt: s
 def _quote_values(param: ParamSpec, blob: str, fmt: str | None) -> set[str] | None:
     if fmt or param.enum or param.xref or param.type_name not in {None, "string"}:
         return None
-    spans = [piece for match in _QUOTE.finditer(blob) for piece in match.groups() if piece]
+    spans = [
+        piece for match in _QUOTE.finditer(blob) for piece in match.groups() if piece
+    ]
     if len(spans) == 1:
         return {spans[0]}
     if len(spans) > 1:
@@ -197,14 +225,21 @@ def _quote_values(param: ParamSpec, blob: str, fmt: str | None) -> set[str] | No
 
 
 def _entity_lists(result):
-    if isinstance(result, list) and result and all(isinstance(item, dict) for item in result):
+    if (
+        isinstance(result, list)
+        and result
+        and all(isinstance(item, dict) for item in result)
+    ):
         yield result
         return
     if not isinstance(result, dict):
         return
     lists = [
-        value for value in result.values()
-        if isinstance(value, list) and value and all(isinstance(item, dict) for item in value)
+        value
+        for value in result.values()
+        if isinstance(value, list)
+        and value
+        and all(isinstance(item, dict) for item in value)
     ]
     if lists:
         for items in lists:
@@ -221,10 +256,18 @@ def _one_string(value) -> str | None:
 
 
 def _entity_id(entity: dict, field_name: str):
-    if "id" in entity and isinstance(entity["id"], (str, int)) and not isinstance(entity["id"], bool):
+    if (
+        "id" in entity
+        and isinstance(entity["id"], (str, int))
+        and not isinstance(entity["id"], bool)
+    ):
         return entity["id"]
     keys = [key for key in entity if key == field_name or key.endswith("_id")]
-    if len(keys) == 1 and isinstance(entity[keys[0]], (str, int)) and not isinstance(entity[keys[0]], bool):
+    if (
+        len(keys) == 1
+        and isinstance(entity[keys[0]], (str, int))
+        and not isinstance(entity[keys[0]], bool)
+    ):
         return entity[keys[0]]
     return None
 
@@ -254,7 +297,9 @@ def _xref_values(param: ParamSpec, blob: str, tools: dict, results) -> set[str] 
     return found
 
 
-def _candidates(param: ParamSpec, blob: str, profile, table, tools, results) -> tuple[set[str], bool]:
+def _candidates(
+    param: ParamSpec, blob: str, profile, table, tools, results
+) -> tuple[set[str], bool]:
     if param.xref:
         xref = _xref_values(param, blob, tools, results) or set()
         return {value for value in xref if value}, False
@@ -279,7 +324,9 @@ def _candidates(param: ParamSpec, blob: str, profile, table, tools, results) -> 
     return {value for value in found if value}, ambiguous
 
 
-def _param_derivable(spec, text, *, profile=None, table=None, tools=None, results=(), exact=1) -> bool:
+def _param_derivable(
+    spec, text, *, profile=None, table=None, tools=None, results=(), exact=1
+) -> bool:
 
     if spec is None:
         return False

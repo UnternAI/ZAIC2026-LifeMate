@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Callable; from collections.abc import Sequence
+from collections.abc import Callable
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any; from typing import Literal
+from typing import Any
+from typing import Literal
 
 import numpy as np
 
@@ -33,10 +35,17 @@ class Cell:
         def s(x: str) -> frozenset[str]:
             return frozenset() if x == "-" else frozenset(x.split("+"))
 
-        return cls(behaviour=b, reads_before_write=int(r[1:]), writes=int(w[1:]),
-                   provenance=s(p[1:]), phenomena=s(f[1:]), history=h[1:],
-                   multi_app=m[1:] == "1", ask_kind=None if a[1:] == "-" else a[1:],
-                   empty_kind=None if e[1:] == "-" else e[1:])
+        return cls(
+            behaviour=b,
+            reads_before_write=int(r[1:]),
+            writes=int(w[1:]),
+            provenance=s(p[1:]),
+            phenomena=s(f[1:]),
+            history=h[1:],
+            multi_app=m[1:] == "1",
+            ask_kind=None if a[1:] == "-" else a[1:],
+            empty_kind=None if e[1:] == "-" else e[1:],
+        )
 
 
 def largest_remainder(weights: dict[str, float], n: int) -> dict[str, int]:
@@ -73,7 +82,9 @@ def _act_reads(rng: np.random.Generator, n: int, frac2: float) -> list[int]:
     return [out[i] for i in rng.permutation(n)]
 
 
-def _provenance(rng: np.random.Generator, cells: list[dict], quotas: dict[str, float]) -> None:
+def _provenance(
+    rng: np.random.Generator, cells: list[dict], quotas: dict[str, float]
+) -> None:
 
     classes = _spread(rng, largest_remainder(quotas, len(cells)))
     reading = [i for i, c in enumerate(cells) if c["reads"] >= 1]
@@ -94,7 +105,11 @@ def _provenance(rng: np.random.Generator, cells: list[dict], quotas: dict[str, f
 def quota_table(cfg: Any, total: int | None = None) -> dict[Cell, int]:
 
     c2 = cfg.cases.c2
-    total = c2.apps * c2.worlds_per_app * c2.blueprints_per_world if total is None else total
+    total = (
+        c2.apps * c2.worlds_per_app * c2.blueprints_per_world
+        if total is None
+        else total
+    )
     rng = np.random.default_rng(cfg.run.seed)
     beh = largest_remainder(_behaviours(c2), total)
     cells: list[dict] = []
@@ -108,7 +123,11 @@ def quota_table(cfg: Any, total: int | None = None) -> dict[Cell, int]:
     for _ in range(beh["read_only"]):
         add("read_only", int(rng.choice([1, 2, 3], p=[0.5, 0.35, 0.15])))
     for kind in _spread(rng, largest_remainder(c2.ask_kinds, beh["ask"])):
-        reads = int(rng.choice([0, 1])) if kind == "missing_value" else int(rng.choice([1, 2], p=[0.7, 0.3]))
+        reads = (
+            int(rng.choice([0, 1]))
+            if kind == "missing_value"
+            else int(rng.choice([1, 2], p=[0.7, 0.3]))
+        )
         add("ask", reads, ask_kind=kind)
     for kind in _spread(rng, largest_remainder(c2.empty_kinds, beh["empty"])):
         add("empty", 0, empty_kind=kind)
@@ -127,10 +146,20 @@ def quota_table(cfg: Any, total: int | None = None) -> dict[Cell, int]:
     for c in order:
         if c["behaviour"] == "act" and {"N1", "N2", "N3"} & c["phenomena"]:
             c["writes"] = 3 if "N1" in c["phenomena"] and rng.random() < 0.3 else 2
-    table = Counter(Cell(behaviour=c["behaviour"], reads_before_write=c["reads"], writes=c["writes"],
-                         provenance=frozenset(c["provenance"]), phenomena=frozenset(c["phenomena"]),
-                         history=c["history"], multi_app=c["multi_app"], ask_kind=c["ask_kind"],
-                         empty_kind=c["empty_kind"]) for c in order)
+    table = Counter(
+        Cell(
+            behaviour=c["behaviour"],
+            reads_before_write=c["reads"],
+            writes=c["writes"],
+            provenance=frozenset(c["provenance"]),
+            phenomena=frozenset(c["phenomena"]),
+            history=c["history"],
+            multi_app=c["multi_app"],
+            ask_kind=c["ask_kind"],
+            empty_kind=c["empty_kind"],
+        )
+        for c in order
+    )
     return dict(table)
 
 
@@ -148,7 +177,10 @@ def describe(cell: Cell, phenomena: Sequence[str] | None = None) -> dict:
         "reads_before_write": cell.reads_before_write,
         "writes": cell.writes,
         "required_write_value_sources": sorted(cell.provenance),
-        "phenomena": {p: PHENOMENA.get(p, p) for p in sorted(phenomena if phenomena is not None else cell.phenomena)},
+        "phenomena": {
+            p: PHENOMENA.get(p, p)
+            for p in sorted(phenomena if phenomena is not None else cell.phenomena)
+        },
         "history": cell.history,
         "multi_app": cell.multi_app,
         "ask_kind": cell.ask_kind,

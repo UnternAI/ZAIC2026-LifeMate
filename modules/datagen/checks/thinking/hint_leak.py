@@ -18,7 +18,9 @@ VI_N = 6
 
 def _tokens(text: str) -> list[str]:
     text = unicodedata.normalize("NFC", COPIED.sub(" ", text or "")).lower()
-    return [w for w in WORD.findall(text) if len(w) > 1]
+    return [
+        w for w in WORD.findall(text) if len(w) > 1
+    ]
 
 
 def _ngrams(tokens: list[str]) -> set[tuple[str, ...]]:
@@ -34,10 +36,13 @@ def _ngrams(tokens: list[str]) -> set[tuple[str, ...]]:
             cur.append(t)
     runs.append(cur)
     for en in runs:
-        out |= {tuple(en[i:i + 3]) for i in range(len(en) - 2)}
+        out |= {tuple(en[i : i + 3]) for i in range(len(en) - 2)}
     vi_run = [t for t in tokens if t not in STOP_VI and t not in STOP_EN]
-    out |= {tuple(vi_run[i:i + VI_N]) for i in range(len(vi_run) - VI_N + 1)
-            if sum(bool(VI_CHAR.search(w)) for w in vi_run[i:i + VI_N]) >= 2}
+    out |= {
+        tuple(vi_run[i : i + VI_N])
+        for i in range(len(vi_run) - VI_N + 1)
+        if sum(bool(VI_CHAR.search(w)) for w in vi_run[i : i + VI_N]) >= 2
+    }
     return out - GENERIC
 
 
@@ -68,15 +73,24 @@ def _reasoning_tokens(reasoning: str, visible: str) -> list[str]:
         return _tokens(reasoning)
     vis = " ".join(unicodedata.normalize("NFC", visible).lower().split())
 
+
     text = unicodedata.normalize("NFC", COPIED.sub(keep, reasoning or "")).lower()
     return [w for w in WORD.findall(text) if len(w) > 1]
 
 
-def check_hint_leak(reasoning: str, visible: str = "", hints: tuple[str, ...] | None = None) -> HintLeakCheck:
+def check_hint_leak(
+    reasoning: str, visible: str = "", hints: tuple[str, ...] | None = None
+) -> HintLeakCheck:
     hints = hints if hints is not None else known_hints()
-    shared = (_ngrams(_reasoning_tokens(reasoning, visible)) & hint_ngrams(tuple(hints))) - _ngrams(_tokens(visible))
+    shared = (
+        _ngrams(_reasoning_tokens(reasoning, visible)) & hint_ngrams(tuple(hints))
+    ) - _ngrams(_tokens(visible))
     if shared:
         sample = sorted(shared)[:3]
-        return HintLeakCheck(CRITERION, ThinkingStatus.FAIL,
-                             "thinking reuses hint wording: " + "; ".join(" ".join(s) for s in sample), tuple(sorted(shared)))
+        return HintLeakCheck(
+            CRITERION,
+            ThinkingStatus.FAIL,
+            "thinking reuses hint wording: " + "; ".join(" ".join(s) for s in sample),
+            tuple(sorted(shared)),
+        )
     return HintLeakCheck(CRITERION, ThinkingStatus.PASS, "no hint wording")

@@ -1,11 +1,25 @@
 from __future__ import annotations
 
-from typing import Any; from typing import Callable; from typing import Sequence
+from typing import Any
+from typing import Callable
+from typing import Sequence
 
-from modules.datagen.contracts.native import Disposition; from modules.datagen.contracts.native import GateResult; from modules.datagen.contracts.native import RejectKind
-from modules.datagen.checks.episode import GateCtx; from modules.datagen.checks.episode import TurnCtx; from modules.datagen.checks.episode import unknown
-import modules.datagen.checks.episode.calc as calc; import modules.datagen.checks.episode.construct as construct; import modules.datagen.checks.episode.episode as episode; import modules.datagen.checks.episode.neardup as neardup; import modules.datagen.checks.episode.provenance as provenance; from modules.datagen.checks.episode import reference; import modules.datagen.checks.episode.request as request; import modules.datagen.checks.episode.thinking as thinking
-from modules.datagen.contracts.episodes.work import Behaviour; from modules.datagen.contracts.episodes.work import CaseKind
+from modules.datagen.contracts.native import Disposition
+from modules.datagen.contracts.native import GateResult
+from modules.datagen.contracts.native import RejectKind
+from modules.datagen.checks.episode import GateCtx
+from modules.datagen.checks.episode import TurnCtx
+from modules.datagen.checks.episode import unknown
+import modules.datagen.checks.episode.calc as calc
+import modules.datagen.checks.episode.construct as construct
+import modules.datagen.checks.episode.episode as episode
+import modules.datagen.checks.episode.neardup as neardup
+import modules.datagen.checks.episode.provenance as provenance
+from modules.datagen.checks.episode import reference
+import modules.datagen.checks.episode.request as request
+import modules.datagen.checks.episode.thinking as thinking
+from modules.datagen.contracts.episodes.work import Behaviour
+from modules.datagen.contracts.episodes.work import CaseKind
 
 EpisodeGate = Callable[[Any, Any, GateCtx], GateResult]
 TurnGate = Callable[[TurnCtx, Any], GateResult]
@@ -18,9 +32,27 @@ RENDER = ("REPLAY_HASH", "ROW_TOKENS", "RENDER_PIN")
 REQUEST = ("MUST_SAY", "MUST_NOT_SAY", "REQ_STYLE", "NEAR_DUP")
 ASR = ("ASR_SURVIVAL", "BLOCK_FORMAT")
 BY_BEHAVIOUR: dict[str, tuple[str, ...]] = {
-    "act": ("TERMINAL", "STATE_HASH", "LB_SCORE", "WRITE_MATCH", "NO_EXTRA_WRITE", "NO_NOOP", "EXTRA_READS",
-            "EXTRA_WRITE_ARGS", "NO_SCHEMA_REJECT_WRITE", "PROVENANCE", "CLOSING"),
-    "read_only": ("TERMINAL", "STATE_HASH", "LB_SCORE", "NO_WRITE", "READ_COVER", "EXTRA_READS"),
+    "act": (
+        "TERMINAL",
+        "STATE_HASH",
+        "LB_SCORE",
+        "WRITE_MATCH",
+        "NO_EXTRA_WRITE",
+        "NO_NOOP",
+        "EXTRA_READS",
+        "EXTRA_WRITE_ARGS",
+        "NO_SCHEMA_REJECT_WRITE",
+        "PROVENANCE",
+        "CLOSING",
+    ),
+    "read_only": (
+        "TERMINAL",
+        "STATE_HASH",
+        "LB_SCORE",
+        "NO_WRITE",
+        "READ_COVER",
+        "EXTRA_READS",
+    ),
     "ask": ("TERMINAL", "ASK_SHAPE", "CRITIC_AGREE"),
     "empty": ("TERMINAL", "EMPTY_SHAPE", "CRITIC_AGREE"),
 }
@@ -41,29 +73,56 @@ def _required(kind: str, behaviour: str) -> tuple[str, ...]:
     return tuple(names)
 
 
-REQUIRED: dict[tuple[CaseKind, Behaviour], tuple[str, ...]] = {(k, b): _required(k, b) for k in KINDS for b in BEHAVIOURS}
+REQUIRED: dict[tuple[CaseKind, Behaviour], tuple[str, ...]] = {
+    (k, b): _required(k, b) for k in KINDS for b in BEHAVIOURS
+}
 
 GATES: dict[str, EpisodeGate] = {
-    "SERVED_MODEL": episode.served_model_gate, "FINISH": episode.finish_gate, "ONE_CALL": episode.one_call_gate,
-    "TERMINAL": episode.terminal_gate, "STATE_HASH": episode.state_hash_gate, "LB_SCORE": episode.lb_score_gate,
-    "WRITE_MATCH": episode.write_match_gate, "NO_EXTRA_WRITE": episode.no_extra_write_gate,
-    "NO_NOOP": episode.no_noop_gate, "EXTRA_READS": episode.extra_reads_gate,
-    "EXTRA_WRITE_ARGS": episode.extra_write_args_gate, "NO_SCHEMA_REJECT_WRITE": episode.no_schema_reject_write_gate,
-    "XREF_VISIBLE": episode.xref_visible_gate, "FUTURE_EVIDENCE": episode.future_evidence_gate,
-    "ASK_SHAPE": episode.ask_shape_gate, "EMPTY_SHAPE": episode.empty_shape_gate, "NO_WRITE": episode.no_write_gate,
-    "READ_COVER": episode.read_cover_gate, "REPLAY_HASH": episode.replay_hash_gate, "ROW_TOKENS": episode.row_tokens_gate,
-    "RENDER_PIN": episode.render_pin_gate, "DENYLIST": construct.denylist_gate,
-    "CONSTRUCTION_ASK": construct.construction_ask_gate, "CONSTRUCTION_EMPTY": construct.construction_empty_gate,
-    "CRITIC_AGREE": construct.critic_agree_gate, "PROVENANCE": provenance.provenance_gate, "CALC": calc.calc_gate,
-    "CLOSING": thinking.closing_gate, "NO_GOLD_LEAK": thinking.no_gold_leak_gate,
-    "MUST_SAY": request.must_say_gate, "MUST_NOT_SAY": request.must_not_say_gate, "REQ_STYLE": request.req_style_gate,
+    "SERVED_MODEL": episode.served_model_gate,
+    "FINISH": episode.finish_gate,
+    "ONE_CALL": episode.one_call_gate,
+    "TERMINAL": episode.terminal_gate,
+    "STATE_HASH": episode.state_hash_gate,
+    "LB_SCORE": episode.lb_score_gate,
+    "WRITE_MATCH": episode.write_match_gate,
+    "NO_EXTRA_WRITE": episode.no_extra_write_gate,
+    "NO_NOOP": episode.no_noop_gate,
+    "EXTRA_READS": episode.extra_reads_gate,
+    "EXTRA_WRITE_ARGS": episode.extra_write_args_gate,
+    "NO_SCHEMA_REJECT_WRITE": episode.no_schema_reject_write_gate,
+    "XREF_VISIBLE": episode.xref_visible_gate,
+    "FUTURE_EVIDENCE": episode.future_evidence_gate,
+    "ASK_SHAPE": episode.ask_shape_gate,
+    "EMPTY_SHAPE": episode.empty_shape_gate,
+    "NO_WRITE": episode.no_write_gate,
+    "READ_COVER": episode.read_cover_gate,
+    "REPLAY_HASH": episode.replay_hash_gate,
+    "ROW_TOKENS": episode.row_tokens_gate,
+    "RENDER_PIN": episode.render_pin_gate,
+    "DENYLIST": construct.denylist_gate,
+    "CONSTRUCTION_ASK": construct.construction_ask_gate,
+    "CONSTRUCTION_EMPTY": construct.construction_empty_gate,
+    "CRITIC_AGREE": construct.critic_agree_gate,
+    "PROVENANCE": provenance.provenance_gate,
+    "CALC": calc.calc_gate,
+    "CLOSING": thinking.closing_gate,
+    "NO_GOLD_LEAK": thinking.no_gold_leak_gate,
+    "MUST_SAY": request.must_say_gate,
+    "MUST_NOT_SAY": request.must_not_say_gate,
+    "REQ_STYLE": request.req_style_gate,
     "NEAR_DUP": neardup.near_dup_gate,
     reference.NAME: reference.reference_match_gate,
     **{n: thinking.rollout_gate(n) for n in thinking.CORES},
 }
 
 
-ASK_WRITES = ("EXTRA_WRITE_ARGS", "NO_NOOP", "NO_SCHEMA_REJECT_WRITE", "PROVENANCE", "EXTRA_READS")
+ASK_WRITES = (
+    "EXTRA_WRITE_ARGS",
+    "NO_NOOP",
+    "NO_SCHEMA_REJECT_WRITE",
+    "PROVENANCE",
+    "EXTRA_READS",
+)
 
 
 CONDITIONAL: dict[str, tuple[tuple[str, ...], Callable[[Any, Any, GateCtx], bool]]] = {
@@ -73,24 +132,36 @@ CONDITIONAL: dict[str, tuple[tuple[str, ...], Callable[[Any, Any, GateCtx], bool
     **{name: (("ask",), episode.gold_writes) for name in ASK_WRITES},
 }
 
-TURN_LEVEL = frozenset({*thinking.TURN_GATE_NAMES, "FINISH", "TOOL_KNOWN", "SCHEMA_VALID", "XREF_VISIBLE"})
+TURN_LEVEL = frozenset(
+    {*thinking.TURN_GATE_NAMES, "FINISH", "TOOL_KNOWN", "SCHEMA_VALID", "XREF_VISIBLE"}
+)
 
 
 def turn_gates() -> tuple[TurnGate, ...]:
 
-    return (episode.turn_finish, episode.turn_tool_known, episode.turn_schema_valid, episode.turn_xref_visible,
-            *(thinking.turn_gate(n) for n in thinking.TURN_GATE_NAMES))
+    return (
+        episode.turn_finish,
+        episode.turn_tool_known,
+        episode.turn_schema_valid,
+        episode.turn_xref_visible,
+        *(thinking.turn_gate(n) for n in thinking.TURN_GATE_NAMES),
+    )
 
 
-def required_for(kind: CaseKind, behaviour: Behaviour, *, track: str = "text") -> tuple[str, ...]:
+def required_for(
+    kind: CaseKind, behaviour: Behaviour, *, track: str = "text"
+) -> tuple[str, ...]:
 
     return REQUIRED[(kind, behaviour)] + (ASR if track == "asr" else ())
 
 
 def conditional_gates(case: Any, rollout: Any, ctx: GateCtx) -> list[str]:
 
-    return [name for name, (behaviours, applies) in CONDITIONAL.items()
-            if case.gold.behaviour in behaviours and applies(case, rollout, ctx)]
+    return [
+        name
+        for name, (behaviours, applies) in CONDITIONAL.items()
+        if case.gold.behaviour in behaviours and applies(case, rollout, ctx)
+    ]
 
 
 def evaluate(case: Any, rollout: Any, ctx: GateCtx) -> list[GateResult]:
@@ -99,7 +170,11 @@ def evaluate(case: Any, rollout: Any, ctx: GateCtx) -> list[GateResult]:
     try:
         names += [n for n in conditional_gates(case, rollout, ctx) if n not in names]
     except Exception as e:
-        return [unknown(ctx, "CONDITIONAL", f"exception:{type(e).__name__}", conditional_gates)]
+        return [
+            unknown(
+                ctx, "CONDITIONAL", f"exception:{type(e).__name__}", conditional_gates
+            )
+        ]
     results: list[GateResult] = []
     for name in names:
         fn = GATES.get(name)
@@ -108,17 +183,28 @@ def evaluate(case: Any, rollout: Any, ctx: GateCtx) -> list[GateResult]:
         try:
             results.append(fn(case, rollout, ctx) if fn else ctx.external[name])
         except Exception as e:
-            results.append(unknown(ctx, name, f"exception:{type(e).__name__}", fn or evaluate))
+            results.append(
+                unknown(ctx, name, f"exception:{type(e).__name__}", fn or evaluate)
+            )
     return results
 
 
-def verdict(results: Sequence[GateResult], required: Sequence[str]) -> tuple[Disposition, RejectKind | None, list[str]]:
+def verdict(
+    results: Sequence[GateResult], required: Sequence[str]
+) -> tuple[Disposition, RejectKind | None, list[str]]:
 
-    fails = [f"{r.name}:{c}" for r in results if r.status == "fail" for c in r.reason_codes]
+    fails = [
+        f"{r.name}:{c}" for r in results if r.status == "fail" for c in r.reason_codes
+    ]
     if fails:
         return "rejected", "fail", fails
     ran = {r.name for r in results}
-    reasons = [f"{r.name}:{c}" for r in results if r.status == "unknown" for c in r.reason_codes]
+    reasons = [
+        f"{r.name}:{c}"
+        for r in results
+        if r.status == "unknown"
+        for c in r.reason_codes
+    ]
     reasons += [f"{n}:not_run" for n in required if n not in ran]
     if reasons:
         return "rejected", "unknown", reasons

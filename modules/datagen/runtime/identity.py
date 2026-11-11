@@ -7,7 +7,9 @@ import numpy as np
 
 def plan_id(recipe_digest: str, case: str, cell_key: str, idx: int) -> str:
 
-    return hashlib.sha1(f"{recipe_digest}|{case}|{cell_key}|{idx}".encode()).hexdigest()[:20]
+    return hashlib.sha1(
+        f"{recipe_digest}|{case}|{cell_key}|{idx}".encode()
+    ).hexdigest()[:20]
 
 
 def attempt_id(plan_id: str, track: str, rung: int, k: int) -> str:

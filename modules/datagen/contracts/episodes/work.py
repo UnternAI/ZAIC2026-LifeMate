@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import dataclasses
 from dataclasses import dataclass
-from typing import TYPE_CHECKING; from typing import Literal; from typing import Protocol
+from typing import TYPE_CHECKING
+from typing import Literal
+from typing import Protocol
 
 from modules.datagen.contracts.native import canonical_hash
 
@@ -10,7 +12,9 @@ if TYPE_CHECKING:
     from modules.datagen.runtime.providers.base import TokenUsage
 
 Track = Literal["text", "asr"]
-Behaviour = Literal["act", "read_only", "ask", "empty"]
+Behaviour = Literal[
+    "act", "read_only", "ask", "empty"
+]
 CaseKind = Literal["c1", "c2", "c3", "c4", "c5"]
 ASK_TOOL = "sys.ask_missing_info"
 DEV_SYNTH = "dev_synth"
@@ -31,7 +35,9 @@ class PublicSession:
     case_id: str
     context: dict
     catalog: dict
-    history: tuple[dict, ...]
+    history: tuple[
+        dict, ...
+    ]
     utterance: Utterance
 
     def to_item(self) -> dict:
@@ -46,14 +52,26 @@ class PublicSession:
 
     def texts(self, track: Track) -> dict[str, str]:
 
-        user_turns = [(t["audio"], t.get("audio_text", "")) for t in self.history if t.get("role") == "user"]
+        user_turns = [
+            (t["audio"], t.get("audio_text", ""))
+            for t in self.history
+            if t.get("role") == "user"
+        ]
         if track == "asr":
             if self.utterance.block is None:
-                raise ValueError(f"{self.case_id}: asr track needs a <user_speech> block")
+                raise ValueError(
+                    f"{self.case_id}: asr track needs a <user_speech> block"
+                )
             if len(self.utterance.history_blocks) != len(user_turns):
-                raise ValueError(f"{self.case_id}: {len(user_turns)} history user turns, "
-                                 f"{len(self.utterance.history_blocks)} blocks")
-            out = {a: b for (a, _), b in zip(user_turns, self.utterance.history_blocks) if b is not None}
+                raise ValueError(
+                    f"{self.case_id}: {len(user_turns)} history user turns, "
+                    f"{len(self.utterance.history_blocks)} blocks"
+                )
+            out = {
+                a: b
+                for (a, _), b in zip(user_turns, self.utterance.history_blocks)
+                if b is not None
+            }
             return {**out, self.utterance.audio: self.utterance.block}
         from modules.agent.v75.spoken import to_spoken
 
@@ -98,7 +116,9 @@ class CaseSpec:
     public: PublicSession
     gold: Gold
     env: EnvSpec
-    author_sha: str | None
+    author_sha: (
+        str | None
+    )
     tags: frozenset[str] = frozenset()
 
     def case_hash(self) -> str:
@@ -109,7 +129,9 @@ class CaseSpec:
 class LiveEnv(Protocol):
 
 
-    def validate(self, name: str, arguments: dict | None = None) -> dict: ...
+    def validate(
+        self, name: str, arguments: dict | None = None
+    ) -> dict: ...
     def call(self, name: str, arguments: dict | None = None) -> dict: ...
     def get_tool_calls(self) -> list[dict]: ...
     def get_state_hash(self) -> str: ...
@@ -130,7 +152,9 @@ class Turn:
     round: int
     capture_sha1: str
     request_sha256: str | None
-    raw_message: dict | None
+    raw_message: (
+        dict | None
+    )
     reasoning: str | None
     note: str | None
     thinking_source: Literal["teacher_inline", "teacher_plan", "student", "none"]

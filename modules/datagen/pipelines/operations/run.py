@@ -4,12 +4,14 @@ import argparse
 import asyncio
 import json
 import os
-from datetime import datetime; from datetime import timezone
+from datetime import datetime
+from datetime import timezone
 from decimal import Decimal
 from pathlib import Path
 import sys
 from collections.abc import Sequence
-from typing import TYPE_CHECKING; from typing import Any
+from typing import TYPE_CHECKING
+from typing import Any
 
 from modules.datagen.pipelines.operations import config_from_args
 
@@ -51,8 +53,11 @@ def hour_caps(cfg: Config) -> dict[str, Any]:
 
     from modules.datagen.runtime.storage.episode_store.db import HourCap
 
-    return {name: HourCap(cfg.budget.kimi_modal_hours, p.timeout_s) for name, p in cfg.providers.items()
-            if p.adapter == "kimi_modal"}
+    return {
+        name: HourCap(cfg.budget.kimi_modal_hours, p.timeout_s)
+        for name, p in cfg.providers.items()
+        if p.adapter == "kimi_modal"
+    }
 
 
 def load_denylist(cfg: Config) -> Any:
@@ -81,24 +86,28 @@ def asr_channels(cfg: Config) -> dict[str, Any]:
     out: dict[str, Any] = {}
     if cfg.asr.oof_block_cache:
         from modules.datagen.sources.asr.channels import CacheChannel
+
         p = Path(cfg.asr.oof_block_cache)
         out["cache"] = CacheChannel(p if p.is_absolute() else REPO / p)
     if cfg.asr.noise_model:
         from modules.datagen.sources.asr.channels import NoiseChannel
         from modules.datagen.sources.asr.noise_fit import NoiseModel
+
         p = Path(cfg.asr.noise_model)
         out["noise"] = NoiseChannel(NoiseModel.load(p if p.is_absolute() else REPO / p))
     return out
 
 
-def plan_sources(ctx: RunCtx, kinds: list[str], *, pilot: int | None, packets: Path | None):
+def plan_sources(
+    ctx: RunCtx, kinds: list[str], *, pilot: int | None, packets: Path | None
+):
 
     from modules.datagen.sources.synthetic import make_source
 
     sources = [make_source(kind, ctx.cfg, packets=packets) for kind in kinds]
 
     for src in sources:
-        if hasattr(src, 'configure'):
+        if hasattr(src, "configure"):
             src.configure(ctx)
         ctx.ledger.plan(src.plan(ctx, pilot))
     return sources

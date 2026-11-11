@@ -2,19 +2,31 @@ from __future__ import annotations
 
 import inspect
 import json
-from collections.abc import Awaitable; from collections.abc import Callable; from collections.abc import Sequence
-from dataclasses import dataclass; from dataclasses import field
-from typing import TYPE_CHECKING; from typing import Any; from typing import TypedDict
+from collections.abc import Awaitable
+from collections.abc import Callable
+from collections.abc import Sequence
+from dataclasses import dataclass
+from dataclasses import field
+from typing import TYPE_CHECKING
+from typing import Any
+from typing import TypedDict
 
-from langgraph.graph import END; from langgraph.graph import START; from langgraph.graph import StateGraph
-from pydantic import BaseModel; from pydantic import ValidationError
+from langgraph.graph import END
+from langgraph.graph import START
+from langgraph.graph import StateGraph
+from pydantic import BaseModel
+from pydantic import ValidationError
 
 from modules.datagen.contracts.native import Contract
 from modules.datagen.runtime.episode.backends import send
 from modules.datagen.sources.curriculum.blueprint import FeedbackIssue
 from modules.datagen.runtime.providers.base import ChatRequest
 from modules.datagen.agents.native import load_prompt
-from modules.datagen.contracts.episodes.gen import AppSpecGen; from modules.datagen.contracts.episodes.gen import BlueprintGen; from modules.datagen.contracts.episodes.gen import RequestGen; from modules.datagen.contracts.episodes.gen import RestyleGen; from modules.datagen.contracts.episodes.gen import WorldGen
+from modules.datagen.contracts.episodes.gen import AppSpecGen
+from modules.datagen.contracts.episodes.gen import BlueprintGen
+from modules.datagen.contracts.episodes.gen import RequestGen
+from modules.datagen.contracts.episodes.gen import RestyleGen
+from modules.datagen.contracts.episodes.gen import WorldGen
 
 if TYPE_CHECKING:
     from langgraph.graph.state import CompiledStateGraph
@@ -22,7 +34,8 @@ if TYPE_CHECKING:
     from modules.datagen.pipelines.native.runner import RunCtx
     from modules.datagen.sources.curriculum.blueprint import Blueprint
     from modules.datagen.sources.curriculum.cells import Cell
-    from modules.datagen.world.appspec import AppSpec; from modules.datagen.world.appspec import StyleKnobs
+    from modules.datagen.world.appspec import AppSpec
+    from modules.datagen.world.appspec import StyleKnobs
     from modules.datagen.world.rename import RenameMap
     from modules.datagen.world.state import WorldSpec
 
@@ -62,12 +75,19 @@ class WriterCtx:
 
 
 def _apps_view(apps: Sequence[AppSpec]) -> list[dict]:
-    return [{"catalog": a.catalog_entry(), "collections": [c.model_dump(mode="json") for c in a.collections],
-             "tool_effects": {t.name: t.effect.model_dump(mode="json") for t in a.tools}}
-            for a in apps]
+    return [
+        {
+            "catalog": a.catalog_entry(),
+            "collections": [c.model_dump(mode="json") for c in a.collections],
+            "tool_effects": {t.name: t.effect.model_dump(mode="json") for t in a.tools},
+        }
+        for a in apps
+    ]
 
 
-async def restyle(entry: dict, rmap: RenameMap, ctx: WriterCtx, feedback: Sequence[FeedbackIssue] = ()) -> RestyleGen:
+async def restyle(
+    entry: dict, rmap: RenameMap, ctx: WriterCtx, feedback: Sequence[FeedbackIssue] = ()
+) -> RestyleGen:
 
     packet = {"app": entry}
     return await ask_json(ctx, RestyleGen, "restyle", packet, feedback, role="restyle")
@@ -93,7 +113,9 @@ Write = Callable[[Sequence[FeedbackIssue]], Awaitable[Any]]
 Check = Callable[[Any], "list[FeedbackIssue] | Awaitable[list[FeedbackIssue]]"]
 
 
-def build_author_graph(write: Write, check: Check, *, max_rounds: int = 3) -> CompiledStateGraph:
+def build_author_graph(
+    write: Write, check: Check, *, max_rounds: int = 3
+) -> CompiledStateGraph:
 
 
     async def write_node(s: AuthorState) -> dict:
@@ -123,8 +145,13 @@ def build_author_graph(write: Write, check: Check, *, max_rounds: int = 3) -> Co
         return {"status": "give_up"}
 
     g = StateGraph(AuthorState)
-    for name, fn in (("write", write_node), ("check", check_node), ("repair", repair), ("done", done),
-                     ("give_up", give_up)):
+    for name, fn in (
+        ("write", write_node),
+        ("check", check_node),
+        ("repair", repair),
+        ("done", done),
+        ("give_up", give_up),
+    ):
         g.add_node(name, fn)
     g.add_edge(START, "write")
     g.add_edge("write", "check")
@@ -135,9 +162,18 @@ def build_author_graph(write: Write, check: Check, *, max_rounds: int = 3) -> Co
     return g.compile()
 
 
-async def run_author(write: Write, check: Check, *, max_rounds: int = 3) -> AuthorResult:
+async def run_author(
+    write: Write, check: Check, *, max_rounds: int = 3
+) -> AuthorResult:
 
     graph = build_author_graph(write, check, max_rounds=max_rounds)
-    s = await graph.ainvoke({"round": 0, "feedback": [], "out": None, "issues": [], "status": None},
-                            config={"recursion_limit": 6 * (max_rounds + 2)})
-    return AuthorResult(ok=s["status"] == "done", out=s["out"], issues=tuple(s["issues"]), rounds=s["round"])
+    s = await graph.ainvoke(
+        {"round": 0, "feedback": [], "out": None, "issues": [], "status": None},
+        config={"recursion_limit": 6 * (max_rounds + 2)},
+    )
+    return AuthorResult(
+        ok=s["status"] == "done",
+        out=s["out"],
+        issues=tuple(s["issues"]),
+        rounds=s["round"],
+    )

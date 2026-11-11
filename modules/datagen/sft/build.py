@@ -7,7 +7,10 @@ import random
 import re
 from pathlib import Path
 
-from modules.datagen.sft.rows import last_user_span; from modules.datagen.sft.rows import source_of; from modules.datagen.sft.rows import split; from modules.datagen.sft.rows import step_of
+from modules.datagen.sft.rows import last_user_span
+from modules.datagen.sft.rows import source_of
+from modules.datagen.sft.rows import split
+from modules.datagen.sft.rows import step_of
 
 
 Key = tuple
@@ -19,14 +22,18 @@ def jl(p: Path):
 
 
 def row_hash(row: dict) -> str:
-    return hashlib.sha256(json.dumps(row["segments"], ensure_ascii=False).encode()).hexdigest()
+    return hashlib.sha256(
+        json.dumps(row["segments"], ensure_ascii=False).encode()
+    ).hexdigest()
 
 
 def prompt_key(prompt: str) -> str:
     return hashlib.sha256(prompt.encode()).hexdigest()
 
 
-def load_layers(dirs: list[Path], priority: dict[str, int]) -> dict[Key, tuple[str, dict]]:
+def load_layers(
+    dirs: list[Path], priority: dict[str, int]
+) -> dict[Key, tuple[str, dict]]:
     out: dict[Key, tuple[str, dict]] = {}
     for d in dirs:
         for key, (packet, r) in load_layer(d, priority).items():
@@ -42,7 +49,12 @@ def write_rows(rows: list[dict], out: Path, seed: int) -> str:
     h = hashlib.sha256()
     with open(out, "w", encoding="utf-8", newline="\n") as f:
         for r in rows:
-            line = json.dumps({"id": r["id"], "segments": r["segments"]}, ensure_ascii=False) + "\n"
+            line = (
+                json.dumps(
+                    {"id": r["id"], "segments": r["segments"]}, ensure_ascii=False
+                )
+                + "\n"
+            )
             f.write(line)
             h.update(line.encode("utf-8"))
     return h.hexdigest()

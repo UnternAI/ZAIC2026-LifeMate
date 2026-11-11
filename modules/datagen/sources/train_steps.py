@@ -7,9 +7,11 @@ import zipfile
 from pathlib import Path
 
 from common.env import load_samples
-from modules.agent.v75 import V75Agent; from modules.agent.v75 import V75Config
+from modules.agent.v75 import V75Agent
+from modules.agent.v75 import V75Config
 from modules.agent.v75.agent import user_audio_paths
-from modules.agent.v75.local_eval import cache_lookup; from modules.agent.v75.local_eval import load_asr_cache
+from modules.agent.v75.local_eval import cache_lookup
+from modules.agent.v75.local_eval import load_asr_cache
 from modules.agent.v75.prompt import dump_result
 from modules.agent.v75.spoken import to_spoken
 
@@ -44,6 +46,10 @@ def user_texts(x: dict) -> dict[str, str]:
 
 
 def new_agent() -> V75Agent:
-    agent = V75Agent(V75Config(asr_post=(), speech_placebo=False), llm=_Renderer(), transcriber=lambda s: {})
+    agent = V75Agent(
+        V75Config(asr_post=(), speech_placebo=False),
+        llm=_Renderer(),
+        transcriber=lambda s: {},
+    )
     agent.setup("train")
     return agent

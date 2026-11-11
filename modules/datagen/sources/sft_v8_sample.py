@@ -13,7 +13,10 @@ DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
 def stratum(r: dict) -> tuple[str, str]:
-    return (r["source"] + ("/" + r["input"] if r["source"] == "train" else ""), r["kind"])
+    return (
+        r["source"] + ("/" + r["input"] if r["source"] == "train" else ""),
+        r["kind"],
+    )
 
 
 def tags(r: dict) -> set[str]:

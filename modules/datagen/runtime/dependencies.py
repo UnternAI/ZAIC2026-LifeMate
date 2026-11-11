@@ -33,8 +33,13 @@ class PinSet:
 
 def _resolve_path(value: str) -> Path:
     rel = PurePosixPath(value)
-    if (rel.is_absolute() or not rel.parts or ".." in rel.parts or "\\" in value
-            or any(part.endswith("_environment") for part in rel.parts)):
+    if (
+        rel.is_absolute()
+        or not rel.parts
+        or ".." in rel.parts
+        or "\\" in value
+        or any(part.endswith("_environment") for part in rel.parts)
+    ):
         raise PinError("unsafe maintained dependency path")
     path = REPO
     for part in rel.parts:
@@ -46,7 +51,9 @@ def _resolve_path(value: str) -> Path:
 
 def load_pins(path: Path = PINS_PATH) -> PinSet:
     doc = json.loads(Path(path).read_text(encoding="utf-8"))
-    if set(doc) != {"source_revision", "files"} or not isinstance(doc["source_revision"], str):
+    if set(doc) != {"source_revision", "files"} or not isinstance(
+        doc["source_revision"], str
+    ):
         raise PinError("unsupported dependency manifest")
     files = tuple(PinFile(**item) for item in doc["files"])
     if not files or len({item.path for item in files}) != len(files):

@@ -9,17 +9,32 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
-from modules.datagen.sources.kinds import classify_source; from modules.datagen.sources.kinds import split_sft_row
+from modules.datagen.sources.kinds import classify_source
+from modules.datagen.sources.kinds import split_sft_row
 
 
 _TOKEN = re.compile(r"[\w]+(?:-[\w]+)*", re.UNICODE)
-_NAME_KEY = re.compile(r"^(?:name|title|full_name|display_name|name_vi)$|_(?:name|title)$")
+_NAME_KEY = re.compile(
+    r"^(?:name|title|full_name|display_name|name_vi)$|_(?:name|title)$"
+)
 
 
-_NOT_NAME = frozenset({
-    "assignee", "city", "address", "note", "description", "body", "content",
-    "text", "subject", "email", "status", "message",
-})
+_NOT_NAME = frozenset(
+    {
+        "assignee",
+        "city",
+        "address",
+        "note",
+        "description",
+        "body",
+        "content",
+        "text",
+        "subject",
+        "email",
+        "status",
+        "message",
+    }
+)
 _ENV_MARK = "_" + "environment"
 _BANNED_PARTS = frozenset({"public" + "_test", "private" + "_test"})
 
@@ -97,7 +112,7 @@ def text_contains_phrase(text: str, phrase: str) -> bool:
     hay = tokens(text)
     width = len(needle)
     for index in range(len(hay) - width + 1):
-        if hay[index:index + width] != needle:
+        if hay[index : index + width] != needle:
             continue
         nxt = hay[index + width] if index + width < len(hay) else None
         if nxt is not None and nxt not in _FOLLOW_OK:
@@ -134,11 +149,14 @@ def bind_numbers(text: str) -> tuple[NumberBinding, ...]:
         spans.append((match.start(), match.end(), number, unit))
     words: list[tuple[int, str]] = []
     for match in _TOKEN.finditer(text or ""):
-        if any(match.start() < end and match.end() > start for start, end, _, _ in spans):
+        if any(
+            match.start() < end and match.end() > start for start, end, _, _ in spans
+        ):
             continue
         words.append((match.start(), match.group(0).casefold()))
     ordered = sorted(
-        [("w", start, word) for start, word in words] + [("n", start, "") for start, _, _, _ in spans],
+        [("w", start, word) for start, word in words]
+        + [("n", start, "") for start, _, _, _ in spans],
         key=lambda item: (item[1], 0 if item[0] == "w" else 1),
     )
     rebuilt: list[tuple[str, str]] = []
@@ -153,7 +171,9 @@ def bind_numbers(text: str) -> tuple[NumberBinding, ...]:
     for start, _end, number, unit in spans:
         here = index_of[start]
 
-        def nearest(step: int, origin: int = here, glued: str | None = unit) -> tuple[int, str] | None:
+        def nearest(
+            step: int, origin: int = here, glued: str | None = unit
+        ) -> tuple[int, str] | None:
             dist = 0
             cursor = origin + step
             while 0 <= cursor < len(rebuilt):
@@ -263,7 +283,9 @@ def _names(node: dict) -> tuple[str, ...]:
     return tuple(found)
 
 
-def _walk(node, app: str, tool: str, collection: str | None, out: list[_Entity]) -> None:
+def _walk(
+    node, app: str, tool: str, collection: str | None, out: list[_Entity]
+) -> None:
     if isinstance(node, list):
         for item in node:
             _walk(item, app, tool, collection, out)
@@ -276,7 +298,9 @@ def _walk(node, app: str, tool: str, collection: str | None, out: list[_Entity])
         keys = {f"tool:{tool}"}
         if collection:
             keys.add(f"{app}.{collection}")
-        out.append(_Entity(str(ident), tool, frozenset(keys), collection or "", names, False))
+        out.append(
+            _Entity(str(ident), tool, frozenset(keys), collection or "", names, False)
+        )
     for key, value in node.items():
         if isinstance(value, list):
             _walk(value, app, tool, str(key), out)
@@ -311,11 +335,22 @@ def _mark_own(entities: list[_Entity], profile: dict) -> list[_Entity]:
     for entity in entities:
         own = entity.entity_id in own_ids
         accountish = any("account" in key for key in entity.type_keys)
-        if person and accountish and any(phrases_equal(person, name) for name in entity.names):
+        if (
+            person
+            and accountish
+            and any(phrases_equal(person, name) for name in entity.names)
+        ):
             own = True
-        marked.append(_Entity(
-            entity.entity_id, entity.source_tool, entity.type_keys, entity.collection, entity.names, own,
-        ))
+        marked.append(
+            _Entity(
+                entity.entity_id,
+                entity.source_tool,
+                entity.type_keys,
+                entity.collection,
+                entity.names,
+                own,
+            )
+        )
     return marked
 
 
@@ -369,9 +404,15 @@ def detect(
                 if name is None:
                     continue
                 if not _accepts(param, entity):
-                    if param.beneficiary and entity.own_account and (
-                        param.xref is None or param.xref in entity.type_keys
-                    ) and (param.source_tool is None or entity.source_tool == param.source_tool):
+                    if (
+                        param.beneficiary
+                        and entity.own_account
+                        and (param.xref is None or param.xref in entity.type_keys)
+                        and (
+                            param.source_tool is None
+                            or entity.source_tool == param.source_tool
+                        )
+                    ):
                         reasons["own_account"] += 1
                     else:
                         reasons["wrong_type"] += 1
@@ -380,22 +421,48 @@ def detect(
                     continue
                 seen.add(entity.entity_id)
                 type_key = param.xref or next(iter(sorted(entity.type_keys)))
-                matched.append(Candidate(entity.entity_id, name, entity.source_tool, type_key))
+                matched.append(
+                    Candidate(entity.entity_id, name, entity.source_tool, type_key)
+                )
             matched.sort(key=lambda item: item.entity_id)
             if len(matched) == 1:
                 reasons["derivable"] += 1
-                findings.append(Finding(sample_id, "act", param.tool, param.name, tuple(matched), "derivable"))
+                findings.append(
+                    Finding(
+                        sample_id,
+                        "act",
+                        param.tool,
+                        param.name,
+                        tuple(matched),
+                        "derivable",
+                    )
+                )
             elif len(matched) >= 2:
                 reasons["ambiguous"] += 1
-                findings.append(Finding(sample_id, "ask", param.tool, param.name, tuple(matched), "ambiguous"))
+                findings.append(
+                    Finding(
+                        sample_id,
+                        "ask",
+                        param.tool,
+                        param.name,
+                        tuple(matched),
+                        "ambiguous",
+                    )
+                )
             else:
                 reasons["no_name_match"] += 1
     return findings, reasons
 
 
-def _arguments(finding: Finding, schema: dict, profile: dict, user_text: str) -> dict[str, str]:
+def _arguments(
+    finding: Finding, schema: dict, profile: dict, user_text: str
+) -> dict[str, str]:
     args = {finding.param: finding.candidates[0].entity_id}
-    props = (schema.get("parameters") or {}).get("properties") if isinstance(schema.get("parameters"), dict) else {}
+    props = (
+        (schema.get("parameters") or {}).get("properties")
+        if isinstance(schema.get("parameters"), dict)
+        else {}
+    )
     if not isinstance(props, dict):
         return args
     for name in props:
@@ -479,7 +546,11 @@ def _load_holdout(path: Path) -> tuple[set[str] | None, int | None]:
     except OSError as exc:
         print(f"unreadable holdout: {path}: {exc}", file=sys.stderr)
         return None, 2
-    ids = {line.strip() for line in text.splitlines() if line.strip() and not line.startswith("#")}
+    ids = {
+        line.strip()
+        for line in text.splitlines()
+        if line.strip() and not line.startswith("#")
+    }
     return ids, None
 
 

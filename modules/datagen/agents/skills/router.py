@@ -23,7 +23,10 @@ class SkillSelection:
 
 
 def select_skills(
-    tools: Mapping[str, dict], proposal: Mapping | None, *, stage: ActionStage | str | None = None,
+    tools: Mapping[str, dict],
+    proposal: Mapping | None,
+    *,
+    stage: ActionStage | str | None = None,
 ) -> SkillSelection:
 
     stage = ActionStage(stage) if stage is not None else None
@@ -37,11 +40,15 @@ def select_skills(
         return SkillSelection((), (), "unclassified")
     kind = tool.get("kind")
     if stage is None:
-        stage = {"read": ActionStage.READ, "write": ActionStage.MUTATION}.get(kind, ActionStage.UNKNOWN)
+        stage = {"read": ActionStage.READ, "write": ActionStage.MUTATION}.get(
+            kind, ActionStage.UNKNOWN
+        )
     if stage == ActionStage.UNKNOWN:
         return SkillSelection((), (), "unclassified")
     if stage == ActionStage.CLARIFICATION:
-        return SkillSelection((ThinkingSkill.IDENTITY, ThinkingSkill.SCOPE), ("runtime:clarification",))
+        return SkillSelection(
+            (ThinkingSkill.IDENTITY, ThinkingSkill.SCOPE), ("runtime:clarification",)
+        )
     schema = tool.get("parameters", {})
     if not isinstance(schema, Mapping):
         return SkillSelection((), (), "unclassified")
@@ -54,14 +61,26 @@ def select_skills(
         selected.add(ThinkingSkill.IDENTITY)
         evidence.append("catalog:read")
     required = schema.get("required", ())
-    required = set(required) if isinstance(required, (list, tuple)) and all(isinstance(k, str) for k in required) else set()
+    required = (
+        set(required)
+        if isinstance(required, (list, tuple))
+        and all(isinstance(k, str) for k in required)
+        else set()
+    )
     props = schema.get("properties", {})
-    if stage == ActionStage.MUTATION and isinstance(props, Mapping) and set(props) - required:
+    if (
+        stage == ActionStage.MUTATION
+        and isinstance(props, Mapping)
+        and set(props) - required
+    ):
         selected.add(ThinkingSkill.FIDELITY)
         evidence.append("schema:optional_arguments")
     for path, value in _properties(schema):
         format_ = value.get("format")
-        if (isinstance(format_, str) and format_ in {"date", "time", "date-time", "duration"}) or value.get("x-temporal") is True:
+        if (
+            isinstance(format_, str)
+            and format_ in {"date", "time", "date-time", "duration"}
+        ) or value.get("x-temporal") is True:
             selected.add(ThinkingSkill.TEMPORAL)
             evidence.append(f"schema:{path}:temporal")
         if value.get("x-match") == "fuzzy" or value.get("x-content") == "free_text":
@@ -71,7 +90,9 @@ def select_skills(
             selected.add(ThinkingSkill.IDENTITY)
             evidence.append(f"schema:{path}:reference")
     order = tuple(ThinkingSkill)
-    return SkillSelection(tuple(skill for skill in order if skill in selected), tuple(evidence))
+    return SkillSelection(
+        tuple(skill for skill in order if skill in selected), tuple(evidence)
+    )
 
 
 def messages_for_selection(selection: SkillSelection):
@@ -82,7 +103,11 @@ def messages_for_selection(selection: SkillSelection):
     from modules.datagen.agents.skills.fidelity import PROMPT as fidelity
     from modules.datagen.agents.skills.temporal import PROMPT as temporal
 
-    profiles = {ThinkingSkill.IDENTITY: identity, ThinkingSkill.SCOPE: scope,
-                ThinkingSkill.FIDELITY: fidelity, ThinkingSkill.TEMPORAL: temporal}
+    profiles = {
+        ThinkingSkill.IDENTITY: identity,
+        ThinkingSkill.SCOPE: scope,
+        ThinkingSkill.FIDELITY: fidelity,
+        ThinkingSkill.TEMPORAL: temporal,
+    }
     selected = tuple(profiles[skill] for skill in selection.skills if skill in profiles)
     return AgentMessages(compose_profiles(selected)) if selected else None

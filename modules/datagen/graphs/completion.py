@@ -1,18 +1,32 @@
 from __future__ import annotations
 
-from collections.abc import Awaitable; from collections.abc import Callable; from collections.abc import Sequence
+from collections.abc import Awaitable
+from collections.abc import Callable
+from collections.abc import Sequence
 from copy import deepcopy
 import json
-from typing import TYPE_CHECKING; from typing import NotRequired; from typing import Protocol; from typing import TypedDict
+from typing import TYPE_CHECKING
+from typing import NotRequired
+from typing import Protocol
+from typing import TypedDict
 
-from langgraph.graph import END; from langgraph.graph import START; from langgraph.graph import StateGraph
+from langgraph.graph import END
+from langgraph.graph import START
+from langgraph.graph import StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
-from modules.datagen.contracts.completion import CompletionObligation; from modules.datagen.contracts.completion import CompletionReview; from modules.datagen.contracts.completion import CompletionTrace; from modules.datagen.contracts.completion import Outcome; from modules.datagen.contracts.completion import ReviewOutcome; from modules.datagen.contracts.completion import ReviewStatus
+from modules.datagen.contracts.completion import CompletionObligation
+from modules.datagen.contracts.completion import CompletionReview
+from modules.datagen.contracts.completion import CompletionTrace
+from modules.datagen.contracts.completion import Outcome
+from modules.datagen.contracts.completion import ReviewOutcome
+from modules.datagen.contracts.completion import ReviewStatus
 
 if TYPE_CHECKING:
-    from modules.datagen.runtime.episode.backends import Backend; from modules.datagen.runtime.episode.backends import Decision
-    from modules.datagen.contracts.episodes.work import RoundCapture; from modules.datagen.contracts.episodes.work import Turn
+    from modules.datagen.runtime.episode.backends import Backend
+    from modules.datagen.runtime.episode.backends import Decision
+    from modules.datagen.contracts.episodes.work import RoundCapture
+    from modules.datagen.contracts.episodes.work import Turn
 
 
 class CompletionUnavailable(Exception):
@@ -51,8 +65,17 @@ def _normal_decision(decision: _Decision) -> bool:
     return decision.finish_reason in ("stop", "tool_calls") and not decision.issues
 
 
-def _visible_results(capture: _Capture, indices: tuple[int, ...], *, successful: bool) -> bool:
-    latest_user = max((i for i, message in enumerate(capture.messages) if message.get("role") == "user"), default=-1)
+def _visible_results(
+    capture: _Capture, indices: tuple[int, ...], *, successful: bool
+) -> bool:
+    latest_user = max(
+        (
+            i
+            for i, message in enumerate(capture.messages)
+            if message.get("role") == "user"
+        ),
+        default=-1,
+    )
     if latest_user < 0 or len(set(indices)) != len(indices):
         return False
     for index in indices:
@@ -60,7 +83,11 @@ def _visible_results(capture: _Capture, indices: tuple[int, ...], *, successful:
             return False
         message = capture.messages[index]
         content = message.get("content")
-        if message.get("role") != "tool" or not isinstance(content, str) or not content.strip():
+        if (
+            message.get("role") != "tool"
+            or not isinstance(content, str)
+            or not content.strip()
+        ):
             return False
         if not successful:
             continue
@@ -68,46 +95,81 @@ def _visible_results(capture: _Capture, indices: tuple[int, ...], *, successful:
             result = json.loads(content)
         except ValueError:
             return False
-        if not isinstance(result, dict) or not result or result.get("ok") is False or result.get("error"):
+        if (
+            not isinstance(result, dict)
+            or not result
+            or result.get("ok") is False
+            or result.get("error")
+        ):
             return False
     return True
 
 
 def _consistent_evidence(capture: _Capture, review: CompletionReview) -> bool:
     obligations = review.obligations
-    confirmed_refs = tuple({i for entry in obligations if entry.status == "confirmed" for i in entry.evidence_refs})
+    confirmed_refs = tuple(
+        {
+            i
+            for entry in obligations
+            if entry.status == "confirmed"
+            for i in entry.evidence_refs
+        }
+    )
     return (
         len({entry.effect.casefold() for entry in obligations}) == len(obligations)
-        and all(entry.evidence_refs and len(set(entry.evidence_refs)) == len(entry.evidence_refs)
-                for entry in obligations if entry.status == "confirmed")
-        and {i for entry in obligations for i in entry.evidence_refs} == set(review.evidence)
+        and all(
+            entry.evidence_refs
+            and len(set(entry.evidence_refs)) == len(entry.evidence_refs)
+            for entry in obligations
+            if entry.status == "confirmed"
+        )
+        and {i for entry in obligations for i in entry.evidence_refs}
+        == set(review.evidence)
         and _visible_results(capture, review.evidence, successful=False)
         and _visible_results(capture, confirmed_refs, successful=True)
     )
 
 
-def _valid_completion(capture: _Capture, proposal: _Decision, review: CompletionReview) -> bool:
+def _valid_completion(
+    capture: _Capture, proposal: _Decision, review: CompletionReview
+) -> bool:
     decision = review.decision
     return bool(
-        decision is not None and _normal_decision(decision) and decision.call is None
-        and decision.finish_reason == "stop" and (decision.note or "").strip()
-        and decision.student_text and "<tool_call" not in decision.student_text
-        and decision.request_sha256 and decision.request_sha256 != proposal.request_sha256
-        and decision.raw_message and not decision.raw_message.get("tool_calls")
-        and review.obligations and all(entry.status == "confirmed" for entry in review.obligations)
+        decision is not None
+        and _normal_decision(decision)
+        and decision.call is None
+        and decision.finish_reason == "stop"
+        and (decision.note or "").strip()
+        and decision.student_text
+        and "<tool_call" not in decision.student_text
+        and decision.request_sha256
+        and decision.request_sha256 != proposal.request_sha256
+        and decision.raw_message
+        and not decision.raw_message.get("tool_calls")
+        and review.obligations
+        and all(entry.status == "confirmed" for entry in review.obligations)
         and _consistent_evidence(capture, review)
     )
 
 
-def build_completion_graph(specialist: Specialist, *, semantic_boundaries: bool = False) -> CompiledStateGraph:
+def build_completion_graph(
+    specialist: Specialist, *, semantic_boundaries: bool = False
+) -> CompiledStateGraph:
+
 
     async def review_node(state: _ReviewState) -> dict:
         try:
             review = await specialist(
-                deepcopy(state["capture"]), deepcopy(state["proposal"]), deepcopy(state["prior"]), key=state["key"],
+                deepcopy(state["capture"]),
+                deepcopy(state["proposal"]),
+                deepcopy(state["prior"]),
+                key=state["key"],
             )
         except CompletionUnavailable as exc:
-            return {"outcome": "review_unavailable", "review": CompletionReview("abstain", reason=str(exc))}
+            return {
+                "outcome": "review_unavailable",
+                "review": CompletionReview("abstain", reason=str(exc)),
+            }
         return {"review": review}
 
     def select_node(state: _ReviewState) -> dict:
@@ -122,10 +184,15 @@ def build_completion_graph(specialist: Specialist, *, semantic_boundaries: bool 
             return {"outcome": "invalid_completion", "selected": proposal}
         statuses = {entry.status for entry in review.obligations}
         may_continue = (
-            review.status == "continue" and review.decision is None
+            review.status == "continue"
+            and review.decision is None
             and "outstanding" in statuses
-            and statuses <= ({"confirmed", "outstanding", "blocked"}
-                             if semantic_boundaries and review.independent_action_safe else {"confirmed", "outstanding"})
+            and statuses
+            <= (
+                {"confirmed", "outstanding", "blocked"}
+                if semantic_boundaries and review.independent_action_safe
+                else {"confirmed", "outstanding"}
+            )
             and _consistent_evidence(state["capture"], review)
         )
         outcome = "continue" if may_continue else "abstained"
@@ -144,11 +211,19 @@ class CompletionBackend:
 
 
     def __init__(
-        self, solver: Backend, specialist: Specialist, retry: Retry, *, scope_id: str,
-        record: Callable[[CompletionTrace], None] | None = None, semantic_boundaries: bool = False,
+        self,
+        solver: Backend,
+        specialist: Specialist,
+        retry: Retry,
+        *,
+        scope_id: str,
+        record: Callable[[CompletionTrace], None] | None = None,
+        semantic_boundaries: bool = False,
     ):
         self._solver = solver
-        self._graph = build_completion_graph(specialist, semantic_boundaries=semantic_boundaries)
+        self._graph = build_completion_graph(
+            specialist, semantic_boundaries=semantic_boundaries
+        )
         self._semantic_boundaries = semantic_boundaries
         self._retry = retry
         self._scope_id = scope_id

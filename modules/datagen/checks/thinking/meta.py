@@ -29,7 +29,9 @@ def meta_terms(reasoning: str, user_text: str = "") -> tuple[str, ...]:
     found = set()
     for m in META.finditer(reasoning or ""):
         term = _term(m)
-        if term == "instruction" and not HINT_NEAR.search(reasoning[max(0, m.start() - WINDOW): m.end() + WINDOW]):
+        if term == "instruction" and not HINT_NEAR.search(
+            reasoning[max(0, m.start() - WINDOW) : m.end() + WINDOW]
+        ):
             continue
         if term not in exempt:
             found.add(term)
@@ -39,14 +41,27 @@ def meta_terms(reasoning: str, user_text: str = "") -> tuple[str, ...]:
 def check_meta(reasoning: str, user_text: str = "") -> MetaCheck:
     terms = meta_terms(reasoning, user_text)
     if terms:
-        return MetaCheck(CRITERION, ThinkingStatus.FAIL, f"thinking refers to a hidden instruction or grading: {', '.join(terms)}",
-                         "no mention of the teacher hint or of grading", "regex with context rule", terms)
-    return MetaCheck(CRITERION, ThinkingStatus.PASS, "no hidden-instruction reference",
-                     "no mention of the teacher hint or of grading", "regex with context rule")
+        return MetaCheck(
+            CRITERION,
+            ThinkingStatus.FAIL,
+            f"thinking refers to a hidden instruction or grading: {', '.join(terms)}",
+            "no mention of the teacher hint or of grading",
+            "regex with context rule",
+            terms,
+        )
+    return MetaCheck(
+        CRITERION,
+        ThinkingStatus.PASS,
+        "no hidden-instruction reference",
+        "no mention of the teacher hint or of grading",
+        "regex with context rule",
+    )
 
 
 def user_text_of(messages: list[dict]) -> str:
-    return "\n".join(m.get("content") or "" for m in messages or () if m.get("role") == "user")
+    return "\n".join(
+        m.get("content") or "" for m in messages or () if m.get("role") == "user"
+    )
 
 
 def check_teacher_response(messages: list[dict], reasoning: str) -> MetaCheck:

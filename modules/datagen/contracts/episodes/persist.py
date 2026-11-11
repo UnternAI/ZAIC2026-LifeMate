@@ -3,10 +3,16 @@ from __future__ import annotations
 import json
 from typing import Literal
 
-from pydantic import BaseModel; from pydantic import ConfigDict; from pydantic import Field; from pydantic import JsonValue; from pydantic import model_validator
+from pydantic import BaseModel
+from pydantic import ConfigDict
+from pydantic import Field
+from pydantic import JsonValue
+from pydantic import model_validator
 
 from modules.datagen.contracts.native import Contract
-from modules.datagen.contracts.episodes.work import Behaviour; from modules.datagen.contracts.episodes.work import CaseKind; from modules.datagen.contracts.episodes.work import Track
+from modules.datagen.contracts.episodes.work import Behaviour
+from modules.datagen.contracts.episodes.work import CaseKind
+from modules.datagen.contracts.episodes.work import Track
 
 Source = Literal["c1_blind", "c2_synth", "c3_rename", "c4_recover", "c5_rft"]
 StepKind = Literal["call", "ask", "stop", "no_call"]
@@ -54,7 +60,9 @@ class SFTRow(Contract):
     @model_validator(mode="after")
     def _segments(self) -> SFTRow:
         if len(self.segments) < 2 or self.segments[0][1] != 0:
-            raise ValueError("segment 0 must be the untrained prompt followed by at least one more segment")
+            raise ValueError(
+                "segment 0 must be the untrained prompt followed by at least one more segment"
+            )
         if not any(flag == 1 for _, flag in self.segments):
             raise ValueError("at least one segment must be trained")
         return self
@@ -133,5 +141,6 @@ class RunManifest(Contract):
     probes: dict[str, JsonValue] = {}
     created_utc: str
     diagnostic_identity: dict[str, JsonValue] | None = Field(
-        default=None, exclude_if=lambda value: value is None,
+        default=None,
+        exclude_if=lambda value: value is None,
     )

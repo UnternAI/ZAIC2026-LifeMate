@@ -189,11 +189,17 @@ def main(argv=None, *, owner_suite=None):
     return execute(args, owner_suite=owner_suite)
 
 
-def execute(args, *, owner_suite=None):
+def execute(args, *, owner_suite=None, recipe_data=None):
     try:
         from modules.datagen.pipelines.bootstrap import apply_ceiling_overrides
 
-        recipe = load_job_recipe(args.recipe)
+        from modules.datagen.pipelines.supplied.config import JobRecipe
+
+        recipe = (
+            JobRecipe.model_validate(recipe_data)
+            if recipe_data is not None
+            else load_job_recipe(args.recipe)
+        )
         if args.command in ("audit", "export"):
             from modules.datagen.runtime.storage.archive import RunArchive
 

@@ -31,6 +31,7 @@ class OutcomeSnapshot(Contract):
     passed: StrictBool
     attempts: StrictInt = Field(ge=0)
     first_pass_attempt: StrictInt | None = Field(default=None, ge=1)
+    visibility_unknown: StrictBool
 
 
     @classmethod
@@ -88,3 +89,9 @@ class DecisionEvidence(Contract):
     @property
     def report(self):
         return json.loads(self.report_bytes)
+
+
+class IncompletePairedEvaluation(ValueError):
+
+
+    ...

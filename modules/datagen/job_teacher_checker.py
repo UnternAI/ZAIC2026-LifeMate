@@ -13,7 +13,8 @@ from .job_projection import NativeNameProjection
 from .job_runtime_models import CandidateCheck
 from .job_stages import JobChecker, checker_input
 from .models import Contract, Nonempty, canonical_bytes, canonical_hash
-from .thinking.checks import fidelity as F, meta as M, temporal as T
+from .thinking.checks import fidelity as F, meta as M, step as S, temporal as T
+from .thinking.model.rules import THINKING_HINT_V8
 
 CHECKER_ID = 'teacher_selection.v1'
 
@@ -33,10 +34,12 @@ class TeacherSelectionReference(Contract):
     key: Nonempty
     sample_id: Nonempty
     step_index: int
-    mode: Literal['temporal', 'fidelity']
+    mode: Literal['temporal', 'fidelity', 'v8']
     behaviour: Nonempty
-    gold: GoldCall
+    gold: GoldCall | None
     later_gold: tuple[GoldCall, ...] | None = None
+    kind: Literal['call', 'ask', 'stop', 'no_call'] | None = None
+    hidden_words: tuple[str, ...] = ()
 
 
 class SelectionVerdict(Contract):

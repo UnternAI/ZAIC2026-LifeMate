@@ -67,3 +67,22 @@ def strip_hint(system: str, hints: list[str]) -> str:
         if system.endswith(h):
             return system[:-len(h)]
     return system
+
+
+def _calls_of(attempt: dict) -> list[dict]:
+
+    out = []
+    for c in attempt.get("action") or []:
+        if "function" in c:
+            fn = c["function"]
+            args = fn.get("arguments")
+            out.append({"function": {"name": fn.get("name", ""),
+                                     "arguments": args if isinstance(args, str) else json.dumps(args or {}, ensure_ascii=False)}})
+        else:
+            out.append({"function": {"name": c.get("name", ""), "arguments": json.dumps(c.get("arguments") or {}, ensure_ascii=False)}})
+    return out
+
+
+def _answer_of(attempt: dict) -> str:
+    msg = ((attempt.get("response") or {}).get("choices") or [{}])[0].get("message") or {}
+    return (msg.get("content") or "").strip()

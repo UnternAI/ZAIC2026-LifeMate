@@ -40,13 +40,27 @@ def step_messages(wanted: set[tuple[str, str, int]], asr_cache: str | None, hold
     return out
 
 
-def render_row(tok, messages: list[dict], tools: list[dict], call: dict, reasoning: str) -> list[list]:
+def all_step_messages(wanted: set[tuple[str, str, int]], asr_cache: str, holdout: Path,
+                      stats: collections.Counter) -> dict[tuple[str, str, int], tuple[list, list, dict | None]]:
+
+    from ..thinking.sources.sft_all_steps import iter_train_steps
+    out = {}
+    for x, inp, i, c, msgs, tools in iter_train_steps(asr_cache, holdout, stats, agent=sft_agent()):
+        k = (x["id"], inp, i)
+        if k in wanted:
+            out[k] = ([dict(m) for m in msgs], tools, c)
+    return out
+
+
+def render_row(tok, messages: list[dict], tools: list[dict], call: dict | None, reasoning: str,
+               answer: str = "") -> list[list]:
 
     prompt = _render(tok, messages, tools, True)
     if not prompt.endswith(GEN_OPEN):
         raise ValueError("chat template did not open a thinking turn")
-    turn = {"role": "assistant", "content": "", "reasoning_content": reasoning.strip(),
-            "tool_calls": [{"type": "function", "function": {"name": call["name"], "arguments": call["arguments"]}}]}
+    turn = {"role": "assistant", "content": "" if call else answer.strip(), "reasoning_content": reasoning.strip()}
+    if call:
+        turn["tool_calls"] = [{"type": "function", "function": {"name": call["name"], "arguments": call["arguments"]}}]
     full = _render(tok, messages + [turn], tools, False)
     if not full.startswith(prompt[:-len(GEN_OPEN)]):
         raise ValueError("assistant turn does not extend the prompt")

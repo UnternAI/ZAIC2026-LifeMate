@@ -39,7 +39,7 @@ def apply_history_placeholder(messages: list[dict], placeholder: str) -> list[di
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description='Convert a Tri teacher packet folder into supplied-job inputs')
     p.add_argument('--packet', type=Path, required=True)
-    p.add_argument('--mode', choices=('temporal', 'fidelity'), required=True)
+    p.add_argument('--mode', choices=('temporal', 'fidelity', 'v8'), required=True)
     p.add_argument('--out', type=Path, required=True)
     p.add_argument('--placeholder', choices=tuple(PLACEHOLDERS), default='neutral')
     p.add_argument('--train-labels', type=Path)

@@ -1,0 +1,194 @@
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import ConfigDict
+from pydantic import Field
+from pydantic import JsonValue
+
+from modules.datagen.contracts.native import Contract
+
+JsonType = Literal["string", "integer", "number", "boolean", "array"]
+
+
+class FilterGen(Contract):
+
+
+    param: str
+    field: str
+    op: Literal["eq", "contains", "prefix", "gte", "lte", "date_range"]
+
+
+class ParamGen(Contract):
+    name: str
+    type: JsonType
+    format: Literal["date", "date-time", "time"] | None = None
+    enum: tuple[str, ...] | None = None
+    minimum: float | None = None
+    maximum: float | None = None
+    items_type: str | None = None
+    description: str
+    required: bool
+    x_ref_collection: str | None = None
+    fuzzy: bool = False
+    one_of_group: str | None = None
+
+
+class EffectGen(Contract):
+    kind: Literal["list", "get", "create", "patch", "delete", "counter", "book"]
+    collection: str
+    id_param: str | None = None
+    filters: tuple[FilterGen, ...] = ()
+    field_map: dict[str, str] = {}
+    require: dict[str, JsonValue] = {}
+    counter_field: str | None = None
+    delta_param: str | None = None
+    bounds: tuple[float, float] | None = None
+    booking_collection: str | None = None
+    capacity_field: str | None = None
+
+
+class ToolGen(Contract):
+    name: str
+    kind: Literal["read", "write"]
+    description: str
+    params: tuple[ParamGen, ...]
+    effect: EffectGen
+    returns: str
+
+
+class FieldGen(Contract):
+    name: str
+    type: JsonType
+    description: str
+    enum: tuple[str, ...] | None = None
+    ref_collection: str | None = None
+
+
+class CollectionGen(Contract):
+    name: str
+    id_prefix: str
+    description: str
+    fields: tuple[FieldGen, ...]
+
+
+class AppSpecGen(Contract):
+    app_id: str
+    name_vi: str
+    group: str
+    description: str
+    collections: tuple[CollectionGen, ...]
+    tools: tuple[ToolGen, ...] = Field(min_length=3, max_length=9)
+
+
+class ConfusableGroupGen(Contract):
+
+
+    app: str
+    collection: str
+    ids: tuple[str, ...] = Field(min_length=2)
+    distinguishing_fields: tuple[str, ...]
+
+
+class WorldGen(Contract):
+    current_time: str
+    city: str
+    user_profile: dict[str, str]
+    entities: dict[str, dict[str, tuple[dict, ...]]]
+    confusable_groups: tuple[
+        ConfusableGroupGen, ...
+    ]
+
+
+class ValueRefGen(Contract):
+    kind: Literal[
+        "utterance", "result", "calc", "free_text", "enum", "history", "context"
+    ]
+    step: int | None = None
+    path: str | None = None
+    expr: str | None = None
+    literal: JsonValue | None = None
+
+
+class PlannedCallGen(Contract):
+    tool: str
+    args: dict[str, ValueRefGen]
+
+
+class HistoryTurnGen(Contract):
+    role: Literal["user", "assistant"]
+    text_en: str
+    tool_calls: tuple[PlannedCallGen, ...] = ()
+
+
+class AskTargetGen(Contract):
+    tool: str
+    param: str
+    reason: str
+
+
+class EmptyReasonGen(Contract):
+    kind: Literal["no_capability", "out_of_scope"]
+    reason: str
+
+
+class EffectClaimGen(Contract):
+    app: str
+    collection: str
+    change: Literal["created", "patched", "deleted", "counter"]
+    id_ref: str | None = None
+    fields: dict[str, JsonValue] = {}
+
+
+class DerivationGen(Contract):
+    kind: Literal["datetime", "number"]
+    expr: str
+    result: str
+    note: str
+
+
+class BlueprintGen(Contract):
+    intent_en: str
+    history: tuple[HistoryTurnGen, ...]
+    calls: tuple[PlannedCallGen, ...]
+    ask: AskTargetGen | None
+    empty: EmptyReasonGen | None
+    expected_effect: tuple[EffectClaimGen, ...]
+    must_say: tuple[str, ...]
+    must_not_say: tuple[str, ...]
+    derivations: tuple[DerivationGen, ...]
+    phenomena: tuple[str, ...]
+
+
+class RequestVariantGen(Contract):
+    model_config = ConfigDict(populate_by_name=True)
+
+    audio_text: str
+
+    speech_register: Literal["casual", "polite", "terse", "rambling"] = Field(
+        alias="register"
+    )
+    opener: str
+
+
+class RequestGen(Contract):
+    variants: tuple[RequestVariantGen, ...]
+    history_texts: tuple[str, ...]
+
+
+class ToolDescGen(Contract):
+    name: str
+    description: str
+    params: dict[str, str]
+
+
+class RestyleGen(Contract):
+    app_description: str
+    tools: tuple[ToolDescGen, ...]
+
+
+class CriticVerdictGen(Contract):
+    verdict: Literal["needs_ask", "out_of_scope", "actionable", "unclear"]
+    missing_param: str | None = None
+    tool: str | None = None
+    reason: str

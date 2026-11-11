@@ -3,8 +3,8 @@ import json
 
 import pytest
 
-from modules.datagen.thinking.prompts import PackExclusions, compose_prompt_pack
-from modules.datagen.thinking.prompts.visibility import (
+from modules.datagen.agents.prompts.packs import PackExclusions, compose_prompt_pack
+from modules.datagen.agents.prompts.packs.visibility import (
     PACK_MARKER,
     attach_prompt_pack,
     checker_public_prefix,

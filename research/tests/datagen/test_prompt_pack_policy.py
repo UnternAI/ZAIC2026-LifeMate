@@ -3,9 +3,9 @@ from types import SimpleNamespace
 
 import pytest
 
-pytest.importorskip("lmgen")
-from modules.datagen.thinking.agent.prompt_packs import PromptPackPolicy
-from modules.datagen.thinking.prompts import DataLane, PackExclusions
+
+from modules.datagen.agents.prompts.packs.policy import PromptPackPolicy
+from modules.datagen.agents.prompts.packs import DataLane, PackExclusions
 
 
 class Renderer:

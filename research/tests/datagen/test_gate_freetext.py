@@ -9,19 +9,18 @@ import unittest
 from fractions import Fraction
 from pathlib import Path
 
-from modules.datagen.gate_freetext import (
-    CALIBRATED_LENGTH_RATIO,
-    CALIBRATED_RECALL_BLOCK,
-    CALIBRATED_RECALL_FLAG,
-    GateConfig,
-    build_parser,
-    evaluate_lines,
-    main,
-    split_of,
-)
+from modules.datagen.checks.freetext import CALIBRATED_LENGTH_RATIO
+from modules.datagen.checks.freetext import CALIBRATED_RECALL_BLOCK
+from modules.datagen.checks.freetext import CALIBRATED_RECALL_FLAG
+from modules.datagen.checks.freetext import GateConfig
+from modules.datagen.checks.freetext import build_parser
+from modules.datagen.checks.freetext import evaluate_lines
+from modules.datagen.checks.freetext import main
+from modules.datagen.checks.freetext import split_of
 
 
 ROOT = Path(__file__).resolve().parents[2]
+CLI_ENV = {key: value for key, value in os.environ.items() if key != "PYTHONPATH"}
 
 
 def _lines(rows):
@@ -47,7 +46,12 @@ class FreeTextGateTest(unittest.TestCase):
 
 
     def test_split_segments_still_score_the_label(self):
-        row = _row("split-seg", [("user", LONG)], _call("shop.note", note="zzinvented"), parts=2)
+        row = _row(
+            "split-seg",
+            [("user", LONG)],
+            _call("shop.note", note="zzinvented"),
+            parts=2,
+        )
         report = _report([row])
         self.assertEqual(_blocked(report, "split-seg"), {"fuzzy_low_recall"})
 
@@ -63,6 +67,7 @@ class FreeTextGateTest(unittest.TestCase):
 
     def _temp_dir(self):
         import tempfile
+
         return tempfile.TemporaryDirectory()
 
 

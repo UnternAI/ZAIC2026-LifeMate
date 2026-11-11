@@ -385,3 +385,45 @@ class RecipeIdentity(Contract):
 
     def digest(self) -> str:
         return canonical_hash(self.model_dump(mode="json"))
+
+
+def recipe_identity(
+    cfg: Config, probe: dict[str, ProbeReport] | None = None
+) -> RecipeIdentity:
+
+    from common.env import data_root
+
+    from modules.datagen.runtime.dependencies import pins_hash
+
+    pkg = REPO / "modules" / "datagen"
+    tok = cfg.pins.tokenizer_dir
+    return RecipeIdentity(
+        config_hash=cfg.config_hash(),
+
+
+        code_hash=_tree_hash(
+            pkg, "**/*.py", "agents/**/*.md", "agents/**/*.yaml", "agents/**/*.json"
+        ),
+        vendor_pins_hash=pins_hash(),
+        tokenizer_hash=_file_sha(Path(tok) / "tokenizer.json") if tok else "unset",
+        zaic_tools_hash=_tree_hash(data_root() / "train" / "zaic_tools", "**/*.py"),
+        renderer_hash=cfg.pins.parity_receipt or "unset",
+        gate_hash=canonical_hash(
+            {
+                "cfg": cfg.gates.model_dump(mode="json"),
+                "code": _tree_hash(pkg, "checks/**/*.py"),
+            }
+        ),
+        exclusions_hash=canonical_hash(
+            {
+                "files": {
+                    rel: _file_sha(REPO / rel)
+                    for rel in (*cfg.splits.exclude_ids, *cfg.splits.exclude_apps)
+                },
+                "dev_synth_app_frac": cfg.splits.dev_synth_app_frac,
+            }
+        ),
+        denylist_hash=_file_sha(denylist_path(cfg)),
+        seed=cfg.run.seed,
+        served_models={name: r.served_model for name, r in (probe or {}).items()},
+    )

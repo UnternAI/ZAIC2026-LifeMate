@@ -202,6 +202,10 @@ class StudentMetricReceipt(Contract):
     receipt_id: Nonempty
     shadow_receipt_hash: Digest
     student_hash: Digest
+    dataset_release_hash: Digest
+    adapter_hash: Digest
+    renderer_hash: Digest
+    config_hash: Digest
     evaluation_hash: Digest
     metric: Code
     delta: float

@@ -8,8 +8,10 @@ from concurrent.futures import ThreadPoolExecutor
 
 from modules.llm.chat import ChatTemplate
 
-from .agent import REPO_ROOT, V75Agent, user_audio_paths
-from .llm import BudgetForcing, TemporalIR
+from modules.agent.react.speech import user_audio_paths
+
+from .agent import REPO_ROOT, V75Agent
+from .contract import decoder
 
 
 def load_tokenizer(path: str):
@@ -50,8 +52,8 @@ class RemoteBackend(ChatTemplate):
 class GoldBackend(ChatTemplate):
 
 
-    def __init__(self, tok=None, thinking: bool = True):
-        self.tok, self.thinking = tok, thinking
+    def __init__(self, tok=None, thinking: bool = True, labels: dict | None = None):
+        self.tok, self.thinking, self.labels = tok, thinking, labels or {}
 
     def render(self, messages: list[dict], tools: list[dict], add_generation_prompt: bool = True) -> str:
         if self.tok is not None:
@@ -106,9 +108,12 @@ def cache_lookup(cache: dict[str | tuple[str, str], str], sample: dict) -> dict[
 
 class LocalEvalAgent(V75Agent):
 
+
     def setup(self, split):
         if self.transcriber is None and (os.environ.get("V75_TEXT") == "gold" or os.environ.get("V75_ASR_CACHE")):
             if self.cfg.asr_rule_safety and os.environ.get("V75_ASR_CACHE"):
                 raise ValueError("Legacy V75_ASR_CACHE cannot verify raw evidence; use a safe live ASR transcriber")
             self.transcriber = local_transcriber(split)
+        if self.llm is None:
+            self.llm = self.remote_llm()
         super().setup(split)

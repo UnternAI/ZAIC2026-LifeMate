@@ -9,10 +9,10 @@ from pathlib import Path
 from common.env import REPO_ROOT
 
 from ..checks.temporal import check_temporal
-from ..model.rules import TEMPORAL_CURRENT_RULE
-from .train_steps import MODEL, iter_call_steps, new_agent, request_pair, teacher_hint, visible_text, write_packet
+from ..model.rules import TEMPORAL_CURRENT_RULE, TEMPORAL_HINT_CLOSING, TEMPORAL_HINT_TITLE
+from .train_steps import MODEL, iter_call_steps, new_agent, request_pair, visible_text, write_packet
 
-TEACHER_HINT = teacher_hint("Date/time", TEMPORAL_CURRENT_RULE)
+TEACHER_HINT = f"\n\n# {TEMPORAL_HINT_TITLE}\n{TEMPORAL_CURRENT_RULE}\n{TEMPORAL_HINT_CLOSING}"
 
 
 if __name__ == "__main__":

@@ -46,15 +46,23 @@ class ASRPipeline:
 
 
     def __init__(self, gip_model=None, whisper_model=None, *, gip_config=None, whisper_batch_size=32,
-                 gip_decoder=None, whisper_decoder=None, rule_safety=False):
+                 gip_decoder=None, whisper_decoder=None, rule_safety=False,
+                 whisper_prompt=False, hotword_ner=None):
         if type(rule_safety) is not bool:
             raise ValueError("rule_safety must be a bool")
         self.rule_safety = rule_safety
+        self.gip_config = gip_config or GipConfig()
+        if type(whisper_prompt) is not bool:
+            raise ValueError("whisper_prompt must be a bool")
+        if (whisper_prompt or hotword_ner is not None) and self.gip_config.hotword_policy != "context_v1":
+            raise ValueError("Whisper prompts and NER require context_v1 hotword policy")
+        self.whisper_prompt = whisper_prompt
+        self.hotword_ner = hotword_ner
         if gip_decoder is None and gip_model is None:
             raise ValueError("gip_model is required")
         if whisper_decoder is None and whisper_model is None:
             raise ValueError("whisper_model is required")
-        self.gip = gip_decoder if gip_decoder is not None else GipDecoder(gip_model, gip_config or GipConfig(), rule_safety=rule_safety)
+        self.gip = gip_decoder if gip_decoder is not None else GipDecoder(gip_model, self.gip_config, rule_safety=rule_safety)
         self.whisper = whisper_decoder if whisper_decoder is not None else WhisperDecoder(whisper_model, whisper_batch_size, rule_safety=rule_safety)
 
     def transcribe(self, sample, audio_root, *, mounted_split=False):
@@ -68,8 +76,18 @@ class ASRPipeline:
             if any(not path.is_relative_to(audio_dir) for path in paths):
                 raise ValueError("ASR path must be under the mounted split's audio directory")
         waves = [load_audio(path) for path in paths]
-        gip = self.gip.transcribe(waves, item)
-        whisper = self.whisper.transcribe(waves)
+        if self.gip_config.hotword_policy == "context_v1":
+            from .contextual import select_hotwords
+            selection = select_hotwords(item, mode=self.gip_config.hotword_mode,
+                max_n=self.gip_config.max_hotwords, ner=self.hotword_ner)
+            gip = self.gip.transcribe(waves, item, selection=selection)
+        else:
+            selection = None
+            gip = self.gip.transcribe(waves, item)
+        if self.whisper_prompt:
+            whisper = self.whisper.transcribe(waves, prompt_words=[c.text for c in selection.selected])
+        else:
+            whisper = self.whisper.transcribe(waves)
         if len(gip) != len(audios) or len(whisper) != len(audios):
             raise ValueError("Incomplete ASR output; no partial session returned")
         return [fuse_turn(item["id"], au, g, w, history=i < len(audios)-1, rule_safety=self.rule_safety)
@@ -79,6 +97,10 @@ class ASRPipeline:
         result = dict(gip=self.gip.settings(), whisper=self.whisper.settings(), sources=["main", "alt_whisper"])
         if self.rule_safety:
             result['rule_safety'] = True
+        if self.gip_config.hotword_policy != "legacy":
+            result['hotword_policy'] = self.gip_config.hotword_policy
+            result['whisper_prompt'] = self.whisper_prompt
+            result['ner'] = getattr(self.hotword_ner, '__name__', None)
         return result
 
     def for_agent(self, audio_root):

@@ -19,7 +19,7 @@ from modules.datagen.contracts.job_runtime import JobDispatchResult
 class JobChecker:
     checker_hash: str
     check: Callable
-    preflight: Callable | None = None
+    validate_packet: Callable | None = None
 
 
 @dataclass(frozen=True)
@@ -102,30 +102,11 @@ def build_job_graph(*, ledger, ports: JobRuntimePorts):
         ledger.put_artifact(packet.request_bytes())
         try:
             checker = ports.checkers.get(packet.checker_id)
-            if checker is None or checker.checker_hash != packet.checker_hash:
-                raise ValueError("trusted_checker_unavailable")
-            if checker.preflight is not None:
-                import inspect
-
-                checked = checker.preflight(packet)
-                if inspect.isawaitable(checked):
-                    await checked
-        except Exception as exc:
-            return {
-                "packet": packet,
-                "draw_index": draw,
-                "result": JobDispatchResult(
-                    attempt_id=canonical_hash(
-                        {"packet": packet.digest(), "draw": draw}
-                    ),
-                    dispatch_ids=(),
-                    raw_response_refs=(),
-                    parsed_output=None,
-                    delivery="confirmed_not_sent",
-                    reason_codes=("prompt_preflight_" + type(exc).__name__,),
-                ),
-            }
-        try:
+            validate = getattr(checker, "validate_packet", None)
+            if validate is not None:
+                if checker.checker_hash != packet.checker_hash:
+                    raise ValueError("trusted checker identity differs before dispatch")
+                validate(packet)
             result = await ports.dispatch(packet, draw)
             result = JobDispatchResult.model_validate_json(canonical_bytes(result))
         except Exception as exc:

@@ -14,6 +14,7 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel
 from pydantic import ConfigDict
+from pydantic import Field
 from pydantic import model_validator
 
 from modules.datagen.contracts.native import Contract
@@ -70,13 +71,6 @@ class PricingCfg(_Cfg):
     output_per_m: Decimal | None = None
     peak_multiplier: Decimal = Decimal(1)
     peak_windows_utc: tuple[str, ...] = ()
-
-
-class WriterCfg(_Cfg):
-    provider: str
-    thinking: Literal["enabled", "disabled"]
-    max_tokens: int
-    repair_max: int
 
 
 class LadderRungCfg(_Cfg):
@@ -243,8 +237,13 @@ class Config(_Cfg):
     recipe_type: Literal["episode_curriculum"] = "episode_curriculum"
     pipeline: Literal["synthesize", "diagnose"] = "synthesize"
     c2_source: Literal[
-        "synthetic", "completion_curriculum", "intent_curriculum", "targeted_repair"
+        "synthetic",
+        "completion_curriculum",
+        "intent_curriculum",
+        "targeted_repair",
+        "prepared_synthetic",
     ] = "synthetic"
+    c2_prepared_manifest: str | None = None
     case_kinds: tuple[Literal["c1", "c2", "c3", "c4", "c5"], ...] | None = None
     run: RunCfg
     pins: PinsCfg
@@ -303,7 +302,20 @@ class Config(_Cfg):
         return self.providers[self.resolve_alias(name)]
 
     def config_hash(self) -> str:
-        return canonical_hash(self.model_dump(mode="json"))
+        value = self.model_dump(mode="json")
+        if self.c2_source == "prepared_synthetic":
+            from modules.datagen.sources.prepared_synthetic import (
+                PreparedSyntheticSource,
+            )
+
+
+            value = {
+                "configuration": value,
+                "prepared_source": PreparedSyntheticSource(
+                    self, self.c2_prepared_manifest
+                ).identity_manifest(),
+            }
+        return canonical_hash(value)
 
 
 def c2_families_scope(config_hash: str, domains_path: Path | None = None) -> str:

@@ -18,6 +18,7 @@ from pydantic import BaseModel
 from pydantic import ValidationError
 
 from modules.datagen.contracts.native import Contract
+from modules.datagen.contracts.native import canonical_hash
 from modules.datagen.runtime.episode.backends import send
 from modules.datagen.sources.curriculum.blueprint import FeedbackIssue
 from modules.datagen.runtime.providers.base import ChatRequest
@@ -93,12 +94,47 @@ async def restyle(
     return await ask_json(ctx, RestyleGen, "restyle", packet, feedback, role="restyle")
 
 
-class AuthorState(TypedDict):
+@dataclass(frozen=True)
+class AuthorRound:
+    round_index: int
+    candidate: Any
+    issues: tuple[FeedbackIssue, ...]
+    status: str
+    regressed: tuple[FeedbackIssue, ...] = ()
+    fixed: tuple[FeedbackIssue, ...] = ()
+    reason: str = ""
+
+
+@dataclass(frozen=True)
+class AuthorRepairFeedback(Sequence[FeedbackIssue]):
+
+
+    unresolved: tuple[FeedbackIssue, ...] = ()
+    base: Any = None
+    preserve: tuple[FeedbackIssue, ...] = ()
+    fixed: tuple[tuple[FeedbackIssue, ...], ...] = ()
+    rejected: tuple[tuple[FeedbackIssue, ...], ...] = ()
+    history: tuple[AuthorRound, ...] = ()
+
+    def __len__(self):
+        return len(self.unresolved)
+
+    def __getitem__(self, index):
+        return self.unresolved[index]
+
+
+class AuthorState(TypedDict, total=False):
     round: int
-    feedback: list[FeedbackIssue]
+    feedback: AuthorRepairFeedback
     out: Any
     issues: list[FeedbackIssue]
     status: str | None
+    best: Any
+    best_issues: tuple[FeedbackIssue, ...]
+    known_fixed: tuple[FeedbackIssue, ...]
+    history: tuple[AuthorRound, ...]
+    stop_reason: str
+    writer_failed: bool
 
 
 @dataclass(frozen=True)
@@ -107,73 +143,44 @@ class AuthorResult:
     out: Any
     issues: tuple[FeedbackIssue, ...]
     rounds: int
+    history: tuple[AuthorRound, ...] = ()
+    stop_reason: str = ""
 
 
 Write = Callable[[Sequence[FeedbackIssue]], Awaitable[Any]]
 Check = Callable[[Any], "list[FeedbackIssue] | Awaitable[list[FeedbackIssue]]"]
 
 
-def build_author_graph(
-    write: Write, check: Check, *, max_rounds: int = 3
-) -> CompiledStateGraph:
-
-
-    async def write_node(s: AuthorState) -> dict:
-        try:
-            return {"out": await write(s["feedback"]), "issues": []}
-        except WriterError as e:
-            return {"out": None, "issues": e.issues}
-
-    async def check_node(s: AuthorState) -> dict:
-        if s["out"] is None:
-            return {}
-        res = check(s["out"])
-        return {"issues": list(await res if inspect.isawaitable(res) else res)}
-
-    def route(s: AuthorState) -> str:
-        if not s["issues"]:
-            return "done"
-        return "repair" if s["round"] < max_rounds else "give_up"
-
-    async def repair(s: AuthorState) -> dict:
-        return {"round": s["round"] + 1, "feedback": s["issues"]}
-
-    async def done(s: AuthorState) -> dict:
-        return {"status": "done"}
-
-    async def give_up(s: AuthorState) -> dict:
-        return {"status": "give_up"}
-
-    g = StateGraph(AuthorState)
-    for name, fn in (
-        ("write", write_node),
-        ("check", check_node),
-        ("repair", repair),
-        ("done", done),
-        ("give_up", give_up),
-    ):
-        g.add_node(name, fn)
-    g.add_edge(START, "write")
-    g.add_edge("write", "check")
-    g.add_conditional_edges("check", route, ["done", "repair", "give_up"])
-    g.add_edge("repair", "write")
-    g.add_edge("done", END)
-    g.add_edge("give_up", END)
-    return g.compile()
+def _issue_key(issue: FeedbackIssue):
+    return issue.code, issue.where
 
 
 async def run_author(
-    write: Write, check: Check, *, max_rounds: int = 3
+    write: Write,
+    check: Check,
+    *,
+    max_rounds: int = 3,
+    record: Callable[[AuthorRound], None] | None = None,
 ) -> AuthorResult:
 
-    graph = build_author_graph(write, check, max_rounds=max_rounds)
-    s = await graph.ainvoke(
-        {"round": 0, "feedback": [], "out": None, "issues": [], "status": None},
-        config={"recursion_limit": 6 * (max_rounds + 2)},
+    graph = build_author_graph(write, check, max_rounds=max_rounds, record=record)
+    state = await graph.ainvoke(
+        {
+            "round": 0,
+            "feedback": AuthorRepairFeedback(),
+            "out": None,
+            "issues": [],
+            "status": None,
+        },
+        config={"recursion_limit": 4 * max_rounds + 4},
     )
     return AuthorResult(
-        ok=s["status"] == "done",
-        out=s["out"],
-        issues=tuple(s["issues"]),
-        rounds=s["round"],
+        ok=state["status"] == "done",
+        out=state.get("best"),
+        issues=state.get("best_issues", ())
+        if state.get("best") is not None
+        else tuple(state["issues"]),
+        rounds=state["round"],
+        history=state["history"],
+        stop_reason=state["stop_reason"],
     )

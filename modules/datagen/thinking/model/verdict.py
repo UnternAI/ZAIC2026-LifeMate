@@ -26,6 +26,7 @@ class ActionStage(StrEnum):
 class PromptVariant(StrEnum):
     CURRENT = "current"
     TUNED = "tuned"
+    EXPERT = "expert"
 
 
 class ThinkingCriterion(StrEnum):

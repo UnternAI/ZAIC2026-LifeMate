@@ -36,6 +36,7 @@ class AdjudicationInput(Contract):
 class AdjudicationResult(Contract):
     candidate_hash: Digest
     input_hash: Digest
+    context_hash: Digest
     status: Literal["pass", "fail", "unknown"]
     outcome: Literal[
         "keep_review",

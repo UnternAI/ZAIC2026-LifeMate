@@ -402,7 +402,12 @@ def recipe_identity(
 
 
         code_hash=_tree_hash(
-            pkg, "**/*.py", "agents/**/*.md", "agents/**/*.yaml", "agents/**/*.json"
+            pkg,
+            "**/*.py",
+            "agents/**/*.md",
+            "agents/**/*.yaml",
+            "agents/**/*.yml",
+            "agents/**/*.json",
         ),
         vendor_pins_hash=pins_hash(),
         tokenizer_hash=_file_sha(Path(tok) / "tokenizer.json") if tok else "unset",

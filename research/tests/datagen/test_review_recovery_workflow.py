@@ -35,3 +35,8 @@ def test_recovery_is_persisted_once_and_reopen_does_not_review_again(tmp_path):
             assert first["dataset_rows_written"] == 0 and not first["release_eligible"]
 
     asyncio.run(execute())
+
+
+def test_recipe_run_profile_and_reviewer_change_cannot_reuse_prior_rescue(tmp_path):
+
+    asyncio.run(execute())

@@ -32,10 +32,17 @@ class AssessedRun(Event):
 class ImprovementWorkflow(Workflow):
 
 
-    def __init__(self, *, ports, checkpointer, out: Path):
+    def __init__(
+        self, *, ports, checkpointer, out: Path, graph_builder=build_improvement_graph
+    ):
         super().__init__(timeout=None)
-        self.graph = build_improvement_graph(ports, checkpointer=checkpointer)
+
+        self.graph = graph_builder(ports, checkpointer=checkpointer)
         self.out = Path(out)
+
+    def _initial_state(self, run):
+        return {"run": run}
+
 
     @step
     async def admit(self, ev: StartEvent) -> AdmittedRun:
@@ -80,3 +87,16 @@ class ImprovementWorkflow(Workflow):
             handle.write("\n")
         temporary.replace(self.out)
         return StopEvent(result=ev.report)
+
+
+def execute_improvement(
+    recipe, args, *, ports=None, checkpointer=None, resolution=None
+):
+    return _execute_improvement(
+        recipe,
+        args,
+        ports=ports,
+        checkpointer=checkpointer,
+        resolution=resolution,
+        workflow_factory=ImprovementWorkflow,
+    )

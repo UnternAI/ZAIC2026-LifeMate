@@ -59,6 +59,8 @@ def _task_handler(task):
         from .evaluation.v84_pilot import main
     elif task == PreparationTask.V8_FILL_PACKET:
         from .sources.sft_v8_fill import main
+    elif task == PreparationTask.STRUCTURAL_PILOT:
+        from .sources.curriculum.structural_pilot import prepare as main
     elif task == PreparationTask.V8_SWITCH_PACKET:
         from .sources.sft_v8_switch import main
     elif task == PreparationTask.PILOT_COVERAGE:
@@ -81,6 +83,7 @@ def main(
     improvement_ports=None,
     improvement_checkpointer=None,
     human_resolution=None,
+    student_pilot_prepared=None,
 ):
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -92,7 +95,15 @@ def main(
         )
         recipe_type = raw["recipe_type"]
         if recipe_type == "prompt_improvement":
-            from .pipelines.improve import ImprovementRecipe, execute_improvement
+            if raw.get("strategy") == "textual_gradient":
+                from .pipelines.text_gradient import (
+                    TextGradientRecipe as ImprovementRecipe,
+                )
+                from .pipelines.text_gradient import (
+                    execute_text_gradient as execute_improvement,
+                )
+            else:
+                from .pipelines.improve import ImprovementRecipe, execute_improvement
 
             return execute_improvement(
                 ImprovementRecipe.model_validate(raw),
@@ -103,6 +114,17 @@ def main(
             )
         if recipe_type == "preparation_task":
             return _execute_task(TaskRecipe.model_validate(raw), args)
+        if recipe_type == "student_episode_diagnostic":
+            from .contracts.student_pilot import StudentPilotRecipe
+            from .pipelines.student_pilot import execute_student_pilot
+
+            return execute_student_pilot(
+                StudentPilotRecipe.model_validate(
+                    raw, context={"recipe_path": args.recipe}
+                ),
+                args,
+                prepared=student_pilot_prepared,
+            )
         if recipe_type == "episode_diagnostic":
             from .contracts.diagnostic import DiagnosticRecipe
             from .pipelines.diagnose.runner import execute_diagnostic

@@ -62,9 +62,19 @@ class HintLeakCheck:
     shared: tuple[tuple[str, ...], ...] = ()
 
 
+def _reasoning_tokens(reasoning: str, visible: str) -> list[str]:
+
+    if not visible:
+        return _tokens(reasoning)
+    vis = " ".join(unicodedata.normalize("NFC", visible).lower().split())
+
+    text = unicodedata.normalize("NFC", COPIED.sub(keep, reasoning or "")).lower()
+    return [w for w in WORD.findall(text) if len(w) > 1]
+
+
 def check_hint_leak(reasoning: str, visible: str = "", hints: tuple[str, ...] | None = None) -> HintLeakCheck:
     hints = hints if hints is not None else known_hints()
-    shared = (_ngrams(_tokens(reasoning)) & hint_ngrams(tuple(hints))) - _ngrams(_tokens(visible))
+    shared = (_ngrams(_reasoning_tokens(reasoning, visible)) & hint_ngrams(tuple(hints))) - _ngrams(_tokens(visible))
     if shared:
         sample = sorted(shared)[:3]
         return HintLeakCheck(CRITERION, ThinkingStatus.FAIL,

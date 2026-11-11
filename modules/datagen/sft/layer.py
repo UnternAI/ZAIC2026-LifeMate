@@ -1,0 +1,46 @@
+from __future__ import annotations
+
+import collections
+import json
+import re
+from pathlib import Path
+
+from ..thinking.checks import fidelity as F
+from ..thinking.checks import temporal as T
+from .build import jl, lam_copy, prompt_key
+from .rows import action_call, source_of, split, step_of, tool_specs
+
+KEY_RE = re.compile(r"^(?P<id>.+?)_(?P<inp>text|asr|r3)_(?P<step>\d+)$")
+
+
+def _norm_args(args: dict) -> str:
+    return json.dumps({k: v if isinstance(v, str) else json.dumps(v, ensure_ascii=False) for k, v in args.items()},
+                      ensure_ascii=False, sort_keys=True)
+
+
+def base_index(base_rows: list[dict]) -> tuple[dict, dict]:
+
+    by_step, by_prompt = {}, {}
+    for r in base_rows:
+        sp = split(r)
+        if sp is None:
+            continue
+        prompt, _, action = sp
+        by_prompt.setdefault(prompt_key(prompt), r)
+        call = action_call(action, tool_specs(prompt))
+        if call:
+            k = (source_of(r, prompt), r["id"], step_of(prompt), call[0], _norm_args(call[1]))
+
+
+            if k not in by_step or (lam_copy(by_step[k]) is None and lam_copy(r) is not None):
+                by_step[k] = r
+    return by_step, by_prompt
+
+
+def with_fuzzy_strings(action: str, sent: dict, gold: dict) -> str:
+
+    for k, v in sent.items():
+        if v != gold.get(k):
+            pat = re.compile(rf"(<parameter={re.escape(k)}>\n?)(.*?)(\n?</parameter>)", re.S)
+            action = pat.sub(lambda m: m.group(1) + str(v) + m.group(3), action, count=1)
+    return action

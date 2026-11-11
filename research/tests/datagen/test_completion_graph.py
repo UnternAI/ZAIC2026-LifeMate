@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from modules.datagen.thinking.graphs import completion
+from modules.datagen.thinking.model.completion import CompletionObligation, CompletionReview
 
 
 def fixture(proposals, reviews, retries=()):

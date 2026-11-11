@@ -22,7 +22,7 @@ ERRORS = ("premature_stop", "extra_reads", "extra_writes", "unnecessary_ask",
 
 
 def completion_backend(teacher, record, *, check_served_model):
-    from ..agent.completion import COMPLETION_RETRY_REMINDER, specialize_completion
+    from ..agent.agent_completion import COMPLETION_RETRY_REMINDER, specialize_completion
     from ..graphs.completion import CompletionBackend
 
     retry_teacher = copy(teacher)
@@ -49,7 +49,7 @@ def completion_backend(teacher, record, *, check_served_model):
 def lookup_backend(backend, teacher, tools, record, *, check_served_model):
     from lmgen.providers.base import ProviderError
 
-    from ..agent.lookup import LookupRetryBackend, LookupRetryUnavailable, lookup_retry_suffix
+    from ..agent.agent_lookup import LookupRetryBackend, LookupRetryUnavailable, lookup_retry_suffix
 
     async def retry(capture, prior, candidate, *, resample):
         retry_teacher = copy(teacher)

@@ -2,58 +2,23 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Sequence
 from copy import deepcopy
-from dataclasses import dataclass
 import json
-from typing import TYPE_CHECKING, Annotated, Literal, NotRequired, Protocol, TypedDict
+from typing import TYPE_CHECKING, NotRequired, Protocol, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
-from pydantic import Field, StringConstraints
 
-from modules.datagen.models import Contract
+from ..model.completion import (
+    CompletionObligation, CompletionReview, CompletionTrace, Outcome, ReviewOutcome, ReviewStatus,
+)
 
 if TYPE_CHECKING:
     from lmgen.harness.backends import Backend, Decision
     from lmgen.schemas.work import RoundCapture, Turn
 
-ReviewStatus = Literal["complete", "continue", "abstain"]
-ReviewOutcome = Literal["completed", "continue", "abstained", "review_unavailable", "invalid_completion"]
-Outcome = Literal[
-    "completed", "abstained", "review_unavailable", "invalid_completion",
-    "handback", "handback_exhausted", "handback_unavailable",
-]
-
 
 class CompletionUnavailable(Exception):
     ...
-
-
-class CompletionObligation(Contract):
-    effect: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=400)]
-    status: Literal["confirmed", "outstanding", "blocked", "unknown"]
-    evidence_refs: tuple[Annotated[int, Field(strict=True, ge=0)], ...] = Field(default=(), max_length=32)
-
-
-@dataclass(frozen=True)
-class CompletionReview:
-    status: ReviewStatus
-    decision: Decision | None = None
-    evidence: tuple[int, ...] = ()
-    reason: str | None = None
-    obligations: tuple[CompletionObligation, ...] = ()
-
-
-class CompletionTrace(Contract):
-    scope_id: str
-    round_index: int
-    resample: int
-    prefix_sha1: str
-    outcome: Outcome
-    original_request_sha256: str | None
-    selected_request_sha256: str | None
-    evidence: tuple[int, ...]
-    reason: str | None
-    obligations: tuple[CompletionObligation, ...]
 
 
 class _Capture(Protocol):

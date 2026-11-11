@@ -19,6 +19,12 @@ MAX_THINKING_TOKENS = 1024
 CHARS_PER_TOKEN = 3.5
 
 
+def _talk(rx: re.Pattern, reasoning: str, visible: str) -> bool:
+
+    low = (visible or "").lower()
+    return any(m.group(0).lower() not in low for m in rx.finditer(reasoning or ""))
+
+
 @dataclass(frozen=True)
 class StepSelection:
     passed: bool
@@ -64,6 +70,10 @@ def select_step(
         reasons.append("meta_leak")
     if HL.check_hint_leak(reasoning, visible).status.value == "fail":
         reasons.append("hint_leak")
+    if _talk(INSTRUCTION_TALK_RE, reasoning, visible):
+        reasons.append("instruction_talk")
+    if _talk(RULE_CITATION_RE, reasoning, visible):
+        reasons.append("rule_citation")
     if require_vietnamese and L.check_language(reasoning).status.value == "fail":
         reasons.append("not_vietnamese")
     elif require_vietnamese and L.english_sentences(reasoning):
@@ -80,7 +90,11 @@ def select_step(
         if used & set(hidden_words):
             reasons.append("asr_leak")
     tier, sft_arguments, parallel = None, None, 0
-    if kind in ("call", "ask"):
+    if kind in ("call", "ask") and len(calls) > 1:
+
+
+        reasons.append("selection:multi_call")
+    elif kind in ("call", "ask"):
         spec = specs.get(gold["name"], {})
         sel = F.select_teacher_response(
             spec,

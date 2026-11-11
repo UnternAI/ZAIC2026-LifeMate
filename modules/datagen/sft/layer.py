@@ -46,6 +46,9 @@ def with_fuzzy_strings(action: str, sent: dict, gold: dict) -> str:
     return action
 
 
+MAX_THINKING_CHARS = int(1024 * 3.5)
+
+
 def strip_hint(system: str, hints: list[str]) -> str:
     for h in sorted(hints, key=len, reverse=True):
         if system.endswith(h):

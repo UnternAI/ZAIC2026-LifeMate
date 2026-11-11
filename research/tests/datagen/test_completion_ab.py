@@ -2,9 +2,7 @@ from types import SimpleNamespace
 
 import pytest
 
-pytest.importorskip("lmgen")
-
-from modules.datagen.thinking.evaluation.completion_ab import completion_metrics
+from modules.datagen.evaluation.completion_ab import completion_metrics
 
 
 def case(*calls, behaviour="act"):

@@ -3,11 +3,11 @@ import importlib.util
 import json
 from pathlib import Path
 import unittest
-from modules.datagen.models import CaseRecord, DecisionGen, ToolCall, canonical_bytes, canonical_hash
-from modules.datagen.runtime import Runtime, ResultProjection
-from test_gates import GateFixture, InventedSession
+from modules.datagen.contracts.core import CaseRecord; from modules.datagen.contracts.core import DecisionGen; from modules.datagen.contracts.core import ToolCall; from modules.datagen.contracts.core import canonical_bytes; from modules.datagen.contracts.core import canonical_hash
+from modules.datagen.runtime.execution import Runtime; from modules.datagen.runtime.execution import ResultProjection
+from tests.datagen.test_gates import GateFixture; from tests.datagen.test_gates import InventedSession
 try:
-    from modules.datagen import render, student
+    import modules.datagen.runtime.rendering.renderer as render; import modules.datagen.checks.student as student
 except ImportError:
     render = student = None
 
@@ -63,7 +63,7 @@ class RenderStudentTests(unittest.TestCase):
             for r in rows for mode in student.MODES]
     def test_self_consistent_manifest_mutations_cannot_change_exact_row_bindings(self):
         from dataclasses import replace
-        from modules.datagen.render import canonical_bytes as exact_bytes
+        from modules.datagen.runtime.rendering.renderer import canonical_bytes as exact_bytes
         rows=render.render_attempt(self.episode(),self.pin)
         class ObserveCapture:
             def __init__(self):self.calls=[]

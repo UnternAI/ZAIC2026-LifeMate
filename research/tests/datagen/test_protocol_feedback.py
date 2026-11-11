@@ -2,8 +2,8 @@ import asyncio
 from copy import copy
 from types import SimpleNamespace
 
-from modules.datagen.thinking.agent.agent_protocol_feedback import ProtocolFeedbackBackend
-from modules.datagen.thinking.model.protocol import ProtocolCheck
+from modules.datagen.agents.protocol_feedback import ProtocolFeedbackBackend
+from modules.datagen.contracts.protocol import ProtocolCheck
 
 
 def check(criterion='ONE_CALL', status='fail', code='multi_call'):

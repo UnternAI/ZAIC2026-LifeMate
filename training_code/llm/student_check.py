@@ -10,11 +10,8 @@ import tempfile
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT))
 
-from modules.datagen.sft.student_check import RUNS, THINK_CLOSE, layer_items, score
-
+THINK_CLOSE = "\n</think>\n\n"
 BASE = "unsloth/Qwen3.5-4B"
 VOLUME = "zaic-student-check"
 HF_CACHE = "hf-cache-zaic"

@@ -1,6 +1,6 @@
 import asyncio
-from modules.datagen.models import SemanticVerdictGen, canonical_hash
-from tests.datagen.test_gates import GateFixture, decision, gates
+from modules.datagen.contracts.core import SemanticVerdictGen; from modules.datagen.contracts.core import canonical_hash
+from tests.datagen.test_gates import GateFixture; from tests.datagen.test_gates import decision; from tests.datagen.test_gates import gates
 
 
 class SemanticTests(GateFixture):

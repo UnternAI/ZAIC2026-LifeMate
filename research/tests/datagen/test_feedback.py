@@ -1,10 +1,10 @@
 import unittest
 try:
-    from modules.datagen import feedback
+    import modules.datagen.contracts.feedback as feedback
 except ImportError:
     feedback = None
-from modules.datagen.models import (ArtifactRef, GateResult, TwinContract, ToolCall, canonical_hash)
-from test_visibility import case_fixture
+from modules.datagen.contracts.core import ArtifactRef; from modules.datagen.contracts.core import GateResult; from modules.datagen.contracts.core import TwinContract; from modules.datagen.contracts.core import ToolCall; from modules.datagen.contracts.core import canonical_hash
+from tests.datagen.test_visibility import case_fixture
 
 H = 'a' * 64
 

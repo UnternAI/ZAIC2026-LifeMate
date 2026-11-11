@@ -3,9 +3,9 @@ from __future__ import annotations
 import collections
 from pathlib import Path
 
-from modules.agent.v75 import V75Agent, V75Config
+from modules.agent.v75 import V75Agent; from modules.agent.v75 import V75Config
 
-from ..thinking.sources.train_steps import _Renderer, iter_call_steps
+from modules.datagen.sources.train_steps import _Renderer; from modules.datagen.sources.train_steps import iter_call_steps
 
 GEN_OPEN = "<|im_start|>assistant\n<think>\n"
 
@@ -43,7 +43,7 @@ def step_messages(wanted: set[tuple[str, str, int]], asr_cache: str | None, hold
 def all_step_messages(wanted: set[tuple[str, str, int]], asr_cache: str, holdout: Path,
                       stats: collections.Counter) -> dict[tuple[str, str, int], tuple[list, list, dict | None]]:
 
-    from ..thinking.sources.sft_all_steps import iter_train_steps
+    from modules.datagen.sources.sft_all_steps import iter_train_steps
     out = {}
     for x, inp, i, c, msgs, tools in iter_train_steps(asr_cache, holdout, stats, agent=sft_agent()):
         k = (x["id"], inp, i)

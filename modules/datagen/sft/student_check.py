@@ -7,7 +7,7 @@ from pathlib import Path
 from common.scoring import call_match
 from modules.agent.v75.toolcall import parse_output
 
-from .rows import USER_TURN_RE, split, tool_specs
+from modules.datagen.sft.rows import USER_TURN_RE; from modules.datagen.sft.rows import split; from modules.datagen.sft.rows import tool_specs
 
 RUNS = ("student_prefix", "base_prefix", "student_free")
 KEEP_RUNS = ("student_prefix", "base_prefix")
@@ -103,3 +103,27 @@ def score(items: list[dict], raw: dict[str, list[dict]], out_dir: Path) -> dict:
                "groups": {g: {**dict(c), "keep_rate": round(c["kept"] / c["n"], 4)} for g, c in sorted(S.items())}}
     (out_dir / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8")
     return summary
+
+
+def main(argv=None):
+
+    import argparse
+    import json
+    parser = argparse.ArgumentParser(description=main.__doc__)
+    parser.add_argument('--layer', required=True, type=Path)
+    parser.add_argument('--raw', type=Path)
+    parser.add_argument('--out', required=True, type=Path)
+    args = parser.parse_args(argv)
+    items, stats = layer_items(args.layer)
+    args.out.mkdir(parents=True, exist_ok=True)
+    if args.raw is not None:
+        raw = json.loads(args.raw.read_text())
+        result = score(items, raw, args.out)
+    else:
+
+        (args.out/'compatibility_items.json').write_text(json.dumps(items,ensure_ascii=False,indent=2)+'\n')
+        result = {'scope':'student_compatibility_preparation','items':len(items),
+                  'statistics':stats,'physical_requests':0,'release_eligible':False}
+        (args.out/'preparation.json').write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n')
+    print(json.dumps(result,ensure_ascii=False,indent=2))
+    return 0

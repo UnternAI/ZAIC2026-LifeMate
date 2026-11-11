@@ -1,11 +1,11 @@
 import asyncio
-from dataclasses import dataclass, replace
+from dataclasses import dataclass; from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
 
-from modules.datagen.thinking.graphs import completion
-from modules.datagen.thinking.model.completion import CompletionObligation, CompletionReview
+import modules.datagen.graphs.completion as completion
+from modules.datagen.contracts.completion import CompletionObligation; from modules.datagen.contracts.completion import CompletionReview
 
 
 def fixture(proposals, reviews, retries=()):

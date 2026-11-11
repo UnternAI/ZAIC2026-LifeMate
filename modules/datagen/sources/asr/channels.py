@@ -1,0 +1,85 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Sequence
+
+from modules.datagen.sources.asr.base import HISTORY_HEAD; from modules.datagen.sources.asr.base import AsrCacheMiss; from modules.datagen.sources.asr.base import AsrChannelError; from modules.datagen.sources.asr.base import SpeechRender; from modules.datagen.sources.asr.base import classify; from modules.datagen.sources.asr.base import make_render; from modules.datagen.sources.asr.base import parse_block; from modules.datagen.sources.asr.base import render_block; from modules.datagen.sources.asr.base import to_spoken
+from modules.datagen.sources.asr.noise_fit import NoiseModel
+from modules.datagen.runtime.paths import REPO
+from modules.datagen.contracts.episodes.work import Utterance
+
+
+def load_cache(path: Path) -> dict[str, str]:
+
+    out: dict[str, str] = {}
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            if line.strip():
+                row = json.loads(line)
+                out[row["audio"]] = row["text"]
+    return out
+
+
+class CacheChannel:
+
+
+    name = "cache"
+
+    def __init__(self, block_cache: Path):
+        self.blocks = load_cache(Path(block_cache))
+
+    def block(self, audio: str) -> str:
+        try:
+            return self.blocks[audio]
+        except KeyError:
+            raise AsrCacheMiss(audio) from None
+
+    def _history(self, audio: str) -> str:
+
+        block = self.block(audio)
+        return block if block.startswith(HISTORY_HEAD) else render_block(parse_block(block), history=True)[0]
+
+
+class NoiseChannel:
+
+
+    name = "noise"
+
+    def __init__(self, model: NoiseModel, scale: float | None = None):
+
+        self.model = model
+        self.scale = float(model.meta.get("scale", 1.0)) if scale is None else scale
+
+    def _hyps(self, text: str, seed: tuple[int, ...]) -> tuple[dict[str, str], str]:
+        clean = to_spoken(text).split()
+        draws = self.model.draws(len(clean), seed)
+        main = self.model.apply(clean, "main", draws, self.scale)
+        alt = self.model.apply(clean, "alt_whisper", draws, self.scale)
+        alt_raw = text if alt == clean else (" ".join(alt).capitalize() + ".")
+        return {"main": " ".join(main), "alt_whisper": alt_raw}, " ".join(clean)
+
+    def render(self, utt: Utterance, history_texts: Sequence[str], seed: int,
+               *, history_audio: Sequence[str] = ()) -> SpeechRender:
+        hyps, clean = self._hyps(utt.audio_text, (seed, 0))
+        hist = tuple(render_block(self._hyps(t, (seed, k + 1))[0], history=True)[0] for k, t in enumerate(history_texts))
+        return make_render(hyps, hist, clean)
+
+
+class TtsAsrChannel:
+
+
+    name = "tts_asr"
+
+    def __init__(self, tts: str | None, gip_dir: Path | None, whisper_dir: Path | None):
+        if not (tts and gip_dir and whisper_dir):
+            raise AsrChannelError("TtsAsrChannel is off: set asr.tts and both ASR model dirs to enable it")
+        compliance = REPO / "docs" / "compliance.md"
+        text = compliance.read_text(encoding="utf-8").lower() if compliance.is_file() else ""
+        if not any(tts.lower() in ln and "licen" in ln for ln in text.splitlines()):
+            raise AsrChannelError(f"docs/compliance.md has no licence entry for TTS {tts!r}")
+        self.tts, self.gip_dir, self.whisper_dir = tts, Path(gip_dir), Path(whisper_dir)
+
+    def render(self, utt: Utterance, history_texts: Sequence[str], seed: int,
+               *, history_audio: Sequence[str] = ()) -> SpeechRender:
+        raise NotImplementedError("TTS->ASR synthesis is not wired in this build")

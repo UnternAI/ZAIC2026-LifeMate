@@ -1,11 +1,11 @@
 import asyncio
 from pathlib import Path
 import unittest
-from modules.datagen.ledger import Ledger
-from modules.datagen.models import DispositionRecord, canonical_hash
-import test_graphs as graph_fixture
+from modules.datagen.runtime.storage.ledger import Ledger
+from modules.datagen.contracts.core import DispositionRecord; from modules.datagen.contracts.core import canonical_hash
+import tests.datagen.test_graphs as graph_fixture
 try:
-    from modules.datagen import workflow
+    import modules.datagen.pipelines.episodes as workflow
 except ImportError:
     workflow=None
 

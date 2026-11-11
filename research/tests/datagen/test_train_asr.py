@@ -1,12 +1,12 @@
 import copy
 import unittest
-from modules.datagen.models import ArtifactRef, canonical_bytes, canonical_hash
-from modules.datagen.visibility import project_solver
-from modules.datagen.render import native_bytes
+from modules.datagen.contracts.core import ArtifactRef; from modules.datagen.contracts.core import canonical_bytes; from modules.datagen.contracts.core import canonical_hash
+from modules.datagen.runtime.rendering.visibility import project_solver
+from modules.datagen.runtime.rendering.renderer import native_bytes
 
 
 def official_binding(store,source_id,world=None):
-    from modules.datagen.train_asr import capture_official_train_state
+    from modules.datagen.sources.asr.train import capture_official_train_state
     return capture_official_train_state(store,source_id,FixtureOfficialOwner(store,source_id,{} if world is None else world))
 
 

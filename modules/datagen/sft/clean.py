@@ -3,11 +3,11 @@ from __future__ import annotations
 import collections
 import re
 
-from ..thinking.checks.fidelity import _norm, is_fuzzy
-from ..thinking.checks.hint_leak import check_hint_leak
-from ..thinking.checks.language import check_language
-from ..thinking.checks.temporal import check_temporal
-from .rows import action_call, split, tool_specs
+from modules.datagen.checks.thinking.fidelity import _norm; from modules.datagen.checks.thinking.fidelity import is_fuzzy
+from modules.datagen.checks.thinking.hint_leak import check_hint_leak
+from modules.datagen.checks.thinking.language import check_language
+from modules.datagen.checks.thinking.temporal import check_temporal
+from modules.datagen.sft.rows import action_call; from modules.datagen.sft.rows import split; from modules.datagen.sft.rows import tool_specs
 
 
 REMOVED_TOOL_RE = re.compile(r"speech[._]verify", re.I)

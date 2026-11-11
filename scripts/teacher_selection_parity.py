@@ -1,14 +1,14 @@
 from __future__ import annotations
 
 import argparse
-from collections import Counter, defaultdict
+from collections import Counter; from collections import defaultdict
 import json
 from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from modules.datagen.job_teacher_checker import GoldCall, TeacherSelectionReference, grade_teacher_response
-from modules.datagen.teacher_packets import later_gold_for
+from modules.datagen.checks.teacher import GoldCall; from modules.datagen.checks.teacher import TeacherSelectionReference; from modules.datagen.checks.teacher import grade_teacher_response
+from modules.datagen.sources.packets import later_gold_for
 
 
 def jl(path):

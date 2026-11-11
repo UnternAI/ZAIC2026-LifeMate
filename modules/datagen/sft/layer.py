@@ -5,11 +5,11 @@ import json
 import re
 from pathlib import Path
 
-from ..thinking.checks import fidelity as F
-from ..thinking.checks import temporal as T
-from ..thinking.checks.hint_leak import check_hint_leak
-from .build import jl, lam_copy, prompt_key
-from .rows import action_call, source_of, split, step_of, tool_specs
+import modules.datagen.checks.thinking.fidelity as F
+import modules.datagen.checks.thinking.temporal as T
+from modules.datagen.checks.thinking.hint_leak import check_hint_leak
+from modules.datagen.sft.build import jl; from modules.datagen.sft.build import lam_copy; from modules.datagen.sft.build import prompt_key
+from modules.datagen.sft.rows import action_call; from modules.datagen.sft.rows import source_of; from modules.datagen.sft.rows import split; from modules.datagen.sft.rows import step_of; from modules.datagen.sft.rows import tool_specs
 
 KEY_RE = re.compile(r"^(?P<id>.+?)_(?P<inp>text|asr|r3)_(?P<step>\d+)$")
 

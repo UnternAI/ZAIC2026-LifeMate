@@ -9,19 +9,11 @@ import unittest
 from fractions import Fraction
 from pathlib import Path
 
-from modules.datagen.gate_freetext import (
-    CALIBRATED_LENGTH_RATIO,
-    CALIBRATED_RECALL_BLOCK,
-    CALIBRATED_RECALL_FLAG,
-    GateConfig,
-    build_parser,
-    evaluate_lines,
-    main,
-    split_of,
-)
+from modules.datagen.checks.freetext import CALIBRATED_LENGTH_RATIO; from modules.datagen.checks.freetext import CALIBRATED_RECALL_BLOCK; from modules.datagen.checks.freetext import CALIBRATED_RECALL_FLAG; from modules.datagen.checks.freetext import GateConfig; from modules.datagen.checks.freetext import build_parser; from modules.datagen.checks.freetext import evaluate_lines; from modules.datagen.checks.freetext import main; from modules.datagen.checks.freetext import split_of
 
 
 ROOT = Path(__file__).resolve().parents[2]
+CLI_ENV = {key: value for key, value in os.environ.items() if key != "PYTHONPATH"}
 
 
 def _lines(rows):

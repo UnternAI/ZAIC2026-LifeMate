@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from modules.datagen.thinking.agent.agent_lookup_normalizer import normalize_lookup_scope
+from modules.datagen.agents.lookup_normalizer import normalize_lookup_scope
 
 
 def invoke(data, **kwargs):
@@ -48,7 +48,7 @@ def test_normalizer_prepares_before_audit_and_send(wire):
 
 
 def test_normalizer_overflow_prevents_audit_and_reservation(wire):
-    from modules.datagen.thinking.evaluation.request_budget import RenderEnvelope,RenderEnvelopeOverflow
+    from modules.datagen.evaluation.request_budget import RenderEnvelope; from modules.datagen.evaluation.request_budget import RenderEnvelopeOverflow
     _,send = wire
     data = inputs()
     renderer = SimpleNamespace(render=lambda *args:'rendered',count_tokens=lambda text:16384)

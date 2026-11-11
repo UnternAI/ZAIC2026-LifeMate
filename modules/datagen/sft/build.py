@@ -7,7 +7,7 @@ import random
 import re
 from pathlib import Path
 
-from .rows import last_user_span, source_of, split, step_of
+from modules.datagen.sft.rows import last_user_span; from modules.datagen.sft.rows import source_of; from modules.datagen.sft.rows import split; from modules.datagen.sft.rows import step_of
 
 
 Key = tuple

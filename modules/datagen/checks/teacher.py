@@ -1,0 +1,97 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+import json
+from pathlib import Path
+import re
+from types import MappingProxyType
+from typing import Literal
+
+from pydantic import JsonValue
+
+from modules.datagen.runtime.rendering.jobs import NativeNameProjection
+from modules.datagen.contracts.job_runtime import CandidateCheck
+from modules.datagen.graphs.jobs import JobChecker; from modules.datagen.graphs.jobs import checker_input
+from modules.datagen.contracts.core import Contract; from modules.datagen.contracts.core import Nonempty; from modules.datagen.contracts.core import canonical_bytes; from modules.datagen.contracts.core import canonical_hash
+import modules.datagen.checks.thinking.fidelity as F; import modules.datagen.checks.thinking.meta as M; import modules.datagen.checks.thinking.step as S; import modules.datagen.checks.thinking.temporal as T
+from modules.datagen.agents.prompts.rules import THINKING_HINTS_V8
+
+CHECKER_ID = 'teacher_selection.v1'
+
+
+IDLIKE = re.compile(r"\b(?=[A-Za-z0-9_\-]*[A-Za-z])(?=[A-Za-z0-9_\-]*\d)[A-Za-z][A-Za-z0-9]*(?:[_\-][A-Za-z0-9]+)+\b"
+                    r"|\b[a-z]+\d+[a-z0-9]*\b")
+
+
+class GoldCall(Contract):
+    name: Nonempty
+    arguments: dict[str, JsonValue]
+
+
+class TeacherSelectionReference(Contract):
+
+    schema_version: Literal['1'] = '1'
+    key: Nonempty
+    sample_id: Nonempty
+    step_index: int
+    mode: Literal['temporal', 'fidelity', 'v8']
+    behaviour: Nonempty
+    gold: GoldCall | None
+    later_gold: tuple[GoldCall, ...] | None = None
+    kind: Literal['call', 'ask', 'stop', 'no_call'] | None = None
+    hidden_words: tuple[str, ...] = ()
+
+
+class SelectionVerdict(Contract):
+    passed: bool
+    reasons: tuple[Nonempty, ...]
+    tier: str | None
+    parallel: int
+    sft_arguments: dict[str, JsonValue] | None
+    selection_reason: str
+    temporal_status: str
+    temporal_observed: str
+
+
+def _selection_code(reason: str) -> str:
+
+    for prefix, code in (('extra argument', 'extra_argument'), ('different tool', 'different_tool'),
+                         ('no tool call', 'no_call'), ('parallel call', 'parallel_mismatch'),
+                         ('arguments are not JSON', 'arguments_not_json'), ('missing argument', 'missing_argument'),
+                         ('fuzzy', 'fuzzy_below_threshold')):
+        if reason.startswith(prefix):
+            return 'selection_' + code
+    if 'tool calls (expected' in reason:
+        return 'selection_multi_call'
+    if reason.endswith('differs from gold'):
+        return 'selection_argument_differs'
+    return 'selection_fidelity_not_written'
+
+
+def source_digest(raw: bytes) -> str:
+
+    return canonical_hash(raw.replace(b'\r\n', b'\n'))
+
+
+def selection_checker_hash(references) -> str:
+
+    base = Path(__file__).resolve().parents[1]
+    code = {rel: source_digest((base / rel).resolve().read_bytes()) for rel in _SOURCES}
+    return canonical_hash({'identity': CHECKER_ID, 'policy': POLICY, 'code': code,
+                           'references': {k: v.model_dump(mode='json') for k, v in sorted(references.items())}})
+
+
+@dataclass(frozen=True)
+class TeacherSelectionChecker:
+    ledger: object
+    references: dict[str, TeacherSelectionReference]
+
+    def __post_init__(self):
+        object.__setattr__(self, 'references', MappingProxyType(dict(self.references)))
+
+    @property
+    def checker_hash(self) -> str:
+        return selection_checker_hash(self.references)
+
+    def port(self) -> JobChecker:
+        return JobChecker(self.checker_hash, self.check)

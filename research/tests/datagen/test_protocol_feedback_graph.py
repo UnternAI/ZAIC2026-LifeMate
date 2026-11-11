@@ -1,16 +1,16 @@
 import asyncio
-from copy import copy, deepcopy
+from copy import copy; from copy import deepcopy
 from dataclasses import replace
 from types import SimpleNamespace
 
-from lmgen.gates import GateCtx
-from lmgen.gates.episode import turn_tool_known
-from lmgen.harness.backends import Decision
-from lmgen.harness.loop import EpisodeIO, build_episode_graph
-from lmgen.ledger.blobs import HashOnlyBlobs
-from lmgen.schemas.work import RoundCapture
+from modules.datagen.checks.episode import GateCtx
+from modules.datagen.checks.episode.episode import turn_tool_known
+from modules.datagen.runtime.episode.backends import Decision
+from modules.datagen.graphs.native_episode import EpisodeIO; from modules.datagen.graphs.native_episode import build_episode_graph
+from modules.datagen.runtime.storage.episode_store.blobs import HashOnlyBlobs
+from modules.datagen.contracts.episodes.work import RoundCapture
 
-from modules.datagen.thinking.agent.agent_protocol_feedback import ProtocolFeedbackBackend, make_protocol_checker
+from modules.datagen.agents.protocol_feedback import ProtocolFeedbackBackend; from modules.datagen.agents.protocol_feedback import make_protocol_checker
 
 
 class ScriptedTeacher:

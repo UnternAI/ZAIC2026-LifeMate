@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from modules.datagen.thinking.workflows.pilot import score_effect
+from modules.datagen.pipelines.diagnose.runner import score_effect
 
 
 def case():

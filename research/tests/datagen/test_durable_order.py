@@ -4,8 +4,8 @@ import json
 from pathlib import Path
 import unittest
 
-from modules.datagen import render, sources, train_asr
-from modules.datagen.models import CaseVersion, CaseRecord, canonical_bytes, canonical_hash
+import modules.datagen.runtime.rendering.renderer as render; import modules.datagen.sources.records as sources; import modules.datagen.sources.asr.train as train_asr
+from modules.datagen.contracts.core import CaseVersion; from modules.datagen.contracts.core import CaseRecord; from modules.datagen.contracts.core import canonical_bytes; from modules.datagen.contracts.core import canonical_hash
 from tests.datagen.test_gates import GateFixture
 from tests.datagen.test_render_student import FixtureTokenizer
 from tests.datagen.test_train_asr import fixture

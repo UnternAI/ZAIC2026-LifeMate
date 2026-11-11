@@ -2,14 +2,14 @@ import json
 import unittest
 from dataclasses import replace
 from unittest.mock import patch
-from modules.datagen import train_asr as source
-from modules.datagen.models import canonical_bytes, canonical_hash, ArtifactRef
-from modules.datagen.sources import SourceManifest,SourceProofPort
-from modules.datagen.archive import RunArchive
-import test_train_asr as train_fixture
-import test_ledger as ledger_fixture
-import test_gates as gate_fixture
-from test_render_student import FixtureTokenizer
+import modules.datagen.sources.asr.train as source
+from modules.datagen.contracts.core import canonical_bytes; from modules.datagen.contracts.core import canonical_hash; from modules.datagen.contracts.core import ArtifactRef
+from modules.datagen.sources.records import SourceManifest; from modules.datagen.sources.records import SourceProofPort
+from modules.datagen.runtime.storage.archive import RunArchive
+import tests.datagen.test_train_asr as train_fixture
+import tests.datagen.test_ledger as ledger_fixture
+import tests.datagen.test_gates as gate_fixture
+from tests.datagen.test_render_student import FixtureTokenizer
 
 
 class SourceAuthorityTests(unittest.TestCase):

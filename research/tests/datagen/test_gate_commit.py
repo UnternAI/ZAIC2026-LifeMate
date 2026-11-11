@@ -8,14 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from modules.datagen.gate_commit import (
-    GateCommitConfig,
-    evaluate_row,
-    holdout_unit,
-    in_holdout,
-    main,
-    run_path,
-)
+from modules.datagen.checks.commit import GateCommitConfig; from modules.datagen.checks.commit import evaluate_row; from modules.datagen.checks.commit import holdout_unit; from modules.datagen.checks.commit import in_holdout; from modules.datagen.checks.commit import main; from modules.datagen.checks.commit import run_path
 
 
 ROOT = Path(__file__).resolve().parents[2]

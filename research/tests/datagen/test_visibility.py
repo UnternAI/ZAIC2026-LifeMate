@@ -1,8 +1,7 @@
 import unittest
 
-from modules.datagen.models import (ArtifactRef, CaseVersion, DecisionEvidence, DecisionGen,
-    IntentContract, SolverAttempt, ToolCall, VisiblePacket, canonical_hash)
-from modules.datagen.visibility import TurnPrefix, project_review, project_solver
+from modules.datagen.contracts.core import ArtifactRef; from modules.datagen.contracts.core import CaseVersion; from modules.datagen.contracts.core import DecisionEvidence; from modules.datagen.contracts.core import DecisionGen; from modules.datagen.contracts.core import IntentContract; from modules.datagen.contracts.core import SolverAttempt; from modules.datagen.contracts.core import ToolCall; from modules.datagen.contracts.core import VisiblePacket; from modules.datagen.contracts.core import canonical_hash
+from modules.datagen.runtime.rendering.visibility import TurnPrefix; from modules.datagen.runtime.rendering.visibility import project_review; from modules.datagen.runtime.rendering.visibility import project_solver
 
 H = 'a' * 64
 

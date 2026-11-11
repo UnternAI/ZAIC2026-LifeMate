@@ -7,11 +7,11 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-from modules.datagen import render, student
-from modules.datagen.models import CaseRecord, DecisionGen, canonical_bytes, canonical_hash
-from modules.datagen.runtime import Runtime
-from test_gates import GateFixture, InventedSession
-from test_render_student import FixtureTokenizer
+import modules.datagen.runtime.rendering.renderer as render; import modules.datagen.checks.student as student
+from modules.datagen.contracts.core import CaseRecord; from modules.datagen.contracts.core import DecisionGen; from modules.datagen.contracts.core import canonical_bytes; from modules.datagen.contracts.core import canonical_hash
+from modules.datagen.runtime.execution import Runtime
+from tests.datagen.test_gates import GateFixture; from tests.datagen.test_gates import InventedSession
+from tests.datagen.test_render_student import FixtureTokenizer
 
 
 class SchemaDialectTests(unittest.TestCase):

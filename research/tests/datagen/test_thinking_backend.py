@@ -1,17 +1,19 @@
 import asyncio
 from dataclasses import dataclass
 from types import SimpleNamespace
+import os
+from pathlib import Path
 import subprocess
 import sys
 from unittest.mock import patch
 
 import pytest
 
-from modules.datagen import thinking
+import modules.datagen.runtime.thinking as thinking
 
 
 def test_efficient_composition_opts_in_to_read_review_and_completion_format_repair():
-    from modules.datagen.thinking import backend
+    import modules.datagen.runtime.thinking as backend
     teacher, completion, lookup = object(), object(), object()
     options = []
 

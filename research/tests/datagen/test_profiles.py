@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime; from datetime import timezone
 from decimal import Decimal
 import importlib
 import importlib.util
@@ -6,14 +6,14 @@ import json
 import unittest
 
 from pydantic import ValidationError
-from modules.datagen.models import ArtifactRef, canonical_bytes, canonical_hash
+from modules.datagen.contracts.core import ArtifactRef; from modules.datagen.contracts.core import canonical_bytes; from modules.datagen.contracts.core import canonical_hash
 
 H = 'a' * 64
 NOW = datetime(2026, 11, 8, tzinfo=timezone.utc)
 
 
 def registry():
-    p = importlib.import_module('modules.datagen.profiles')
+    p = importlib.import_module('modules.datagen.runtime.profiles')
     teacher = p.RoleModelProfile(**profile_values())
     student = p.RoleModelProfile(**profile_values(True))
     return p.RoleModelRegistry(schema_version='2', profiles=(teacher, student),

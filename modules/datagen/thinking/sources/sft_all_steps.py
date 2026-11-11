@@ -14,7 +14,7 @@ from ...sft.build import jl, lam_copy, prompt_key
 from ...sft.rows import action_call, last_user_span, source_of, step_of, tool_specs
 from ..checks.fidelity import is_fuzzy
 from ..checks.step import leak_words
-from ..model.rules import THINKING_HINT_V8
+from ..model.rules import THINKING_HINT_V8_CURRENT as THINKING_HINT_V8
 from .sft_temporal_extra import OLD_R3_HINT, with_sft_users
 from modules.agent.v75.agent import user_audio_paths
 from modules.agent.v75.local_eval import cache_lookup, load_asr_cache

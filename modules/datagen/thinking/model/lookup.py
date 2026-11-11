@@ -1,5 +1,6 @@
 from typing import Literal
 
+
 from modules.datagen.models import Contract
 
 

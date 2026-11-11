@@ -21,6 +21,8 @@ def build_parser():
     parser.add_argument("--lookup-extended", action="store_true", help="use the 33-unit four-app confirmation run")
     parser.add_argument("--lookup-tuned", action="store_true",
                         help="use TUNED with Completion and lookup retry in the extended treatment")
+    parser.add_argument("--lookup-grounding", action="store_true",
+                        help="compare prefix-only lookup retry with schema-grounded query recovery")
     parser.add_argument("--shadow-vet", action="store_true", help="compare vetters on verified blind decisions")
     parser.add_argument("--assisted-ab", action="store_true", help="exercise the tuned feedback graph separately")
     return parser

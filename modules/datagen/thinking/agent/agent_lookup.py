@@ -83,12 +83,54 @@ def _grounded_change(value: object, schema: dict, request: str) -> str | list[st
     return _name_scope(value, hypotheses, schema) or None
 
 
+def _scope_candidate(read_name: str, args: dict, field: str, values: list[str], prior: Sequence[Turn]) -> dict | None:
+    allowed = [value for value in values if not any(
+        turn.call == {"name": read_name, "arguments": {**args, field: value}} for turn in prior
+    )]
+    if not allowed:
+        return None
+    return {"name": read_name, "arguments": deepcopy(args),
+            "narrowing": {"field": field, "allowed_values": allowed}}
+
+
+def _read_probe_scope(capture: RoundCapture, prior: Sequence[Turn], proposal: Decision, tools: Mapping[str, dict]) -> dict | None:
+    last = prior[-1]
+    if last.round != capture.round - 1 or not last.call or proposal.call.get("name") != last.call.get("name"):
+        return None
+    read_name = last.call.get("name")
+    if not isinstance(read_name, str):
+        return None
+    read = tools.get(read_name, {})
+    args, proposed = last.call.get("arguments"), proposal.call.get("arguments")
+    if (read.get("kind") != "read" or not isinstance(args, dict) or not isinstance(proposed, dict)
+            or args.keys() != proposed.keys()):
+        return None
+    changed = [field for field in args if args[field] != proposed[field]]
+    if len(changed) != 1:
+        return None
+    field = changed[0]
+    schema = read.get("parameters", {})
+    required = set(schema.get("required", ()))
+    if not required <= args.keys() or field not in required:
+        return None
+    evidence = _visible_empty_bucket(capture, last)
+    if evidence is None:
+        return None
+    _, request = evidence
+    value_schema = schema.get("properties", {}).get(field, {})
+    values = _grounded_change(args[field], value_schema, request)
+    if not isinstance(values, list) or proposed[field] not in values:
+        return None
+    return _scope_candidate(read_name, args, field, values, prior)
+
+
 class LookupRetryBackend:
 
 
     def __init__(
         self, solver: Backend, retry: Callable[..., Awaitable[Decision]], *, tools: Mapping[str, dict], ask_tool: str,
         record: Callable[[LookupRetryTrace], None] | None = None, grounding: bool = True,
+        review_read_probes: bool = False,
     ):
         self.turn_gated = solver.turn_gated
         self._solver = solver
@@ -98,3 +140,4 @@ class LookupRetryBackend:
         self._record = record
         self._used = False
         self._grounding = grounding
+        self._review_read_probes = review_read_probes

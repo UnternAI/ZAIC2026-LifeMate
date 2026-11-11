@@ -23,6 +23,8 @@ def build_parser():
                         help="use TUNED with Completion and lookup retry in the extended treatment")
     parser.add_argument("--lookup-grounding", action="store_true",
                         help="compare prefix-only lookup retry with schema-grounded query recovery")
+    parser.add_argument("--efficiency-ab", action="store_true",
+                        help="compare grounded baseline with bounded read review and closing repair")
     parser.add_argument("--shadow-vet", action="store_true", help="compare vetters on verified blind decisions")
     parser.add_argument("--assisted-ab", action="store_true", help="exercise the tuned feedback graph separately")
     return parser

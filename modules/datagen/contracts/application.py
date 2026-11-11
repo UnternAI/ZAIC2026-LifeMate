@@ -1,8 +1,11 @@
 from enum import StrEnum
 from pathlib import Path
+from copy import deepcopy
+import json
+import re
 from typing import Literal
 
-from pydantic import Field, JsonValue
+from pydantic import Field, JsonValue, model_validator
 import yaml
 
 from .core import Contract
@@ -17,31 +20,12 @@ class Pipeline(StrEnum):
     RELEASE = "release"
 
 
-class PreparationTask(StrEnum):
-    TEACHER_PACKET = "teacher_packet"
-    TEMPORAL_PACKET = "temporal_packet"
-    FIDELITY_PACKET = "fidelity_packet"
-    ALL_STEPS_PACKET = "all_steps_packet"
-    EXTRA_TEMPORAL_PACKET = "extra_temporal_packet"
-    NATIVE_ASR = "native_asr"
-    ASR_LINEAGE = "asr_lineage"
-    SOURCE_COVERAGE = "source_coverage"
-    ASK_AUDIT = "ask_audit"
-    COMMIT_AUDIT = "commit_audit"
-    FREETEXT_AUDIT = "freetext_audit"
-    ASK_SCENARIOS = "ask_scenarios"
-    SFT_BUILD = "sft_build"
-    SFT_LAYER = "sft_layer"
-    STUDENT_CHECK = "student_check"
-    TEACHER_HISTORY = "teacher_history"
-    TEACHER_PILOT_REPORT = "teacher_pilot_report"
-    HINT_AB = "hint_ab"
-    V8_FILL_PACKET = "v8_fill_packet"
-    V8_SAMPLE_PACKET = "v8_sample_packet"
-    V8_SWITCH_PACKET = "v8_switch_packet"
-    TRAIN_REPAIR_PACKET = "train_repair_packet"
-    GENERALIZATION_AUDIT = "generalization_audit"
-    KEY_CAPACITY = "key_capacity"
+class PromptSwitchParameters(Contract):
+
+
+    packet: str = Field(min_length=1)
+    arm: Literal["router", "oracle"]
+    max_blocks: int | None = Field(default=None, ge=0, strict=True)
 
 
 class TaskRecipe(Contract):
@@ -51,44 +35,6 @@ class TaskRecipe(Contract):
     name: str = Field(min_length=1)
     task: PreparationTask
     parameters: dict[str, JsonValue] = {}
-
-    def arguments(self):
-        arguments = []
-        for key, value in self.parameters.items():
-            if not key.replace("_", "").isalnum() or key in {
-                "execute",
-                "env_file",
-                "runtime_factory",
-                "owner_suite",
-            }:
-                raise ValueError("task parameters cannot install execution authority")
-            if value is None or value is False:
-                continue
-            flag = "--" + key.replace("_", "-")
-            if value is True:
-                arguments.append(flag)
-            elif isinstance(value, list):
-                repeated = (self.task, key) in {
-                    (PreparationTask.V8_FILL_PACKET, "samples"),
-                    (PreparationTask.V8_SAMPLE_PACKET, "exclude"),
-                    (PreparationTask.SFT_LAYER, "samples"),
-
-                    (PreparationTask.HINT_AB, "control"),
-                    (PreparationTask.HINT_AB, "samples"),
-                }
-                if not repeated:
-                    arguments.append(flag)
-                for item in value:
-                    if isinstance(item, (dict, list)):
-                        raise ValueError("task arguments must be scalar values")
-                    if repeated:
-                        arguments.append(flag)
-                    arguments.append(str(item))
-            elif isinstance(value, dict):
-                raise ValueError("task arguments must be scalar values")
-            else:
-                arguments.extend((flag, str(value)))
-        return arguments
 
 
 def read_application_recipe(path):

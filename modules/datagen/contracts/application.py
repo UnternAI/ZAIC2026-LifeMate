@@ -38,6 +38,7 @@ class PreparationTask(StrEnum):
     HINT_AB = "hint_ab"
     V8_FILL_PACKET = "v8_fill_packet"
     V8_SAMPLE_PACKET = "v8_sample_packet"
+    V8_SWITCH_PACKET = "v8_switch_packet"
     TRAIN_REPAIR_PACKET = "train_repair_packet"
     GENERALIZATION_AUDIT = "generalization_audit"
     KEY_CAPACITY = "key_capacity"

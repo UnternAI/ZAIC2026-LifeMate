@@ -44,3 +44,10 @@ def with_fuzzy_strings(action: str, sent: dict, gold: dict) -> str:
             pat = re.compile(rf"(<parameter={re.escape(k)}>\n?)(.*?)(\n?</parameter>)", re.S)
             action = pat.sub(lambda m: m.group(1) + str(v) + m.group(3), action, count=1)
     return action
+
+
+def strip_hint(system: str, hints: list[str]) -> str:
+    for h in sorted(hints, key=len, reverse=True):
+        if system.endswith(h):
+            return system[:-len(h)]
+    return system

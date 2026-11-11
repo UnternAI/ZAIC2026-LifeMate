@@ -6,25 +6,12 @@ import json
 from pathlib import Path
 import sys
 
-from .contracts.application import PreparationTask, TaskRecipe, read_application_recipe
-
-
-def build_parser():
-    parser = argparse.ArgumentParser(description=__doc__)
-    commands = parser.add_subparsers(dest="command", required=True)
-    for command in ("prepare", "plan", "run", "audit", "export"):
-        item = commands.add_parser(command)
-        item.add_argument("--recipe", required=True, type=Path)
-        item.add_argument("--out", required=True, type=Path)
-        item.add_argument("--inputs", type=Path)
-        item.add_argument("--run", type=Path)
-        item.add_argument("--env-file", type=Path)
-        item.add_argument("--requests", type=int)
-        item.add_argument("--tokens", type=int)
-        item.add_argument("--usd", type=Decimal)
-        if command == "run":
-            item.add_argument("--execute", action="store_true")
-    return parser
+from .contracts.application import (
+    PreparationTask,
+    TaskRecipe,
+    read_application_recipe,
+    apply_recipe_overrides,
+)
 
 
 def _task_handler(task):
@@ -147,7 +134,9 @@ def main(
     args.plan = args.command == "plan"
     args.execute = bool(getattr(args, "execute", False))
     try:
-        raw = read_application_recipe(args.recipe)
+        raw = apply_recipe_overrides(
+            read_application_recipe(args.recipe), args.overrides
+        )
         recipe_type = raw["recipe_type"]
         if recipe_type == "prompt_improvement":
             from .pipelines.improve import ImprovementRecipe, execute_improvement
@@ -186,17 +175,17 @@ def main(
         if recipe_type == "supplied_job":
             from .pipelines.supplied.operator import execute
 
-            return execute(args, owner_suite=job_owner_suite)
+            return execute(args, owner_suite=job_owner_suite, recipe_data=raw)
         if recipe_type == "verified_episode":
-            from .contracts.recipes import load_recipe
+            from .contracts.recipes import RecipeConfig
             from .pipelines.bootstrap import apply_ceiling_overrides, execute_recipe
 
             if args.inputs is not None:
                 from .pipelines.operator import execute
 
-                return execute(args, owner_suite=owner_suite)
+                return execute(args, owner_suite=owner_suite, recipe_data=raw)
             recipe = apply_ceiling_overrides(
-                load_recipe(args.recipe),
+                RecipeConfig.model_validate(raw),
                 requests=args.requests,
                 tokens=args.tokens,
                 usd=args.usd,

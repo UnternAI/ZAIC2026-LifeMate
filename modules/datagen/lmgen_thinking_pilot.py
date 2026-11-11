@@ -1,4 +1,4 @@
-from .thinking.workflows.pilot import main
+from .thinking.cli import main
 
 
 if __name__ == "__main__":

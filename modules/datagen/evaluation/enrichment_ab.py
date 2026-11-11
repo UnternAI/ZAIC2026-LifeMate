@@ -4,13 +4,16 @@ import argparse
 import collections
 import json
 import math
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from modules.datagen.checks.teacher import (
     TeacherSelectionReference,
     grade_teacher_response,
+    validate_teacher_prompt,
 )
+from modules.datagen.agents.prompts.rules import THINKING_HINTS_V8
 
 
 def _jl(p: Path):
@@ -30,6 +33,7 @@ class StepOutcome:
     first_pass_attempt: int | None = None
     reasons: collections.Counter = field(default_factory=collections.Counter)
     runner_passed: bool = False
+    visibility_unknown: bool = False
 
 
 def summarize(outcomes: dict[str, StepOutcome]) -> dict:
@@ -74,64 +78,6 @@ class Policy:
     max_stratum_drop: int = 1
     max_ask_drop: int = 0
     max_attempts_increase: float = 0.25
-
-
-def compare(
-    controls: list[dict[str, StepOutcome]],
-    candidate: dict[str, StepOutcome],
-    policy: Policy = Policy(),
-) -> dict:
-
-    ctrl = controls[0]
-    keys = sorted(set(ctrl) & set(candidate))
-    only_ctrl = [k for k in keys if ctrl[k].passed and not candidate[k].passed]
-    only_cand = [k for k in keys if candidate[k].passed and not ctrl[k].passed]
-    p = mcnemar_exact(len(only_ctrl), len(only_cand))
-    net = len(only_cand) - len(only_ctrl)
-    noise = None
-    if len(controls) > 1:
-        rep = controls[1]
-        common = sorted(set(ctrl) & set(rep))
-        noise = sum(ctrl[k].passed != rep[k].passed for k in common)
-    drops = {}
-    for s in sorted({ctrl[k].stratum for k in keys}):
-        ks = [k for k in keys if ctrl[k].stratum == s]
-        d = sum(ctrl[k].passed for k in ks) - sum(candidate[k].passed for k in ks)
-        if d > 0:
-            drops[s] = d
-    ask_drop = sum(ctrl[k].passed for k in keys if ctrl[k].kind == "ask") - sum(
-        candidate[k].passed for k in keys if candidate[k].kind == "ask"
-    )
-    att = lambda o: sum(o[k].attempts for k in keys) / max(1, len(keys))
-    att_c, att_n = att(ctrl), att(candidate)
-    blocks = [
-        f"stratum {s} -{d}" for s, d in drops.items() if d > policy.max_stratum_drop
-    ]
-    if ask_drop > policy.max_ask_drop:
-        blocks.append(f"ask -{ask_drop}")
-    if att_n > att_c * (1 + policy.max_attempts_increase):
-        blocks.append(f"attempts {att_c:.2f} -> {att_n:.2f}")
-    significant = p < policy.alpha and (noise is None or abs(net) > noise)
-    if significant and net > 0 and not blocks:
-        verdict = "win"
-    elif significant and net < 0:
-        verdict = "lose"
-    else:
-        verdict = "tie"
-    return {
-        "verdict": verdict,
-        "paired_steps": len(keys),
-        "control_passed": sum(ctrl[k].passed for k in keys),
-        "candidate_passed": sum(candidate[k].passed for k in keys),
-        "only_control": len(only_ctrl),
-        "only_candidate": len(only_cand),
-        "p_mcnemar": round(p, 4),
-        "control_noise_flips": noise,
-        "stratum_drops": drops,
-        "ask_drop": ask_drop,
-        "attempts_per_step": [round(att_c, 2), round(att_n, 2)],
-        "blocks": blocks,
-    }
 
 
 def checker_diff(outcomes: dict[str, StepOutcome]) -> dict:
@@ -193,3 +139,135 @@ class LookLedger:
         self.path.write_text(
             json.dumps(self.data, ensure_ascii=False, indent=1), encoding="utf-8"
         )
+
+
+def main(argv=None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+
+    if "--action" in argv:
+        index = argv.index("--action")
+        if index + 1 < len(argv):
+            action = argv[index + 1]
+            del argv[index : index + 2]
+            argv.insert(0, action)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("report")
+    r.add_argument("--packet", type=Path, required=True)
+    r.add_argument("--samples", type=Path, action="append", required=True)
+    c = sub.add_parser("compare")
+    c.add_argument("--packet", type=Path, required=True, help="control packet")
+    c.add_argument(
+        "--candidate-packet",
+        type=Path,
+        help="candidate packet when its hint differs (same keys)",
+    )
+    c.add_argument(
+        "--control",
+        type=Path,
+        action="append",
+        required=True,
+        help="control samples_all (repeat for a replicate)",
+    )
+    c.add_argument("--candidate", type=Path, required=True)
+    c.add_argument(
+        "--ledger", type=Path, help="look ledger of the run (enforces the look budget)"
+    )
+    c.add_argument("--set", default="tune", choices=["tune", "independent", "holdout"])
+    c.add_argument(
+        "--tune-verdict",
+        help="the candidate's verdict on the tune set (needed for --set independent)",
+    )
+    c.add_argument("--name", default="candidate")
+    d = sub.add_parser("checker-diff")
+    d.add_argument("--packet", type=Path, required=True)
+    d.add_argument("--samples", type=Path, action="append", required=True)
+    a = ap.parse_args(argv)
+    if a.cmd == "report":
+        print(
+            json.dumps(
+                summarize(regrade(a.packet, a.samples)), ensure_ascii=False, indent=1
+            )
+        )
+    elif a.cmd == "checker-diff":
+        print(
+            json.dumps(
+                checker_diff(regrade(a.packet, a.samples)), ensure_ascii=False, indent=1
+            )
+        )
+    else:
+        led = LookLedger(a.ledger) if a.ledger else None
+        if led:
+            ok, why = led.may_look(a.set, a.tune_verdict)
+            if not ok:
+                print(json.dumps({"refused": why}, ensure_ascii=False))
+                return 2
+        try:
+            planned = packet_roster(a.packet)
+            candidate_roster = packet_roster(a.candidate_packet or a.packet)
+
+
+            def problem(row):
+                return {k: v for k, v in row.items() if k != "prompt_attachment"}
+
+            if set(planned) != set(candidate_roster) or any(
+                problem(planned[k]) != problem(candidate_roster[k]) for k in planned
+            ):
+                raise ValueError("candidate packet changes the planned grading problem")
+            if factual_packet(a.packet) != factual_packet(
+                a.candidate_packet or a.packet
+            ):
+                raise ValueError(
+                    "candidate packet changes the factual public prefix or tools"
+                )
+        except (ValueError, TypeError, AttributeError, KeyError, OSError) as exc:
+            print(
+                json.dumps(
+                    {
+                        "verdict": "incomplete",
+                        "blocks": ["packet_roster_invalid:" + type(exc).__name__],
+                    },
+                    ensure_ascii=False,
+                )
+            )
+            return 2
+        controls = [regrade(a.packet, [p]) for p in a.control]
+        cand = regrade(a.candidate_packet or a.packet, [a.candidate])
+        res = compare(controls, cand, expected_keys=planned)
+        metadata = [
+            (name, key)
+            for name, values in [
+                ("candidate", cand),
+                *[(f"control_{i}", value) for i, value in enumerate(controls)],
+            ]
+            for key, value in values.items()
+            if key in planned
+            and (
+                value.kind != planned[key]["kind"]
+                or value.stratum != stratum_of(planned[key])
+            )
+        ]
+        if metadata:
+            res.update(
+                verdict="incomplete",
+                p_mcnemar=None,
+                control_passed=None,
+                candidate_passed=None,
+                metadata_mismatches=[
+                    {"arm": name, "key": key, "field": "packet_metadata"}
+                    for name, key in metadata
+                ],
+            )
+            res["blocks"].append("packet_metadata_misaligned")
+        if led:
+            led.record(a.set, a.name, res["verdict"])
+        print(json.dumps(res, ensure_ascii=False, indent=1))
+        if res["verdict"] == "incomplete":
+            return 2
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

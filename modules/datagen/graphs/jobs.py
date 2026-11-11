@@ -19,6 +19,7 @@ from modules.datagen.contracts.job_runtime import JobDispatchResult
 class JobChecker:
     checker_hash: str
     check: Callable
+    validate_packet: Callable | None = None
 
 
 @dataclass(frozen=True)
@@ -100,6 +101,12 @@ def build_job_graph(*, ledger, ports: JobRuntimePorts):
             packet = inject_selected_reasoning(packet, state["prior_history"])
         ledger.put_artifact(packet.request_bytes())
         try:
+            checker = ports.checkers.get(packet.checker_id)
+            validate = getattr(checker, "validate_packet", None)
+            if validate is not None:
+                if checker.checker_hash != packet.checker_hash:
+                    raise ValueError("trusted checker identity differs before dispatch")
+                validate(packet)
             result = await ports.dispatch(packet, draw)
             result = JobDispatchResult.model_validate_json(canonical_bytes(result))
         except Exception as exc:

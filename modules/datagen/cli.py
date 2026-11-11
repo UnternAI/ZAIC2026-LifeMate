@@ -77,57 +77,6 @@ def _task_handler(task):
     return main
 
 
-def _execute_task(recipe, args):
-    if args.command == "plan" or (args.command == "run" and not args.execute):
-        print(
-            json.dumps(
-                {
-                    "pipeline": recipe.pipeline.value,
-                    "task": recipe.task.value,
-                    "physical_requests": 0,
-                    "status": "planned",
-                    "release_eligible": False,
-                }
-            )
-        )
-        return 0
-    audits = {
-        PreparationTask.SOURCE_COVERAGE,
-        PreparationTask.ASR_LINEAGE,
-        PreparationTask.TEACHER_HISTORY,
-        PreparationTask.ASK_AUDIT,
-        PreparationTask.COMMIT_AUDIT,
-        PreparationTask.FREETEXT_AUDIT,
-        PreparationTask.TEACHER_PILOT_REPORT,
-        PreparationTask.HINT_AB,
-        PreparationTask.GENERALIZATION_AUDIT,
-    }
-    expected = "audit" if recipe.task in audits else "prepare"
-    if recipe.task == PreparationTask.STUDENT_CHECK and args.command == "audit":
-        expected = "audit"
-    if args.command != expected:
-        raise ValueError(f"{recipe.task.value} is a {expected} task")
-    parameters = dict(recipe.parameters)
-
-    stdout_tasks = {PreparationTask.SOURCE_COVERAGE, PreparationTask.HINT_AB}
-    if recipe.task not in stdout_tasks:
-        parameters["out"] = str(args.out)
-    recipe = recipe.model_copy(update={"parameters": parameters})
-    if recipe.task in stdout_tasks:
-        from contextlib import redirect_stdout
-        from io import StringIO
-
-        output = StringIO()
-        with redirect_stdout(output):
-            result = _task_handler(recipe.task)(recipe.arguments())
-        args.out.parent.mkdir(parents=True, exist_ok=True)
-        args.out.write_text(output.getvalue())
-        print(output.getvalue(), end="")
-    else:
-        result = _task_handler(recipe.task)(recipe.arguments())
-    return int(result or 0)
-
-
 def main(
     argv=None,
     *,

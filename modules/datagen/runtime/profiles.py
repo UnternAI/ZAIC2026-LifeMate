@@ -199,7 +199,7 @@ class RoleAssignment(Contract):
 
 
 class RoleModelRegistry(DigestContract):
-    schema_version: Literal["2"]
+    schema_version: Literal["2", "native_teacher.v1"]
     profiles: Annotated[tuple[RoleModelProfile, ...], Field(min_length=1)]
     assignments: Annotated[tuple[RoleAssignment, ...], Field(min_length=1)]
 
@@ -210,11 +210,16 @@ class RoleModelRegistry(DigestContract):
         if (
             len(profiles) != len(self.profiles)
             or len(set(roles)) != len(roles)
-            or set(roles) != set(Role)
+            or (self.schema_version == "2" and set(roles) != set(Role))
         ):
             raise ValueError(
                 "registry requires unique profiles and exactly one assignment for every role"
             )
+        if self.schema_version == "native_teacher.v1" and (
+            set(roles) & STUDENT_ROLES
+            or any(set(profile.permitted_roles) & STUDENT_ROLES for profile in self.profiles)
+        ):
+            raise ValueError("native teacher registry cannot include student roles or profiles")
         for assignment in self.assignments:
             profile = profiles.get(assignment.profile_id)
             if profile is None or assignment.role not in profile.permitted_roles:
@@ -222,6 +227,33 @@ class RoleModelRegistry(DigestContract):
                     "assignment requires an existing role-permitted profile"
                 )
         return self
+
+    def validate_native_teacher_plan(self, plan) -> None:
+
+        if self.schema_version != "native_teacher.v1":
+            return
+        from modules.datagen.contracts.native_episode import NativeEpisodeRunPlan
+
+        if not isinstance(plan, NativeEpisodeRunPlan):
+            raise ValueError("native teacher registry requires a NativeEpisodeRunPlan")
+        if plan.recipe.registry_hash != self.digest():
+            raise ValueError("native teacher registry differs from its frozen plan")
+        profiles = {profile.profile_id: profile for profile in self.profiles}
+        used = {(assignment.role, assignment.profile_id) for assignment in plan.profile_assignments}
+        defaults = {(assignment.role, assignment.profile_id) for assignment in self.assignments}
+        if (
+            {profile_id for _, profile_id in used} != set(profiles)
+            or {role for role, _ in used} != {role for role, _ in defaults}
+            or not defaults <= used
+            or any(
+                role in STUDENT_ROLES
+                or profile_id not in profiles
+                or role not in profiles[profile_id].permitted_roles
+                or not isinstance(profiles[profile_id].parameters, EpisodeParameterPolicy)
+                for role, profile_id in used
+            )
+        ):
+            raise ValueError("native teacher plan must use exactly its declared profiles and default teacher roles")
 
     def for_role(self, role: Role | str) -> RoleModelProfile:
         role = Role(role)

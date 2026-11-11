@@ -40,6 +40,7 @@ class PreparationTask(StrEnum):
     V8_SAMPLE_PACKET = "v8_sample_packet"
     TRAIN_REPAIR_PACKET = "train_repair_packet"
     GENERALIZATION_AUDIT = "generalization_audit"
+    KEY_CAPACITY = "key_capacity"
 
 
 class TaskRecipe(Contract):

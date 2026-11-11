@@ -1,4 +1,3 @@
-from datetime import timezone
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -15,7 +14,6 @@ from modules.datagen.checks.policies import (
     maintained_policy_configuration,
 )
 from modules.datagen.contracts.core import canonical_bytes
-from modules.datagen.contracts.core import canonical_hash
 from modules.datagen.contracts.registry import (
     PreparedRequest,
     RegistryInputTokenBound,

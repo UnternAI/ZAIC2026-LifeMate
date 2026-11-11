@@ -30,40 +30,6 @@ def maintained_stack_fingerprint():
     )
 
 
-@dataclass(frozen=True)
-class ProfiledRuntimeInputs:
-    registry: RoleModelRegistry
-    identity: RegistryRecipeIdentity
-    cases: Mapping
-    criteria_registry: object
-    renderer_pin: object
-    env_factory: Callable | None
-    clients: Mapping | None
-    input_bound_factory: Callable
-    mode_config: object
-    capability_policies: Mapping
-    tariff_policies: Mapping
-    token_bound_policy: Callable
-    clock: object
-    proof_ports: Mapping | None = None
-    proof_ports_factory: Callable | None = None
-    prerequisite_artifacts: Mapping[str, bytes] = field(default_factory=dict)
-    preparation_seal: Digest | None = None
-    case_preparer: (
-        Callable[
-            [Ledger, RendererPin, Mapping[str, CaseVersion]], Mapping[str, CaseVersion]
-        ]
-        | None
-    ) = None
-    env_factory_factory: Callable[[Ledger], Callable] | None = None
-    world_preflight: Callable[[CaseVersion], tuple[str, ...]] | None = None
-    prepared_env_factory: (
-        Callable[[Ledger, RendererPin, Mapping[str, CaseVersion]], Callable] | None
-    ) = None
-    budget_carry: object | None = None
-    budget_carry_verifier: Callable | None = None
-
-
 def close_renderer_resources(pin):
 
     closer = getattr(pin, "close_resources", None)

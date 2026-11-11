@@ -13,6 +13,7 @@ ISO_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(?:[T ]\d{1,2}:\d{2}(?::\d{2})?)?(?:Z|[+
 
 
 HM_RE = re.compile(r"^(\d{1,2}):(\d{2})$")
+DAY_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
 @dataclass(frozen=True)

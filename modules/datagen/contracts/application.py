@@ -42,6 +42,8 @@ class PreparationTask(StrEnum):
     TRAIN_REPAIR_PACKET = "train_repair_packet"
     GENERALIZATION_AUDIT = "generalization_audit"
     KEY_CAPACITY = "key_capacity"
+    STRUCTURAL_PILOT = "structural_pilot"
+    PILOT_COVERAGE = "pilot_coverage"
 
 
 class TaskRecipe(Contract):
@@ -75,6 +77,7 @@ class TaskRecipe(Contract):
 
                     (PreparationTask.HINT_AB, "control"),
                     (PreparationTask.HINT_AB, "samples"),
+                    (PreparationTask.STRUCTURAL_PILOT, "parent"),
                 }
                 if not repeated:
                     arguments.append(flag)

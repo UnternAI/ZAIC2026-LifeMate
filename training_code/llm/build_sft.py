@@ -10,8 +10,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from modules.datagen.sft.build import (
-    SFT_V75_SHA256_LF, V7_PRIORITY, V75_PRIORITY, apply_layers, augment_and_dedupe, jl, load_layers, token_stats, validate,
-    write_rows,
+    SFT_V75_SHA256_LF, V7_PRIORITY, V75_PRIORITY, apply_layers, augment_and_dedupe, drop_lam_copies, jl, load_layers,
+    token_stats, validate, write_rows,
 )
 from modules.datagen.sft.clean import RULES, clean
 

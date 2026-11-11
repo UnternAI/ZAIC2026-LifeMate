@@ -1,0 +1,76 @@
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from . import fidelity as F
+from . import language as L
+from . import meta as M
+from . import temporal as T
+
+
+IDLIKE_RE = re.compile(r"\b(?=[A-Za-z0-9_\-]*[A-Za-z])(?=[A-Za-z0-9_\-]*\d)[A-Za-z][A-Za-z0-9]*(?:[_\-][A-Za-z0-9]+)+\b"
+                       r"|\b[a-z]+\d+[a-z0-9]*\b")
+MAX_THINKING_TOKENS = 1024
+CHARS_PER_TOKEN = 3.5
+
+
+@dataclass(frozen=True)
+class StepSelection:
+    passed: bool
+    reasons: tuple[str, ...]
+    tier: str | None
+    sft_arguments: dict | None
+    parallel: int = 0
+
+
+def leak_words(reference_text: str, visible: str) -> list[str]:
+
+    seen = {w.lower() for w in WORD_RE.findall(visible or "")}
+    return sorted({w.lower() for w in WORD_RE.findall(reference_text or "")} - seen)
+
+
+def select_step(*, kind: str, gold: dict | None, later_gold: list[dict] | None, specs: dict[str, dict], visible: str,
+                reasoning: str, calls: list[dict], user_text: str = "", count_tokens=None,
+                max_tokens: int = MAX_THINKING_TOKENS, hidden_words: list[str] | None = None,
+                require_vietnamese: bool = True) -> StepSelection:
+
+    reasoning = (reasoning or "").strip()
+    reasons: list[str] = []
+    if not reasoning:
+        reasons.append("no_reasoning")
+    if CJK_RE.search(reasoning):
+        reasons.append("cjk")
+    if M.check_meta(reasoning, user_text).status.value == "fail":
+        reasons.append("meta_leak")
+    if require_vietnamese and L.check_language(reasoning).status.value == "fail":
+        reasons.append("not_vietnamese")
+    n_tokens = count_tokens(reasoning) if count_tokens else len(reasoning) / CHARS_PER_TOKEN
+    if n_tokens > max_tokens:
+        reasons.append("too_long")
+    if any(tok not in visible for tok in IDLIKE_RE.findall(reasoning)):
+        reasons.append("unseen_ids")
+    if hidden_words:
+        used = {w.lower() for w in WORD_RE.findall(reasoning)}
+        if used & set(hidden_words):
+            reasons.append("asr_leak")
+    tier, sft_arguments, parallel = None, None, 0
+    if kind in ("call", "ask"):
+        spec = specs.get(gold["name"], {})
+        sel = F.select_teacher_response(spec, gold, reasoning, calls, later_gold=later_gold, spec_of=specs.get,
+                                        require_fidelity=kind == "call" and is_write_tool(spec))
+        if sel.tier is None:
+            reasons.append("selection:" + ("multi_call" if len(calls) > 1 else "no_call" if not calls else "mismatch"))
+        tier, sft_arguments, parallel = sel.tier, sel.sft_arguments, sel.parallel
+    elif kind in ("stop", "no_call"):
+        if calls:
+            reasons.append("selection:called_tool")
+        else:
+            tier = "no_call"
+    else:
+        raise ValueError(f"unknown step kind: {kind}")
+    if calls:
+        t = T.check_teacher_response(visible, reasoning, calls)
+        if t.applicable and t.status.value != "pass":
+            reasons.append("temporal_fail")
+    return StepSelection(not reasons, tuple(reasons), tier, sft_arguments, parallel)

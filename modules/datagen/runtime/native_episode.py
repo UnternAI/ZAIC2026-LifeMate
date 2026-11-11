@@ -22,7 +22,7 @@ from modules.datagen.runtime.profiles import (
     CapabilityVerifierID,
     EpisodeParameterPolicy,
     FreshnessClock,
-    GatewayEpisodeParameterPolicy,
+    QwenEpisodeParameterPolicy,
     JobParameterPolicy,
     Role,
     RoleModelProfile,

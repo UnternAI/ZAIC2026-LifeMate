@@ -63,10 +63,10 @@ def _task_handler(task):
         from .sources.curriculum.structural_pilot import prepare as main
     elif task == PreparationTask.V8_SWITCH_PACKET:
         from .sources.sft_v8_switch import main
-    elif task == PreparationTask.HINT_AB:
-        from .evaluation.enrichment_ab import main
     elif task == PreparationTask.PILOT_COVERAGE:
         from .evaluation.pilot_coverage import main
+    elif task == PreparationTask.HINT_AB:
+        from .evaluation.enrichment_ab import main
     else:
         raise ValueError("unsupported preparation task")
     return main

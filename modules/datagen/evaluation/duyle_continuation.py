@@ -140,6 +140,20 @@ def grade_episode(
         Counter(map(canonical_hash, expected_calls)),
     )
     extra = actual - expected
+    actual_tools = Counter(c["name"] for c in calls)
+    expected_tools = Counter(c["name"] for c in expected_calls)
+    missing_tools = expected_tools - actual_tools
+    surplus_tools = actual_tools - expected_tools
+    unmatched_writes = sum(
+        extra[identity]
+        for identity, call in {canonical_hash(c): c for c in calls}.items()
+        if catalog.get(call["name"], {}).get("kind") == "write"
+    )
+    surplus_writes = sum(
+        count
+        for name, count in surplus_tools.items()
+        if catalog.get(name, {}).get("kind") == "write"
+    )
     expected_ask = [c for c in expected_calls if c["name"] == ASK_TOOL]
     actual_ask = [c for c in calls if c["name"] == ASK_TOOL]
     state_match = state_hash == expected_state_hash
@@ -149,7 +163,6 @@ def grade_episode(
     )
     terminal_complete = terminal in {"stop", "no_call", "ask"}
     exact_calls = canonical_hash(calls) == canonical_hash(expected_calls)
-    missing = expected - actual
     return {
         "scope": "full_blind_episode"
         if full_blind_episode
@@ -174,18 +187,16 @@ def grade_episode(
         and all(call_match(a, b, catalog) for a, b in zip(actual_ask, expected_ask)),
         "terminal_complete": terminal_complete,
         "premature_stop": terminal in {"stop", "no_call"}
-        and bool(missing or not state_match),
+        and bool(missing_tools or not state_match),
         "redundant_calls": sum(extra.values()),
         "extra_reads": sum(
             extra[canonical_hash(c)]
             for c in {canonical_hash(c): c for c in calls}.values()
             if catalog.get(c["name"], {}).get("kind") == "read"
         ),
-        "extra_writes": sum(
-            extra[canonical_hash(c)]
-            for c in {canonical_hash(c): c for c in calls}.values()
-            if catalog.get(c["name"], {}).get("kind") == "write"
-        ),
+        "extra_writes": unmatched_writes,
+        "unmatched_write_calls": unmatched_writes,
+        "surplus_write_calls": surplus_writes,
         "exact_trace_and_state": bool(
             within_budget and terminal_complete and state_match and exact_calls
         ),

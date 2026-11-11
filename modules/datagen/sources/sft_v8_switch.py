@@ -8,10 +8,10 @@ import zipfile
 from pathlib import Path
 
 from modules.datagen.agents.prompts import rules as R
-from modules.datagen.agents.prompts.router import decision_record, oracle_decision, route, switched_hint
+from modules.datagen.agents.prompts.router import (
+    RouteDecision, decision_record, has_conditional, oracle_decision, route, switched_hint,
+)
 from modules.datagen.contracts.application import PromptSwitchParameters
-
-ARMS = ("router", "oracle")
 
 
 def _jl(p: Path):
@@ -24,9 +24,20 @@ def _jl(p: Path):
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--packet", type=Path, required=True, help="v8.4 packet (control arm A)")
-    ap.add_argument("--arm", choices=ARMS, required=True)
+    ap.add_argument("--arm", choices=ARMS)
     ap.add_argument("--max-blocks", type=int)
+    ap.add_argument("--select", choices=["conditional"], help="write a v8.4 control subset instead of an arm")
+    ap.add_argument("--exclude", type=Path, action="append", default=[], help="packet whose sessions are left out")
+    ap.add_argument("--limit", type=int, default=200)
+    ap.add_argument("--per-sample", type=int, default=3)
+    ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out", type=Path, required=True)
     a = ap.parse_args(argv)
-    print(json.dumps(build(a.packet, a.out, a.arm, a.max_blocks), ensure_ascii=False, indent=1))
+    if a.select:
+        res = select_subset(a.packet, a.out, a.select, a.exclude, a.limit, a.seed, a.per_sample)
+    elif a.arm:
+        res = build(a.packet, a.out, a.arm, a.max_blocks)
+    else:
+        ap.error("--arm or --select is required")
+    print(json.dumps(res, ensure_ascii=False, indent=1))
     return 0

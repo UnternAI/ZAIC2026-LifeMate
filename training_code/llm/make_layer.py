@@ -9,12 +9,13 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from modules.datagen.sft.build import jl
-from modules.datagen.sft.layer import make_layer
+from modules.datagen.sft.layer import make_layer, make_layer_v8
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--kind", choices=["temporal", "fidelity"], required=True)
+    ap.add_argument("--kind", choices=["temporal", "fidelity", "v8"], required=True)
+    ap.add_argument("--index", type=Path, help="v8: <packet>.sft_index.jsonl (key -> row prompt sha, or render)")
     ap.add_argument("--packet", type=Path, required=True)
     ap.add_argument("--samples", type=Path, required=True, help="teacher samples_all.jsonl (every attempt)")
     ap.add_argument("--base", type=Path, required=True, help="built SFT file holding the step prompts (sft_v75.jsonl)")
@@ -28,7 +29,12 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     render = ({"asr_cache": a.render_asr_cache, "holdout": a.holdout, "tokenizer": a.tokenizer}
               if a.render_asr_cache else None)
-    stats = make_layer(a.kind, a.packet, a.samples, jl(a.base), a.out, a.name, a.hammer_prompts, a.student_pass, render)
+    if a.kind == "v8":
+        if not a.index:
+            ap.error("--kind v8 needs --index")
+        stats = make_layer_v8(a.packet, a.samples, jl(a.base), a.out, a.name, a.index, render, a.student_pass)
+    else:
+        stats = make_layer(a.kind, a.packet, a.samples, jl(a.base), a.out, a.name, a.hammer_prompts, a.student_pass, render)
     print(json.dumps(dict(sorted(stats.items())), ensure_ascii=False, indent=1))
     return 0
 

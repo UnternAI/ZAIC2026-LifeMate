@@ -135,6 +135,7 @@ class CaseVersion(Contract):
     history_projection_refs: tuple[ArtifactRef, ...] = ()
 
     catalog_order_ref: ArtifactRef | None = Field(default=None, exclude_if=lambda value: value is None)
+    synthetic_apps: tuple[dict[str, JsonValue], ...] = Field(default=(), exclude_if=lambda value: not value)
     initial_world: dict[str, JsonValue]
     reference_calls: tuple[ToolCall, ...]
     expected_behaviour: Behaviour
@@ -143,6 +144,22 @@ class CaseVersion(Contract):
     twin: TwinContract | None = None
     author_notes: str = ""
     recipe_hash: Digest
+
+    @model_validator(mode='after')
+    def executable_synthetic_specs(self):
+        if self.synthetic_apps:
+            from .world.appspec import AppSpec
+            apps = tuple(AppSpec.model_validate(app) for app in self.synthetic_apps)
+            if self.source_kind != 'invented' or len({a.id for a in apps}) != len(apps):
+                raise ValueError('unique executable app specs require an invented source')
+            ordinary = tuple(app for app in self.catalog if app.get('id') != 'sys')
+            system = tuple(app for app in self.catalog if app.get('id') == 'sys')
+            if (len(system)>1 or any(len(app.get('tools',())) != 1
+                    or app['tools'][0].get('name')!='sys.ask_missing_info' for app in system)):
+                raise ValueError('only the declared built-in ask tool may accompany compiled apps')
+            if canonical_hash(ordinary) != canonical_hash(tuple(a.catalog_entry() for a in apps)):
+                raise ValueError('synthetic effects must match the exact visible catalog')
+        return self
 
     @property
     def case_hash(self) -> str:

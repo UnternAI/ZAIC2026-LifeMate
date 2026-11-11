@@ -10,6 +10,9 @@ from ..thinking.checks.temporal import check_temporal
 from .rows import action_call, split, tool_specs
 
 
+REMOVED_TOOL_RE = re.compile(r"speech[._]verify", re.I)
+
+
 def row_findings(row: dict) -> list[str]:
 
     sp = split(row)
@@ -21,6 +24,8 @@ def row_findings(row: dict) -> list[str]:
         out.append("thinking_language")
     if thinking and check_hint_leak(thinking, prompt).status.value == "fail":
         out.append("hint_leak")
+    if REMOVED_TOOL_RE.search(thinking or ""):
+        out.append("removed_tool_mention")
     specs = tool_specs(prompt)
     call = action_call(action, specs)
     if call is None:

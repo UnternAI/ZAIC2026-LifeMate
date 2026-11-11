@@ -38,6 +38,9 @@ def contained(messages: list[dict], prompt: str) -> bool:
     return True
 
 
+REMOVED_TOOLS = ("speech.verify", "speech_verify")
+
+
 def _canon(v) -> str:
 
     if isinstance(v, str):

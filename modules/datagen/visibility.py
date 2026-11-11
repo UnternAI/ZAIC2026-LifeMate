@@ -8,14 +8,6 @@ from pydantic import Field
 from .models import CaseVersion, CaseDraftGen, Contract, DecisionGen, SolverAttempt, VisiblePacket, render_field_spec
 
 
-def project_author(case: CaseVersion) -> VisiblePacket:
-    context = _context(case)
-    context.update(role_instructions=AUTHOR_INSTRUCTIONS, field_guide=render_field_spec(CaseDraftGen),
-        author_spec={'intent':case.intent.model_dump(mode='json'), 'initial_world':deepcopy(case.initial_world),
-                     'expected_behaviour':case.expected_behaviour})
-    return _packet('author',case,context,())
-
-
 class TurnPrefix(Contract):
 
     attempt: SolverAttempt

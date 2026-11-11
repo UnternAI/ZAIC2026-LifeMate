@@ -40,6 +40,10 @@ class ProfiledRuntimeInputs:
     preparation_seal: Digest | None = None
     case_preparer: Callable[[Ledger, RendererPin, Mapping[str,CaseVersion]], Mapping[str,CaseVersion]] | None = None
     env_factory_factory: Callable[[Ledger], Callable] | None = None
+    world_preflight: Callable[[CaseVersion],tuple[str,...]] | None = None
+    prepared_env_factory: Callable[[Ledger, RendererPin, Mapping[str,CaseVersion]], Callable] | None = None
+    budget_carry: object | None = None
+    budget_carry_verifier: Callable | None = None
 
 
 def close_renderer_resources(pin):

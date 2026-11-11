@@ -46,6 +46,7 @@ class GraphPorts:
     agent_factory: Callable[[str,str],AgentPort]
     repair_case: Callable[[CaseVersion,tuple],Awaitable[CaseVersion]] | None = None
     proof_ports: Mapping[str,ProofPort] | None = None
+    world_preflight: Callable[[CaseVersion],tuple[str,...]] | None = None
 
 
 class PreflightReceipt(Contract):

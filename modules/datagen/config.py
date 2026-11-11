@@ -44,6 +44,7 @@ class RecipeConfig(Contract):
     criteria_registry: str | None=None
     tokenizer_manifest: str | None=None
     selection_policy: str | None=None
+    carry_required: bool = Field(default=False,strict=True,exclude_if=lambda value: not value)
     @model_validator(mode='after')
     def bounded_cohort(self):
         if not 1 <= self.asr_slots + 2*self.twin_pairs <= 40:

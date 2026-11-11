@@ -543,8 +543,9 @@ class Ledger:
             (receipt.dispatch_id, canonical_bytes({'admission_halted': halt})))
 
     @staticmethod
-    def _overage(receipt, usage, tariff):
-        cost = usage.input_tokens * tariff.input_per_token + usage.output_tokens * tariff.output_per_token
+    def _overage(receipt, usage, tariff, cost=None):
+        if cost is None:
+            cost = usage.input_tokens * tariff.input_per_token + usage.output_tokens * tariff.output_per_token
         return (usage.input_tokens > receipt.reserved_input_tokens or usage.output_tokens > receipt.reserved_output_tokens
             or usage.total_tokens > receipt.reserved_tokens or cost > receipt.reserved_cost_usd)
 
@@ -553,7 +554,7 @@ class Ledger:
 
         if self.registry is None:
             return
-        from .accounting import native_accounting
+        from .accounting import native_accounting, native_cost
         halted = False
         dispatch = getattr(record, 'dispatch', None)
         dispatch_id = getattr(dispatch, 'dispatch_id', None)
@@ -574,9 +575,10 @@ class Ledger:
                 profile = self.registry.for_role(receipt.role)
             try:
                 _, usage = native_accounting(raw,profile)
+                cost = native_cost(raw,profile,usage) if usage is not None else None
             except ValueError:
                 return
-            if usage is not None and self._overage(receipt,usage,profile.tariff):
+            if usage is not None and self._overage(receipt,usage,profile.tariff,cost):
                 self._persist_halt(receipt,raw_ref,usage)
                 halted = True
         if halted:

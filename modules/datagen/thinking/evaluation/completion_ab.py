@@ -19,7 +19,11 @@ LOOKUP_GROUNDED_TREATMENT = "completion_lookup_grounded"
 LOOKUP_GROUNDED_ARMS = (LOOKUP_TREATMENT, LOOKUP_GROUNDED_TREATMENT)
 EFFICIENT_TREATMENT = "completion_efficient"
 EFFICIENT_ARMS = (LOOKUP_GROUNDED_TREATMENT, EFFICIENT_TREATMENT)
-LOOKUP_TREATMENTS = (LOOKUP_TREATMENT, LOOKUP_TUNED_TREATMENT, LOOKUP_GROUNDED_TREATMENT, EFFICIENT_TREATMENT)
+FOLDED_TREATMENT = "completion_folded"
+EXPERT_TREATMENT = "completion_expert"
+INSIGHT_ARMS = (EFFICIENT_TREATMENT, FOLDED_TREATMENT, EXPERT_TREATMENT)
+LOOKUP_TREATMENTS = (LOOKUP_TREATMENT, LOOKUP_TUNED_TREATMENT, LOOKUP_GROUNDED_TREATMENT, EFFICIENT_TREATMENT,
+                     FOLDED_TREATMENT, EXPERT_TREATMENT)
 COMPLETION_ARMS = (TREATMENT, *LOOKUP_TREATMENTS)
 ERRORS = ("premature_stop", "extra_reads", "extra_writes", "unnecessary_ask",
           "missing_or_wrong_ask", "write_on_ask", "closing_failure")
@@ -51,7 +55,7 @@ def completion_metrics(case, calls, tools, terminal, *, state_match=True):
 
 def compare_completion(slots, *, arms=ARMS, expected_units=None):
 
-    lookup_comparison = arms in (LOOKUP_ARMS, LOOKUP_TUNED_ARMS, LOOKUP_GROUNDED_ARMS, EFFICIENT_ARMS)
+    lookup_comparison = all(arm in LOOKUP_TREATMENTS for arm in arms) or arms in (LOOKUP_ARMS, LOOKUP_TUNED_ARMS)
     pairs = {}
     for slot in slots:
         for row in slot["rows"]:
@@ -90,3 +94,12 @@ def compare_completion(slots, *, arms=ARMS, expected_units=None):
         "summary": {arm: dict(counts) for arm, counts in summary.items()},
         "pairs": changes,
     }
+
+
+def compare_insights(slots, *, expected_units):
+    comparisons = {}
+    for treatment in (FOLDED_TREATMENT, EXPERT_TREATMENT):
+        arms = (EFFICIENT_TREATMENT, treatment)
+        selected = [{**slot, 'rows': [row for row in slot['rows'] if row['arm'] in arms]} for slot in slots]
+        comparisons[treatment] = compare_completion(selected, arms=arms, expected_units=expected_units)
+    return comparisons

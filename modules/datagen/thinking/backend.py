@@ -11,7 +11,7 @@ RETRY_RESAMPLE_OFFSET = 1000
 LOOKUP_RESAMPLE_OFFSET = 2000
 
 
-def completion_backend(teacher, record, *, check_served_model, efficient=False):
+def completion_backend(teacher, record, *, check_served_model, efficient=False, expert_prompts=False):
     from .agent.agent_completion import COMPLETION_RETRY_REMINDER, specialize_completion
     from .graphs.completion import CompletionBackend
 
@@ -33,11 +33,13 @@ def completion_backend(teacher, record, *, check_served_model, efficient=False):
         return await checked_decision(retry_teacher, capture, prior, resample + RETRY_RESAMPLE_OFFSET)
 
     specialist = partial(specialize_completion, teacher=teacher, check_served_model=check_served_model,
-                         **({"format_repair": True} if efficient else {}))
+                         **({"format_repair": True} if efficient else {}),
+                         **({"expert_prompts": True} if expert_prompts else {}))
     return CompletionBackend(CheckedSolver(), specialist, retry, scope_id=teacher.attempt_id, record=record)
 
 
-def lookup_backend(backend, teacher, tools, record, *, check_served_model, grounding=True, review_read_probes=False):
+def lookup_backend(backend, teacher, tools, record, *, check_served_model, grounding=True, review_read_probes=False,
+                   review_folded_queries=False, expert_prompts=False):
     from lmgen.providers.base import ProviderError
     from lmgen.schemas.work import ASK_TOOL
 
@@ -45,20 +47,23 @@ def lookup_backend(backend, teacher, tools, record, *, check_served_model, groun
 
 
     return LookupRetryBackend(backend, retry, tools=tools, ask_tool=ASK_TOOL, record=record, grounding=grounding,
-                              review_read_probes=review_read_probes)
+                              review_read_probes=review_read_probes, review_folded_queries=review_folded_queries)
 
 
 def build_thinking_backend(
     teacher: TeacherBackend, *, tools, completion: bool = True, lookup_retry: bool = False,
     lookup_grounding: bool = True, efficient: bool = False,
+    review_folded_queries: bool = False, expert_prompts: bool = False,
     record_completion=None, record_lookup=None, check_served_model,
 ) -> Backend:
 
     backend = teacher
     if completion:
-        backend = completion_backend(teacher, record_completion, check_served_model=check_served_model, efficient=efficient)
+        backend = completion_backend(teacher, record_completion, check_served_model=check_served_model, efficient=efficient,
+                                     expert_prompts=expert_prompts)
     if lookup_retry:
         backend = lookup_backend(backend, teacher, tools, record_lookup,
                                  check_served_model=check_served_model, grounding=lookup_grounding,
-                                 review_read_probes=efficient)
+                                 review_read_probes=efficient, review_folded_queries=review_folded_queries,
+                                 expert_prompts=expert_prompts)
     return backend

@@ -93,7 +93,8 @@ def _scope_candidate(read_name: str, args: dict, field: str, values: list[str], 
             "narrowing": {"field": field, "allowed_values": allowed}}
 
 
-def _read_probe_scope(capture: RoundCapture, prior: Sequence[Turn], proposal: Decision, tools: Mapping[str, dict]) -> dict | None:
+def _read_probe_scope(capture: RoundCapture, prior: Sequence[Turn], proposal: Decision, tools: Mapping[str, dict], *,
+                      review_folded_queries: bool = False) -> dict | None:
     last = prior[-1]
     if last.round != capture.round - 1 or not last.call or proposal.call.get("name") != last.call.get("name"):
         return None
@@ -119,7 +120,13 @@ def _read_probe_scope(capture: RoundCapture, prior: Sequence[Turn], proposal: De
     _, request = evidence
     value_schema = schema.get("properties", {}).get(field, {})
     values = _grounded_change(args[field], value_schema, request)
-    if not isinstance(values, list) or proposed[field] not in values:
+    if not isinstance(values, list):
+        return None
+
+
+    folded_full_query = (review_folded_queries and isinstance(proposed[field], str)
+                         and _fold_accents(proposed[field]) == _fold_accents(args[field]))
+    if proposed[field] not in values and not folded_full_query:
         return None
     return _scope_candidate(read_name, args, field, values, prior)
 
@@ -130,7 +137,7 @@ class LookupRetryBackend:
     def __init__(
         self, solver: Backend, retry: Callable[..., Awaitable[Decision]], *, tools: Mapping[str, dict], ask_tool: str,
         record: Callable[[LookupRetryTrace], None] | None = None, grounding: bool = True,
-        review_read_probes: bool = False,
+        review_read_probes: bool = False, review_folded_queries: bool = False,
     ):
         self.turn_gated = solver.turn_gated
         self._solver = solver
@@ -141,3 +148,4 @@ class LookupRetryBackend:
         self._used = False
         self._grounding = grounding
         self._review_read_probes = review_read_probes
+        self._review_folded_queries = review_folded_queries

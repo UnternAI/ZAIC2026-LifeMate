@@ -64,6 +64,17 @@ def score_effect(case, calls, state, tools):
     }
 
 
+def _completion_condition(ctx, case):
+    notes = {} if case.author_sha is None else ctx.blobs.get_json(case.author_sha)
+    return notes.get("completion_boundary", {}).get("condition", case.gold.behaviour)
+
+
+def _measure_insight_requests(arms):
+    return arms == completion_ab.INSIGHT_ARMS or set(arms) == {
+        completion_ab.FOLDED_TREATMENT, completion_ab.EXPERT_TREATMENT,
+    }
+
+
 class ThinkingPilotWorkflow(Workflow):
 
 
@@ -104,6 +115,18 @@ async def run(ctx, source, slots, prepared, arms=ARMS):
     finally:
         watch.cancel()
         await asyncio.gather(watch, return_exceptions=True)
+
+
+def _comparison_footer(report):
+
+    if "insights_ab" in report:
+        comparisons = report["insights_ab"]
+        complete = (set(comparisons) == {completion_ab.FOLDED_TREATMENT, completion_ab.EXPERT_TREATMENT}
+                    and all(row["paired_units"] == row["planned_units"] for row in comparisons.values()))
+        return comparisons, 0 if complete else 4
+    paired = report.get("lookup_ab") or report.get("completion_ab")
+    return (paired["summary"] if paired else report["summary"],
+            int(bool(paired and paired["paired_units"] != paired["planned_units"])))
 
 
 def main(argv=None):

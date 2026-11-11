@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import argparse
 import asyncio
 from collections import Counter
 import hashlib
@@ -26,6 +25,7 @@ from workflows.events import StopEvent
 
 from modules.datagen.completion_curriculum import TERMINAL_NOTE_INSTRUCTION
 from modules.datagen.thinking.sources.targeted import TargetedRepairSource
+from ..backend import build_thinking_backend
 from ..agent import agent_for
 from ..agent.base import VettingRejected
 from ..evaluation import completion_ab
@@ -104,6 +104,12 @@ async def run(ctx, source, slots, prepared, arms=ARMS):
     finally:
         watch.cancel()
         await asyncio.gather(watch, return_exceptions=True)
+
+
+def main(argv=None):
+    from ..cli import main as thinking_main
+
+    return thinking_main(argv)
 
 
 if __name__ == "__main__":

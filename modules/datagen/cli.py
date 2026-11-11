@@ -18,6 +18,9 @@ def apply_ceiling_overrides(recipe, *, requests=None, tokens=None, usd=None):
 
 def main(argv=None, *, runtime_factory=None, report_factory=None):
     arguments=list(sys.argv[1:] if argv is None else argv)
+    if arguments and arguments[0] == 'thinking':
+        from .thinking.cli import main as thinking_main
+        return thinking_main(arguments[1:])
 
     recipe_arg = next((arguments[i + 1] for i, value in enumerate(arguments[:-1]) if value == '--recipe'), None)
     recipe_arg = recipe_arg or next((value.split('=', 1)[1] for value in arguments if value.startswith('--recipe=')), None)
@@ -33,13 +36,14 @@ def main(argv=None, *, runtime_factory=None, report_factory=None):
     if any(x=='--inputs' or x.startswith('--inputs=') for x in arguments) or (arguments and arguments[0]=='prepare'):
         from .operator import main as operator_main
         return operator_main(arguments)
-    p=argparse.ArgumentParser(description='Hau AES datagen: plan, dry run, audit, gated export')
+    p=argparse.ArgumentParser(description='LifeMate datagen with thinking, planning, audit and gated export')
     sub=p.add_subparsers(dest='command',required=True)
     for name in ('plan','run','audit','export'):
         s=sub.add_parser(name);s.add_argument('--recipe',required=True,type=Path);s.add_argument('--out',required=True,type=Path)
         s.add_argument('--run',type=Path)
         if name=='run':
             s.add_argument('--execute',action='store_true');s.add_argument('--requests',type=int);s.add_argument('--tokens',type=int);s.add_argument('--usd',type=Decimal)
+    sub.add_parser('thinking', help='Thinking generation and paired episode review')
     args=p.parse_args(argv)
     try:
         recipe=load_recipe(args.recipe)

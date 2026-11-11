@@ -68,6 +68,8 @@ def _task_handler(task):
         from .sources.train_audit import main
     elif task == PreparationTask.TRAIN_REPAIR_PACKET:
         from .sources.train_repair import main
+    elif task == PreparationTask.V84_PREFIX_PACKET:
+        from .sources.v84_pilot import main
     elif task == PreparationTask.V8_FILL_PACKET:
         from .sources.sft_v8_fill import main
     elif task == PreparationTask.HINT_AB:

@@ -10,7 +10,9 @@ from pathlib import Path
 from modules.datagen.checks.teacher import (
     TeacherSelectionReference,
     grade_teacher_response,
+    validate_teacher_prompt,
 )
+from modules.datagen.agents.prompts.rules import THINKING_HINTS_V8
 
 
 def _jl(p: Path):
@@ -30,6 +32,7 @@ class StepOutcome:
     first_pass_attempt: int | None = None
     reasons: collections.Counter = field(default_factory=collections.Counter)
     runner_passed: bool = False
+    visibility_unknown: bool = False
 
 
 def summarize(outcomes: dict[str, StepOutcome]) -> dict:
@@ -74,64 +77,6 @@ class Policy:
     max_stratum_drop: int = 1
     max_ask_drop: int = 0
     max_attempts_increase: float = 0.25
-
-
-def compare(
-    controls: list[dict[str, StepOutcome]],
-    candidate: dict[str, StepOutcome],
-    policy: Policy = Policy(),
-) -> dict:
-
-    ctrl = controls[0]
-    keys = sorted(set(ctrl) & set(candidate))
-    only_ctrl = [k for k in keys if ctrl[k].passed and not candidate[k].passed]
-    only_cand = [k for k in keys if candidate[k].passed and not ctrl[k].passed]
-    p = mcnemar_exact(len(only_ctrl), len(only_cand))
-    net = len(only_cand) - len(only_ctrl)
-    noise = None
-    if len(controls) > 1:
-        rep = controls[1]
-        common = sorted(set(ctrl) & set(rep))
-        noise = sum(ctrl[k].passed != rep[k].passed for k in common)
-    drops = {}
-    for s in sorted({ctrl[k].stratum for k in keys}):
-        ks = [k for k in keys if ctrl[k].stratum == s]
-        d = sum(ctrl[k].passed for k in ks) - sum(candidate[k].passed for k in ks)
-        if d > 0:
-            drops[s] = d
-    ask_drop = sum(ctrl[k].passed for k in keys if ctrl[k].kind == "ask") - sum(
-        candidate[k].passed for k in keys if candidate[k].kind == "ask"
-    )
-    att = lambda o: sum(o[k].attempts for k in keys) / max(1, len(keys))
-    att_c, att_n = att(ctrl), att(candidate)
-    blocks = [
-        f"stratum {s} -{d}" for s, d in drops.items() if d > policy.max_stratum_drop
-    ]
-    if ask_drop > policy.max_ask_drop:
-        blocks.append(f"ask -{ask_drop}")
-    if att_n > att_c * (1 + policy.max_attempts_increase):
-        blocks.append(f"attempts {att_c:.2f} -> {att_n:.2f}")
-    significant = p < policy.alpha and (noise is None or abs(net) > noise)
-    if significant and net > 0 and not blocks:
-        verdict = "win"
-    elif significant and net < 0:
-        verdict = "lose"
-    else:
-        verdict = "tie"
-    return {
-        "verdict": verdict,
-        "paired_steps": len(keys),
-        "control_passed": sum(ctrl[k].passed for k in keys),
-        "candidate_passed": sum(candidate[k].passed for k in keys),
-        "only_control": len(only_ctrl),
-        "only_candidate": len(only_cand),
-        "p_mcnemar": round(p, 4),
-        "control_noise_flips": noise,
-        "stratum_drops": drops,
-        "ask_drop": ask_drop,
-        "attempts_per_step": [round(att_c, 2), round(att_n, 2)],
-        "blocks": blocks,
-    }
 
 
 def checker_diff(outcomes: dict[str, StepOutcome]) -> dict:

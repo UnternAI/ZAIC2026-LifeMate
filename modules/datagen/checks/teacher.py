@@ -7,7 +7,7 @@ import re
 from types import MappingProxyType
 from typing import Literal
 
-from pydantic import JsonValue
+from pydantic import JsonValue, model_validator
 
 from modules.datagen.runtime.rendering.jobs import NativeNameProjection
 from modules.datagen.contracts.job_runtime import CandidateCheck
@@ -22,6 +22,11 @@ import modules.datagen.checks.thinking.meta as M
 import modules.datagen.checks.thinking.step as S
 import modules.datagen.checks.thinking.temporal as T
 from modules.datagen.agents.prompts.rules import THINKING_HINTS_V8
+from modules.datagen.agents.prompts.packs.visibility import (
+    PACK_MARKER,
+    PromptAttachment,
+    checker_public_prefix,
+)
 
 CHECKER_ID = "teacher_selection.v1"
 
@@ -56,6 +61,7 @@ class TeacherSelectionReference(Contract):
     hidden_words: tuple[
         str, ...
     ] = ()
+    prompt_attachment: PromptAttachment | None = None
 
 
 class SelectionVerdict(Contract):
@@ -123,4 +129,4 @@ class TeacherSelectionChecker:
         return selection_checker_hash(self.references)
 
     def port(self) -> JobChecker:
-        return JobChecker(self.checker_hash, self.check)
+        return JobChecker(self.checker_hash, self.check, self.preflight)

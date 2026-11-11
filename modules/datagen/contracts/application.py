@@ -39,6 +39,7 @@ class PreparationTask(StrEnum):
     V8_FILL_PACKET = "v8_fill_packet"
     V8_SAMPLE_PACKET = "v8_sample_packet"
     TRAIN_REPAIR_PACKET = "train_repair_packet"
+    V84_PREFIX_PACKET = "v84_prefix_packet"
     GENERALIZATION_AUDIT = "generalization_audit"
 
 

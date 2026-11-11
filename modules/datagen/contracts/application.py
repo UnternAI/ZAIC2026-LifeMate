@@ -5,7 +5,7 @@ import json
 import re
 from typing import Literal
 
-from pydantic import Field, JsonValue
+from pydantic import Field, JsonValue, model_validator
 import yaml
 
 from .core import Contract
@@ -18,6 +18,14 @@ class Pipeline(StrEnum):
     SUPPLIED = "supplied"
     DIAGNOSE = "diagnose"
     RELEASE = "release"
+
+
+class PromptSwitchParameters(Contract):
+
+
+    packet: str = Field(min_length=1)
+    arm: Literal["router", "oracle"]
+    max_blocks: int | None = Field(default=None, ge=0, strict=True)
 
 
 class TaskRecipe(Contract):

@@ -9,6 +9,7 @@ from pathlib import Path
 
 from modules.datagen.agents.prompts import rules as R
 from modules.datagen.agents.prompts.router import decision_record, oracle_decision, route, switched_hint
+from modules.datagen.contracts.application import PromptSwitchParameters
 
 ARMS = ("router", "oracle")
 

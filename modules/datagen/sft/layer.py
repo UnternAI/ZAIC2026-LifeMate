@@ -7,6 +7,7 @@ from pathlib import Path
 
 from ..thinking.checks import fidelity as F
 from ..thinking.checks import temporal as T
+from ..thinking.checks.hint_leak import check_hint_leak
 from .build import jl, lam_copy, prompt_key
 from .rows import action_call, source_of, split, step_of, tool_specs
 
@@ -54,7 +55,8 @@ def teacher_label(a: dict) -> str:
     t = a.get("teacher") or {}
     if not isinstance(t, dict):
         return str(t)
-    return f"{t.get('model_returned') or t.get('model_requested') or 'unknown'}/{t.get('hint_version') or '?'}"
+    run = f"/{t['run']}" if t.get("run") else ""
+    return f"{t.get('model_returned') or t.get('model_requested') or 'unknown'}/{t.get('hint_version') or '?'}{run}"
 
 
 def teacher_rank(a: dict) -> int:

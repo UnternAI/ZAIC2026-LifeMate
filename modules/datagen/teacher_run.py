@@ -23,10 +23,6 @@ def append(path: Path, row: dict) -> None:
 
 class TeacherRun:
 
-    def body(self, packet) -> dict:
-        return {'model': self.client.model, 'messages': list(packet.messages), 'tools': list(packet.tools),
-                'max_tokens': self.a.max_tokens}
-
 
     async def run(self, keys) -> str:
         queue = asyncio.Queue()

@@ -49,6 +49,19 @@ def with_fuzzy_strings(action: str, sent: dict, gold: dict) -> str:
 MAX_THINKING_CHARS = int(1024 * 3.5)
 
 
+def teacher_label(a: dict) -> str:
+
+    t = a.get("teacher") or {}
+    if not isinstance(t, dict):
+        return str(t)
+    return f"{t.get('model_returned') or t.get('model_requested') or 'unknown'}/{t.get('hint_version') or '?'}"
+
+
+def teacher_rank(a: dict) -> int:
+
+    return 1 if "qwen" in teacher_label(a).lower() else 0
+
+
 def strip_hint(system: str, hints: list[str]) -> str:
     for h in sorted(hints, key=len, reverse=True):
         if system.endswith(h):

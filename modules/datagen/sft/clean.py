@@ -4,6 +4,7 @@ import collections
 import re
 
 from ..thinking.checks.fidelity import _norm, is_fuzzy
+from ..thinking.checks.language import check_language
 from ..thinking.checks.temporal import check_temporal
 from .rows import action_call, split, tool_specs
 
@@ -14,13 +15,15 @@ def row_findings(row: dict) -> list[str]:
     if sp is None:
         return []
     prompt, thinking, action = sp
+    out = []
+    if thinking and check_language(thinking).status.value == "fail":
+        out.append("thinking_language")
     specs = tool_specs(prompt)
     call = action_call(action, specs)
     if call is None:
-        return []
+        return out
     name, args = call
     spec = specs.get(name) or {}
-    out = []
     think = _norm(thinking)
     quoted = QUOTE_RE.findall(thinking)
     for k, v in args.items():

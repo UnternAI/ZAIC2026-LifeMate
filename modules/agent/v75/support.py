@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import unicodedata
 from dataclasses import dataclass
 from datetime import date, datetime
 
+from .asr_post import itn
 from .spoken import int_words
 from .temporal_ir import resolve_ctx
 from .textnorm import key as tone_key
@@ -15,6 +17,8 @@ from .timeutil import WEEKDAYS
 
 DATE_FORMATS = ("date", "date-time")
 _ISO_DATE = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
+
+_ISO_VALUE = re.compile(r"\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?")
 
 
 def speech_lines(text: str) -> dict[str, str]:
@@ -66,6 +70,76 @@ def _from_evidence(value: str, evidence: str) -> bool:
 def _params(schema: dict) -> tuple[dict, set]:
     p = schema.get("parameters") if isinstance(schema.get("parameters"), dict) else schema
     return (p.get("properties") or {}), set(p.get("required") or [])
+
+
+_NUMTOK = re.compile(r"\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d{1,2})?")
+
+
+_NB = r"(?<![\d.,])"
+
+
+UNIT_RATIOS = (100, 10**3, 10**6, 10**9)
+NUM_WINDOW = (0.1, 10.0)
+
+
+@dataclass(frozen=True)
+class NumberConflict:
+    param: str
+    sent: float
+    phrase: str
+    stated: float
+
+
+def _compose(parts: list[tuple[float, int | None, bool]]) -> float | None:
+
+    if len(parts) == 1:
+        n, s, half = parts[0]
+        if half and s is None:
+            return None
+        return n * (s or 1) + (s * 0.5 if half else 0)
+    scales = [s for _, s, _ in parts]
+    if None in scales or any(h for _, _, h in parts[:-1]) or any(a <= b for a, b in zip(scales, scales[1:])):
+        return None
+    return sum(n * s for n, s, _ in parts) + (scales[-1] * 0.5 if parts[-1][2] else 0)
+
+
+def _num_in_evidence(v: float, evidence: str) -> bool:
+    if not evidence:
+        return False
+    forms = {f"{v:g}"} if v != int(v) else {str(int(v)), f"{int(v):,}", f"{int(v):,}".replace(",", ".")}
+    return any(re.search(rf"(?<![\d.,]){re.escape(f)}(?![\d])", evidence) for f in forms)
+
+
+def _is_number_spec(spec) -> bool:
+    t = spec.get("type") if isinstance(spec, dict) else None
+    types = t if isinstance(t, list) else [t]
+    return any(x in ("integer", "number") for x in types)
+
+
+def number_conflicts(user_text: str, schema: dict, args: dict, *, evidence: str = "") -> list[NumberConflict]:
+
+    if not isinstance(args, dict) or not isinstance(schema, dict) or schema.get("kind", "write") != "write" or not user_text:
+        return []
+    props, _ = _params(schema)
+    nums = [k for k in args if _is_number_spec(props.get(k))]
+    if len(nums) != 1:
+        return []
+    k = nums[0]
+    v = args[k]
+    if "enum" in props[k] or isinstance(v, bool) or not isinstance(v, (int, float)):
+        return []
+    got = [_line_number(line) for line in speech_lines(user_text).values()]
+    if not got or any(g is None for g in got) or len({g[1] for g in got}) != 1:
+        return []
+    phrase, stated = got[0]
+    if stated <= 0 or v <= 0 or math.isclose(v, stated) or _num_in_evidence(v, evidence):
+        return []
+    r = v / stated
+    if any(math.isclose(r, f) or math.isclose(r, 1 / f) for f in UNIT_RATIOS):
+        return []
+    if not NUM_WINDOW[0] - 1e-9 <= r <= NUM_WINDOW[1] + 1e-9:
+        return []
+    return [NumberConflict(k, v, phrase, int(stated) if stated == int(stated) else stated)]
 
 
 MAX_RELAXED = 3

@@ -54,6 +54,14 @@ def hint_ngrams(hints: tuple[str, ...]) -> frozenset:
     return frozenset(out)
 
 
+def known_hints() -> tuple[str, ...]:
+
+    from ..model import rules
+    unused = set(getattr(rules, "UNUSED_HINTS", ()))
+    texts = [v for k, v in vars(rules).items() if isinstance(v, str) and k.isupper() and len(v) > 80 and k not in unused]
+    return tuple(texts) + CLOSING_SENTENCES
+
+
 @dataclass(frozen=True)
 class HintLeakCheck:
     criterion_id: str

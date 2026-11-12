@@ -42,7 +42,7 @@ def select_step(*, kind: str, gold: dict | None, later_gold: list[dict] | None, 
                 reasoning: str, calls: list[dict], user_text: str = "", count_tokens=None,
                 max_tokens: int = MAX_THINKING_TOKENS, hidden_words: list[str] | None = None,
                 require_vietnamese: bool = True, last_user: str | None = None,
-                results_after_user: list[str] | None = None) -> StepSelection:
+                results_after_user: list[str] | None = None, hints: tuple[str, ...] | None = None) -> StepSelection:
 
     reasoning = (reasoning or "").strip()
     reasons: list[str] = []
@@ -52,7 +52,7 @@ def select_step(*, kind: str, gold: dict | None, later_gold: list[dict] | None, 
         reasons.append("cjk")
     if M.check_meta(reasoning, user_text).status.value == "fail":
         reasons.append("meta_leak")
-    if HL.check_hint_leak(reasoning, visible).status.value == "fail":
+    if HL.check_hint_leak(reasoning, visible, hints=hints).status.value == "fail":
         reasons.append("hint_leak")
     if _talk(INSTRUCTION_TALK_RE, reasoning, visible):
         reasons.append("instruction_talk")

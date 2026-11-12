@@ -16,7 +16,7 @@ def regrade(run: Path, inputs: Path) -> dict:
     packets, refs = load_inputs(inputs)
     rows = [json.loads(line) for line in (run / 'attempts.jsonl').read_text(encoding='utf-8').splitlines() if line.strip()]
     stored_ok, new_ok = collections.defaultdict(bool), collections.defaultdict(bool)
-    flips, graded = [], 0
+    flips, graded, other, others = [], 0, 0, []
     for row in rows:
         key = row['key']
         if row.get('error') or not row.get('response'):
@@ -30,10 +30,14 @@ def regrade(run: Path, inputs: Path) -> dict:
         stored_ok[key] |= bool(row['match_gold'])
         new_ok[key] |= verdict.passed
         if verdict.passed != bool(row['match_gold']) or list(verdict.reasons) != list(row['reasons']):
+            if [r for r in row['reasons'] if r != 'hint_leak'] != list(verdict.reasons) or \
+                    bool(row['match_gold']) != verdict.passed:
+                others.append({'key': key, 'attempt': row['attempt'], 'stored': row['reasons'], 'now': list(verdict.reasons)})
+                other += 1
             flips.append({'key': key, 'attempt': row['attempt'], 'stored': row['reasons'], 'now': list(verdict.reasons)})
     return {'run': str(run), 'attempts': len(rows), 'graded': graded, 'steps': len(refs),
             'steps_passed_stored': sum(stored_ok.values()), 'steps_passed_now': sum(new_ok.values()),
-            'attempt_verdict_changes': len(flips), 'changes_sample': flips[:5]}
+            'attempt_verdict_changes': len(flips), 'changes_not_only_hint_leak_removed': other, 'changes_sample': flips[:5], 'other_changes': others[:30]}
 
 
 def main(argv=None) -> int:

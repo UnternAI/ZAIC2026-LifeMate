@@ -14,6 +14,7 @@ from .job_runtime_models import CandidateCheck
 from .job_stages import JobChecker, checker_input
 from .models import Contract, Nonempty, canonical_bytes, canonical_hash
 from .thinking.checks import fidelity as F, meta as M, step as S, temporal as T
+from .thinking.checks.hint_leak import CLOSING_SENTENCES
 from .thinking.model.rules import THINKING_HINTS_V8
 
 CHECKER_ID = 'teacher_selection.v1'

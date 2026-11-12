@@ -33,6 +33,10 @@ def as_turn(block: str, history: bool) -> str:
     return out
 
 
+def clean_block(text: str) -> str:
+    return f"{HEAD}\n{gip_style(text)}\n{TAIL}"
+
+
 def load_cache(path: Path) -> dict[str, str]:
     out = {}
     for r in _jl(path):
@@ -41,12 +45,18 @@ def load_cache(path: Path) -> dict[str, str]:
     return out
 
 
-def user_audios(train_path: Path) -> dict[str, list[str]]:
+def user_turns(train_path: Path) -> dict[str, list[tuple[str, str]]]:
 
     out = {}
     for s in _jl(train_path):
-        out[s["id"]] = [h["audio"] for h in s.get("history", []) if h.get("role") == "user" and h.get("audio")] + [s["audio"]]
+        out[s["id"]] = [(h["audio"], h["audio_text"]) for h in s.get("history", [])
+                        if h.get("role") == "user" and h.get("audio")] + [(s["audio"], s["audio_text"])]
     return out
+
+
+def _user_msgs(msgs: list[dict]) -> list[int]:
+    return [i for i, m in enumerate(msgs) if m.get("role") == "user"
+            and not (m.get("content") or "").lstrip().startswith("<tool_response>")]
 
 
 if __name__ == "__main__":

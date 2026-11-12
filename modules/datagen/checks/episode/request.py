@@ -7,6 +7,7 @@ from typing import Any
 from modules.datagen.contracts.native import GateResult
 from modules.datagen.checks.episode import GateCtx
 from modules.datagen.checks.episode import make_result
+from modules.datagen.checks.episode import tool_map
 from modules.datagen.checks.episode import unknown
 from modules.datagen.checks.episode.provenance import _text_has
 from modules.datagen.checks.episode.provenance import _year
@@ -14,6 +15,7 @@ from modules.datagen.checks.episode.provenance import speech_texts
 from modules.datagen.checks.episode.textutil import contains_term
 from modules.datagen.checks.episode.textutil import leaves
 from modules.datagen.checks.episode.textutil import norm
+from modules.datagen.checks.episode.textutil import span_f1
 
 
 _CODE_TOKEN = re.compile(r"\b[a-z]+_\d+\b|\b[a-z_]+\.[a-z_]{3,}\b")
@@ -86,6 +88,33 @@ def must_say_gate(case: Any, rollout: Any, ctx: GateCtx) -> GateResult:
         {"case_id": case.case_id, "must_say": values, "spoken": spoken},
         must_say_gate,
     )
+
+
+GROUNDED_KINDS = ("utterance", "free_text")
+GROUNDING_F1 = 0.6
+
+
+def ungrounded_free_text(case: Any, ctx: GateCtx) -> list[dict]:
+
+    tools = tool_map(case.public.catalog)
+    spoken = speech_texts(case, "text", ctx)
+    texts = [t for t in spoken.values() if t] or [case.public.utterance.audio_text]
+    out = []
+    for key, kind in case.gold.provenance.items():
+        if kind not in GROUNDED_KINDS:
+            continue
+        slot, _, arg = key.partition(".")
+        call = case.gold.calls[int(slot.removeprefix("call_"))]
+        value = (call.get("arguments") or {}).get(arg)
+        props = tools.get(call["name"], {}).get("parameters", {}).get("properties", {})
+        if props.get(arg, {}).get("x-match") != "fuzzy" or not isinstance(value, str):
+            continue
+        best = max(span_f1(value, t) for t in texts)
+        if best <= GROUNDING_F1:
+            out.append(
+                {"arg": arg, "tool": call["name"], "value": value, "f1": round(best, 3)}
+            )
+    return out
 
 
 def must_not_say_gate(case: Any, rollout: Any, ctx: GateCtx) -> GateResult:

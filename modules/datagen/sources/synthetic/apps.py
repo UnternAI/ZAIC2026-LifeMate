@@ -35,7 +35,7 @@ from modules.datagen.sources.base import put_case
 from modules.datagen.sources.base import read_cover
 from modules.datagen.sources.base import with_speech
 import modules.datagen.checks.episode.registry as registry
-from modules.datagen.checks.episode import reference, tool_map
+from modules.datagen.checks.episode import reference, request, tool_map
 from modules.datagen.checks.episode.textutil import contains_term
 from modules.datagen.checks.episode.textutil import reference_year
 from modules.datagen.runtime.paths import CONFIGS

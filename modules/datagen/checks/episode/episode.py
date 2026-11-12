@@ -195,10 +195,12 @@ def write_match_gate(case: Any, rollout: Any, ctx: GateCtx) -> GateResult:
     reasons = (
         [] if len(gold) == len(pred) else [f"write_count_{len(pred)}_not_{len(gold)}"]
     )
+    pairs, _ = _pairs(pred, gold, view.tools)
+    matched = {id(g) for _, g in pairs}
     reasons += [
-        f"write_{i}_mismatch:{g['name']}"
-        for i, (p, g) in enumerate(zip(pred, gold))
-        if not lb_match(p, g, view.tools)
+        f"write_{i}_unmatched:{g['name']}"
+        for i, g in enumerate(gold)
+        if id(g) not in matched
     ]
     return _result(
         ctx,

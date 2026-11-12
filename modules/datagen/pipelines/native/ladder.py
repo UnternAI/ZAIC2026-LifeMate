@@ -32,8 +32,9 @@ if TYPE_CHECKING:
     from modules.datagen.pipelines.native.runner import RunCtx
     from modules.datagen.contracts.episodes.work import CaseSpec
 
+
 DEFERRED = frozenset(
-    {"REPLAY_HASH", "ROW_TOKENS", "RENDER_PIN", "CRITIC_AGREE", "BLIND_BYTES"}
+    {"REPLAY_HASH", "ROW_TOKENS", "RENDER_PIN", "CRITIC_AGREE", "BLIND_BYTES", "REVIEW"}
 )
 HARD_TAG = "hard"
 RESCUE_TAG = "rescue"

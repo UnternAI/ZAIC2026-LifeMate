@@ -103,8 +103,8 @@ def free_text_param(p: ParamGen) -> bool:
 def _one_of(pack: AuthoredPack) -> bool:
     for spec in pack.apps.values():
         for t in spec.tools:
-            groups = [p.one_of_group for p in t.params if p.one_of_group]
-            if any(groups.count(g) >= 2 for g in groups):
+
+            if sum(bool(p.one_of_group) for p in t.params) >= 2:
                 return True
     return False
 

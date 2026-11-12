@@ -148,6 +148,21 @@ def _sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def one_of_alternatives(spec: AppSpecGen) -> AppSpecGen:
+
+    tools = []
+    for tool in spec.tools:
+        labels = [p.one_of_group for p in tool.params if p.one_of_group]
+        params = tuple(
+            p.model_copy(update={"one_of_group": f"{p.one_of_group}:{p.name}"})
+            if p.one_of_group and labels.count(p.one_of_group) > 1
+            else p
+            for p in tool.params
+        )
+        tools.append(tool.model_copy(update={"params": params}))
+    return spec.model_copy(update={"tools": tuple(tools)})
+
+
 @dataclass
 class AuthoredPack:
 

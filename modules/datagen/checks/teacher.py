@@ -22,6 +22,7 @@ import modules.datagen.checks.thinking.meta as M
 import modules.datagen.checks.thinking.step as S
 import modules.datagen.checks.thinking.temporal as T
 from modules.datagen.agents.prompts.rules import THINKING_HINTS_V8
+from modules.datagen.checks.thinking.hint_leak import CLOSING_SENTENCES
 
 from modules.datagen.agents.prompts.packs.visibility import (
     PACK_MARKER,
@@ -62,6 +63,9 @@ class TeacherSelectionReference(Contract):
     hidden_words: tuple[
         str, ...
     ] = ()
+
+
+    language_policy: Literal["vietnamese", "natural", "english"] = "vietnamese"
 
     prompt_attachment: PromptAttachment | None = (
         None

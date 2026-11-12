@@ -91,7 +91,9 @@ def must_say_gate(case: Any, rollout: Any, ctx: GateCtx) -> GateResult:
 
 
 GROUNDED_KINDS = ("utterance", "free_text")
-GROUNDING_F1 = 0.6
+
+
+GROUNDING_F1 = 0.75
 
 
 def ungrounded_free_text(case: Any, ctx: GateCtx) -> list[dict]:

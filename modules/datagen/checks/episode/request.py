@@ -16,6 +16,7 @@ from modules.datagen.checks.episode.textutil import contains_term
 from modules.datagen.checks.episode.textutil import leaves
 from modules.datagen.checks.episode.textutil import norm
 from modules.datagen.checks.episode.textutil import span_f1
+from modules.datagen.checks.episode.textutil import VI_MARKS
 
 
 _CODE_TOKEN = re.compile(r"\b[a-z]+_\d+\b|\b[a-z_]+\.[a-z_]{3,}\b")
@@ -96,11 +97,27 @@ GROUNDED_KINDS = ("utterance", "free_text")
 GROUNDING_F1 = 0.75
 
 
+_LETTER_WORD = re.compile(r"[^\W\d_]+")
+
+
+def is_vietnamese(text: str) -> bool:
+
+    ws = _LETTER_WORD.findall(norm(text))
+    if not ws:
+        return False
+    if any(c in _VI_ONLY for w in ws for c in w):
+        return True
+    return sum(any(c in VI_MARKS for c in w) for w in ws) / len(ws) >= 0.5
+
+
 def ungrounded_free_text(case: Any, ctx: GateCtx) -> list[dict]:
+
+    from modules.datagen.sources.asr.base import to_spoken
 
     tools = tool_map(case.public.catalog)
     spoken = speech_texts(case, "text", ctx)
     texts = [t for t in spoken.values() if t] or [case.public.utterance.audio_text]
+    speech_vi = is_vietnamese(" ".join(texts))
     out = []
     for key, kind in case.gold.provenance.items():
         if kind not in GROUNDED_KINDS:
@@ -111,12 +128,29 @@ def ungrounded_free_text(case: Any, ctx: GateCtx) -> list[dict]:
         props = tools.get(call["name"], {}).get("parameters", {}).get("properties", {})
         if props.get(arg, {}).get("x-match") != "fuzzy" or not isinstance(value, str):
             continue
-        best = max(span_f1(value, t) for t in texts)
+        if is_vietnamese(value) != speech_vi:
+            continue
+        said = to_spoken(value)
+        best = max(max(span_f1(value, t), span_f1(said, t)) for t in texts)
         if best <= GROUNDING_F1:
             out.append(
                 {"arg": arg, "tool": call["name"], "value": value, "f1": round(best, 3)}
             )
     return out
+
+
+def parse_ungrounded_message(message: str) -> dict | None:
+
+    import ast
+
+    m = _UNGROUNDED_MESSAGE.match(message)
+    if m is None:
+        return None
+    try:
+        value = ast.literal_eval(m["value"])
+    except (ValueError, SyntaxError):
+        return None
+    return {"tool": m["tool"], "arg": m["arg"], "value": value, "f1": float(m["f1"])}
 
 
 def must_not_say_gate(case: Any, rollout: Any, ctx: GateCtx) -> GateResult:

@@ -20,7 +20,11 @@ from modules.datagen.agents.prompts.router import (
     v75pkg_hint,
     with_language,
 )
+from modules.agent.v75.prompt import english_system
 from modules.datagen.contracts.application import PromptSwitchParameters
+
+
+ENGLISH_SYSTEM_ARMS = ("v75pkg_en3_r4", "v75pkg_en3_oracle")
 
 
 def _jl(p: Path):

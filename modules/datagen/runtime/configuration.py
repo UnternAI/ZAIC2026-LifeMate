@@ -87,15 +87,6 @@ class RoleCfg(_Cfg):
     frac: float | None = None
 
 
-class RolesCfg(_Cfg):
-    writer: WriterCfg
-    solver_ladder: tuple[LadderRungCfg, ...]
-    solver_max_tokens: int
-    rationale_mode: Literal["inline", "plan_then_call"]
-    critic: RoleCfg
-    audit: RoleCfg
-
-
 class BudgetCfg(_Cfg):
     usd_cap: Decimal
     per_case_usd: dict[str, Decimal]
@@ -182,24 +173,6 @@ class CasesCfg(_Cfg):
     c4: C4Cfg
     c5: C5Cfg
     c6: C6Cfg
-
-
-class GatesCfg(_Cfg):
-    extra_reads_allowed: int
-    reject_extra_write_args: bool
-    note_max_words: int
-    think_max_tokens: int
-    language_policy: Literal["vietnamese_with_technical_terms.v1"]
-    closing_top_max: float
-    closing_min_n: int
-    opening_top_max: float
-    neardup_train: float
-    neardup_accepted: float
-    neardup_rate_max: float
-    tvd_max: float
-    row_max_tokens: int
-    min_2read_frac_act_released: float
-    fuzzy_f1_min: float
 
 
 class RenderTrackCfg(_Cfg):

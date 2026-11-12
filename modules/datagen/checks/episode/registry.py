@@ -148,6 +148,13 @@ def turn_gates() -> tuple[TurnGate, ...]:
     )
 
 
+def soft_turn_gates() -> tuple[TurnGate, ...]:
+
+    from modules.datagen.checks.episode.turn_support import turn_value_support
+
+    return (turn_value_support,)
+
+
 def required_for(
     kind: CaseKind, behaviour: Behaviour, *, track: str = "text"
 ) -> tuple[str, ...]:

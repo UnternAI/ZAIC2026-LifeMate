@@ -130,6 +130,9 @@ def solve_ctx(
         blobs=ctx.blobs,
         gctx=gate_ctx(ctx, case),
         turn_gates=registry.turn_gates(),
+        soft_turn_gates=registry.soft_turn_gates()
+        if cfg.gates.turn_value_support
+        else (),
         llm=ctx.renderer(),
     )
     return SolveCtx(

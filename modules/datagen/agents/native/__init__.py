@@ -18,6 +18,14 @@ _REQUIRED_BLIND_MODULES = frozenset(
 )
 
 
+def solver_prompt(cfg) -> str:
+
+    base = load_prompt("teacher_solver")
+    if getattr(cfg.roles, "solver_format_hint", None):
+        return base.rstrip("\n") + "\n\n" + load_prompt("solver_format_hint")
+    return base
+
+
 def _banned_module(mod: str) -> bool:
     return any(
         mod == m or mod.startswith(m if m.endswith(".") else m + ".")

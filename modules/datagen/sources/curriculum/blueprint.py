@@ -19,6 +19,7 @@ from modules.datagen.sources.curriculum.calc import same_value
 from modules.datagen.contracts.episodes.gen import BlueprintGen
 from modules.datagen.contracts.episodes.work import ASK_TOOL
 from modules.datagen.contracts.episodes.work import Behaviour
+from modules.datagen.world.scored_hash import changed_state_key
 from modules.datagen.world.state import WorldSpec
 
 if TYPE_CHECKING:
@@ -286,7 +287,7 @@ class _Executor:
                 results.append({"ok": False, "error": v["error"]})
                 calls.append(call)
                 continue
-            before = self.env.get_state_hash()
+            before = changed_state_key(self.env)
             res = self.env.call(pc.tool, args)
             calls.append(call)
             results.append(res)
@@ -330,7 +331,7 @@ class _Executor:
                     where,
                 )
             seen.add(key)
-            if res.get("done") is False or self.env.get_state_hash() == before:
+            if res.get("done") is False or changed_state_key(self.env) == before:
                 self.issue(
                     "noop_write",
                     f"{pc.tool} changed no state: {res.get('message', 'hash unchanged')}",

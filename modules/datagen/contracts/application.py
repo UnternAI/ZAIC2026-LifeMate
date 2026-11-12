@@ -20,19 +20,6 @@ class Pipeline(StrEnum):
     RELEASE = "release"
 
 
-class PromptSwitchParameters(Contract):
-
-
-    packet: str = Field(min_length=1)
-    arm: Literal["router", "oracle", "cond", "core_e3"] | None = None
-    max_blocks: int | None = Field(default=None, ge=0, strict=True)
-    select: Literal["conditional"] | None = None
-    exclude: list[str] = []
-    limit: int | None = Field(default=None, ge=1, strict=True)
-    per_sample: int | None = Field(default=None, ge=1, strict=True)
-    seed: int | None = Field(default=None, strict=True)
-
-
 class TaskRecipe(Contract):
     version: Literal["4"] = "4"
     recipe_type: Literal["preparation_task"] = "preparation_task"

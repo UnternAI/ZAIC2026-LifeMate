@@ -59,6 +59,9 @@ def english_sentences(thinking: str) -> list[str]:
 ENGLISH_MAX_VI_SHARE = 0.50
 
 
+ENGLISH_MAX_CHARS = 1355
+
+
 def is_english(thinking: str) -> bool:
 
     share = vietnamese_share(thinking)

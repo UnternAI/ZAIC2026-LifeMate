@@ -13,10 +13,15 @@ from modules.datagen.agents.prompts.router import (
     decision_record,
     has_conditional,
     oracle_decision,
+    oracle_v75pkg,
     route,
+    route_v75pkg,
     switched_hint,
+    v75pkg_hint,
 )
 from modules.datagen.contracts.application import PromptSwitchParameters
+
+MEASUREMENT_ARMS = ("oracle", "v75pkg_oracle")
 
 
 def _jl(p: Path):

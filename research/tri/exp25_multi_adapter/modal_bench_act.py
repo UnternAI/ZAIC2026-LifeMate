@@ -32,3 +32,19 @@ def aggregate(rows, base_rows, gold, train_apps):
             "theo_hanh_vi": {b: mean([r["id"] for r in rows if r["behaviour"] == b]) for b in beh},
             "delta_so_voi_log": round(float(100 * d.mean()), 2), "ci95": [round(float(np.percentile(boot, 2.5)), 2), round(float(np.percentile(boot, 97.5)), 2)],
             "n_thang": int((d > 0).sum()), "n_thua": int((d < 0).sum())}
+
+
+def _with_rules(flags: list, rules: str | None) -> list:
+
+    if not rules:
+        return list(flags)
+    out, skip = [], False
+    for f in flags:
+        if skip:
+            skip = False
+            continue
+        if f == "--rules":
+            skip = True
+            continue
+        out.append(f)
+    return out + ["--rules", rules]

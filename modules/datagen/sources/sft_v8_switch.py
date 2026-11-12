@@ -13,9 +13,14 @@ from modules.datagen.agents.prompts.router import (
     decision_record,
     has_conditional,
     oracle_decision,
+    oracle_v75pkg,
     route,
+    route_v75pkg,
     switched_hint,
+    v75pkg_hint,
+    with_language,
 )
+from modules.agent.v75.prompt import RULES_BY_NAME, english_rules_name, english_system
 from modules.datagen.contracts.application import PromptSwitchParameters
 
 

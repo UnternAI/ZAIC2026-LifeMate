@@ -17,7 +17,7 @@ from modules.datagen.contracts.native import GateResult
 from modules.datagen.runtime.episode.adapter import harness_modules
 from modules.datagen.runtime.episode.adapter import tool_map_from_catalog
 from modules.datagen.runtime.episode.backends import send
-from modules.datagen.runtime.episode.blind import critic_messages
+from modules.datagen.runtime.episode.blind import reviewer_messages
 from modules.datagen.runtime.providers.base import ChatRequest
 from modules.datagen.runtime.providers.codec import ToolNameCodec
 

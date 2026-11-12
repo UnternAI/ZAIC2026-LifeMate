@@ -194,6 +194,36 @@ def critic_messages(
     ]
 
 
+def episode_end(observed: Sequence[Turn], codec: ToolNameCodec) -> dict:
+
+    executed = [
+        t for t in observed if t.call is not None and t.result is not None and (t.validate or {}).get("ok") is True
+    ]
+    if executed and executed[-1].call["name"] == "sys.ask_missing_info":
+        args = executed[-1].call.get("arguments") or {}
+        tool = args.get("tool_name")
+        try:
+            tool = codec.to_wire(tool) if isinstance(tool, str) else tool
+        except (KeyError, ValueError):
+            pass
+        return {"kind": "asked", "tool_name": tool, "params": args.get("params")}
+    return {"kind": "stopped_after_calls" if executed else "stopped_without_calls"}
+
+
+def reviewer_messages(
+    public: PublicSession,
+    spec: RenderSpec,
+    codec: ToolNameCodec,
+    prompt: str,
+    observed: Sequence[Turn] = (),
+) -> list[dict]:
+
+    messages = critic_messages(public, spec, codec, prompt, observed)
+    packet = json.loads(messages[1]["content"])
+    packet["episode_end"] = episode_end(observed, codec)
+    return [messages[0], {"role": "user", "content": json.dumps(packet, ensure_ascii=False, indent=1)}]
+
+
 class _NoRender:
 
 

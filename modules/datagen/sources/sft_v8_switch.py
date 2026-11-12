@@ -18,10 +18,9 @@ from modules.datagen.agents.prompts.router import (
     route_v75pkg,
     switched_hint,
     v75pkg_hint,
+    with_language,
 )
 from modules.datagen.contracts.application import PromptSwitchParameters
-
-MEASUREMENT_ARMS = ("oracle", "v75pkg_oracle")
 
 
 def _jl(p: Path):

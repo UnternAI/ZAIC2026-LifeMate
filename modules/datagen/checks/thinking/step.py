@@ -58,8 +58,14 @@ def select_step(
     require_vietnamese: bool = True,
     last_user: str | None = None,
     results_after_user: list[str] | None = None,
+    language_policy: str | None = None,
 ) -> StepSelection:
 
+    if language_policy is not None:
+        if language_policy not in ("vietnamese", "natural", "english"):
+            raise ValueError(f"unknown language policy: {language_policy}")
+        require_vietnamese = language_policy == "vietnamese"
+    english = language_policy == "english"
     reasoning = (reasoning or "").strip()
     reasons: list[str] = []
     if not reasoning:
@@ -78,6 +84,10 @@ def select_step(
         reasons.append("not_vietnamese")
     elif require_vietnamese and L.english_sentences(reasoning):
         reasons.append("english_sentence")
+    if english and not L.is_english(reasoning):
+        reasons.append("not_english")
+    if english and _talk(L.LANGUAGE_TALK, reasoning, visible):
+        reasons.append("language_talk")
     n_tokens = (
         count_tokens(reasoning) if count_tokens else len(reasoning) / CHARS_PER_TOKEN
     )
@@ -124,6 +134,15 @@ def select_step(
                 )
             )
         tier, sft_arguments, parallel = sel.tier, sel.sft_arguments, sel.parallel
+
+        if (
+            english
+            and sel.tier is not None
+            and kind == "call"
+            and is_write_tool(spec)
+            and F.unquoted_free_text(spec, reasoning, sft_arguments or {})
+        ):
+            reasons.append("freetext_unquoted")
     elif kind in ("stop", "no_call"):
         if calls:
             reasons.append("selection:called_tool")

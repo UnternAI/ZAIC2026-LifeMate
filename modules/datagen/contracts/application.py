@@ -24,7 +24,9 @@ class PromptSwitchParameters(Contract):
 
 
     packet: str = Field(min_length=1)
-    arm: Literal["router", "oracle", "cond", "core_e3", "v75pkg", "v75pkg_oracle", "v75pkg_tf"] | None = None
+    arm: Literal[
+        "router", "oracle", "cond", "core_e3", "v75pkg", "v75pkg_oracle", "v75pkg_tf", "v75pkg_en", "v75pkg_en_oracle"
+    ] | None = None
     max_blocks: int | None = Field(default=None, ge=0, strict=True)
     select: Literal["conditional"] | None = None
     exclude: list[str] = []

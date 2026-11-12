@@ -56,6 +56,15 @@ def english_sentences(thinking: str) -> list[str]:
     return out
 
 
+ENGLISH_MAX_VI_SHARE = 0.50
+
+
+def is_english(thinking: str) -> bool:
+
+    share = vietnamese_share(thinking)
+    return share is None or share < ENGLISH_MAX_VI_SHARE
+
+
 def check_language(thinking: str) -> LanguageCheck:
     share = vietnamese_share(thinking)
     if share is None or share >= PASS_SHARE:

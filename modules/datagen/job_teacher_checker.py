@@ -42,6 +42,9 @@ class TeacherSelectionReference(Contract):
     hidden_words: tuple[str, ...] = ()
 
 
+    language_policy: Literal['vietnamese', 'natural'] = 'vietnamese'
+
+
 class SelectionVerdict(Contract):
     passed: bool
     reasons: tuple[Nonempty, ...]

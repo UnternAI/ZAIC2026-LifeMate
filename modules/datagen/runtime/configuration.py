@@ -160,12 +160,6 @@ class C5Cfg(_Cfg):
     only_greedy_fail: bool
 
 
-class C6Cfg(_Cfg):
-    asr_share: float
-    channel: Literal["noise", "cache", "tts"]
-    resolve: Literal["all", "utterance_values"]
-
-
 class CasesCfg(_Cfg):
     c1: C1Cfg
     c2: C2Cfg
@@ -216,8 +210,13 @@ class Config(_Cfg):
         "intent_curriculum",
         "targeted_repair",
         "prepared_synthetic",
+        "authored_families",
     ] = "synthetic"
     c2_prepared_manifest: str | None = None
+
+
+    c2_authored_pack: str | None = None
+    c2_authored_select: str | None = None
     case_kinds: tuple[Literal["c1", "c2", "c3", "c4", "c5"], ...] | None = None
     run: RunCfg
     pins: PinsCfg
@@ -275,8 +274,28 @@ class Config(_Cfg):
     def resolve_profile(self, name: str) -> ProviderCfg:
         return self.providers[self.resolve_alias(name)]
 
+    @model_serializer(mode="wrap")
+    def _omit_unset_authored_pack(self, handler):
+
+        out = handler(self)
+        if isinstance(out, dict):
+            for key in ("c2_authored_pack", "c2_authored_select"):
+                if out.get(key) is None:
+                    out.pop(key, None)
+        return out
+
     def config_hash(self) -> str:
         value = self.model_dump(mode="json")
+        if self.c2_source == "authored_families":
+            from modules.datagen.sources.authored.pack import AuthoredPack
+
+
+            value = {
+                "configuration": value,
+                "authored_pack": AuthoredPack.load(
+                    self.c2_authored_pack, strict=False
+                ).identity(self.c2_authored_select),
+            }
         if self.c2_source == "prepared_synthetic":
             from modules.datagen.sources.prepared_synthetic import (
                 PreparedSyntheticSource,

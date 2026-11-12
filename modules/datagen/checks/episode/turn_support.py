@@ -11,6 +11,7 @@ from modules.datagen.checks.episode.calc import canonical
 from modules.datagen.checks.episode.calc import claims_in_note
 from modules.datagen.checks.episode.calc import default_api
 from modules.datagen.checks.episode.calc import derived_verified
+from modules.datagen.checks.episode.calc import spoken as is_spoken
 from modules.datagen.checks.episode.calc import verified_results
 from modules.datagen.checks.episode.calc import _stated_before
 from modules.datagen.checks.episode.provenance import _text_has

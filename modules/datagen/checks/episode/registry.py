@@ -17,6 +17,7 @@ import modules.datagen.checks.episode.neardup as neardup
 import modules.datagen.checks.episode.provenance as provenance
 from modules.datagen.checks.episode import reference
 import modules.datagen.checks.episode.request as request
+import modules.datagen.checks.episode.think_lane as think_lane
 import modules.datagen.checks.episode.thinking as thinking
 from modules.datagen.contracts.episodes.work import Behaviour
 from modules.datagen.contracts.episodes.work import CaseKind
@@ -113,6 +114,7 @@ GATES: dict[str, EpisodeGate] = {
     "NEAR_DUP": neardup.near_dup_gate,
     reference.NAME: reference.reference_match_gate,
     **{n: thinking.rollout_gate(n) for n in thinking.CORES},
+    **think_lane.GATES,
 }
 
 
@@ -137,43 +139,60 @@ TURN_LEVEL = frozenset(
 )
 
 
-def turn_gates() -> tuple[TurnGate, ...]:
+def turn_gates(gates: Any = None) -> tuple[TurnGate, ...]:
 
-    return (
+    base = (
         episode.turn_finish,
         episode.turn_tool_known,
         episode.turn_schema_valid,
         episode.turn_xref_visible,
         *(thinking.turn_gate(n) for n in thinking.TURN_GATE_NAMES),
     )
+    return base + (think_lane.TURN_GATES if thinking.english_frame(gates) else ())
 
 
-def soft_turn_gates() -> tuple[TurnGate, ...]:
+def soft_turn_gates(gates: Any = None) -> tuple[TurnGate, ...]:
 
     from modules.datagen.checks.episode.turn_support import turn_value_support
 
-    return (turn_value_support,)
+    if gates is None:
+        return (turn_value_support,)
+    out: tuple[TurnGate, ...] = (
+        (turn_value_support,) if getattr(gates, "turn_value_support", None) else ()
+    )
+    return out + (think_lane.SOFT_TURN_GATES if thinking.english_frame(gates) else ())
 
 
 def required_for(
-    kind: CaseKind, behaviour: Behaviour, *, track: str = "text"
+    kind: CaseKind, behaviour: Behaviour, *, track: str = "text", gates: Any = None
 ) -> tuple[str, ...]:
 
-    return REQUIRED[(kind, behaviour)] + (ASR if track == "asr" else ())
+    names = REQUIRED[(kind, behaviour)] + (ASR if track == "asr" else ())
+    return names + (think_lane.REQUIRED if thinking.english_frame(gates) else ())
 
 
 def conditional_gates(case: Any, rollout: Any, ctx: GateCtx) -> list[str]:
 
+    table = dict(CONDITIONAL)
+    if thinking.english_frame(getattr(ctx, "cfg", None)):
+        table.update(think_lane.CONDITIONAL)
     return [
         name
-        for name, (behaviours, applies) in CONDITIONAL.items()
+        for name, (behaviours, applies) in table.items()
         if case.gold.behaviour in behaviours and applies(case, rollout, ctx)
     ]
 
 
 def evaluate(case: Any, rollout: Any, ctx: GateCtx) -> list[GateResult]:
 
-    names = list(required_for(case.kind, case.gold.behaviour, track=rollout.track))
+    names = list(
+        required_for(
+            case.kind,
+            case.gold.behaviour,
+            track=rollout.track,
+            gates=getattr(ctx, "cfg", None),
+        )
+    )
     try:
         names += [n for n in conditional_gates(case, rollout, ctx) if n not in names]
     except Exception as e:

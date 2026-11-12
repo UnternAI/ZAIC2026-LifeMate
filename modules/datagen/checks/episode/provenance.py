@@ -21,6 +21,7 @@ from modules.datagen.checks.episode.textutil import has_number
 from modules.datagen.checks.episode.textutil import leaves
 from modules.datagen.checks.episode.textutil import norm
 from modules.datagen.checks.episode.textutil import same_number
+from modules.datagen.checks.episode.textutil import spoken_value_in
 from modules.datagen.checks.episode.textutil import span_f1
 from modules.datagen.checks.episode.textutil import times_in_text
 
@@ -77,12 +78,13 @@ def visible_view(case: Any, rollout: Any, upto: int, ctx: GateCtx) -> VisibleVie
 
 
 def _text_has(value: Any, text: str) -> bool:
+
     if isinstance(value, (int, float)) and not isinstance(value, bool):
-        return has_number(float(value), text) or contains_term(text, str(value))
-    s = str(value)
-    if _NUMERIC_STR.fullmatch(s) and has_number(float(s), text):
+        if has_number(float(value), text):
+            return True
+    elif _NUMERIC_STR.fullmatch(str(value)) and has_number(float(str(value)), text):
         return True
-    return contains_term(text, s)
+    return spoken_value_in(value, text)
 
 
 def _result_match(value: Any, visible: VisibleView) -> str | None:

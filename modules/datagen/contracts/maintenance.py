@@ -40,6 +40,9 @@ class CandidateExportOptions(Contract):
     set_name: str = Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")
 
 
+    strict: bool = False
+
+
 class ParityOptions(Contract):
     ids: int | None = Field(default=None, gt=0, strict=True)
     text_rows: Path | None = None

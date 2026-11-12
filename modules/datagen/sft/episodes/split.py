@@ -169,6 +169,9 @@ def _add_case(
         target.add_app(entry)
 
 
+CASE_OF_AUDIO = re.compile(r"(lmgen-[a-z0-9]+-[0-9a-f]+-[a-z]+\d+)")
+
+
 def _merge_by_key(rows: list[dict], key: Any, what: str) -> list[dict]:
 
     out: dict[Any, dict] = {}

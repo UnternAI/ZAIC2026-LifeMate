@@ -62,10 +62,10 @@ class RepairTicket:
         return json.dumps(asdict(self), ensure_ascii=False, sort_keys=True)
 
 
-def hardness(cell_key: str) -> dict[str, Any]:
+def hardness(cell_key: str | None) -> dict[str, Any]:
 
     try:
-        b, r, w, p, f, h, m, a, e = cell_key.split(".")
+        b, r, w, p, f, h, m, a, e = (cell_key or "").split(".")
         reads, writes, multi = int(r[1:]), int(w[1:]), m[1:] == "1"
     except ValueError:
         return {"behaviour": "unknown", "hard": False}

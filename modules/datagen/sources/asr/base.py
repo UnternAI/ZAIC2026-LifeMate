@@ -145,23 +145,21 @@ def _lattice_contains(cols: list[list[tuple[str, ...]]], v: list[str]) -> bool:
 def survives(value: object, r: SpeechRender) -> str | None:
 
     us, tn, _ = speech_modules()
-    v = [tn.key(t) for t in tn.norm(str(value))]
-    if not v:
+    readings = []
+    for tokens in (tn.norm(str(value)), us.toks(to_spoken(str(value)))):
+        keyed = [tn.key(t) for t in tokens]
+        if keyed and keyed not in readings:
+            readings.append(keyed)
+    if not readings:
         return None
-    cols = _lattice(r)
     main = [tn.key(t) for t in us.toks(r.main)]
-    if any(main[i : i + len(v)] == v for i in range(len(main) - len(v) + 1)):
-        return "main"
     alt = [tn.key(t) for t in us.toks(r.alt_whisper)] if r.alt_whisper else []
-    if any(alt[i : i + len(v)] == v for i in range(len(alt) - len(v) + 1)):
-        return "alt_whisper"
-    return (
-        "diff"
-        if _lattice_contains(
-            [[tuple(tn.key(t) for t in a) for a in c] for c in cols], v
-        )
-        else None
-    )
+    for where, hyp in (("main", main), ("alt_whisper", alt)):
+        for v in readings:
+            if any(hyp[i : i + len(v)] == v for i in range(len(hyp) - len(v) + 1)):
+                return where
+    cols = [[tuple(tn.key(t) for t in a) for a in c] for c in _lattice(r)]
+    return "diff" if any(_lattice_contains(cols, v) for v in readings) else None
 
 
 def value_survival(values: Sequence[str], r: SpeechRender) -> GateResult:

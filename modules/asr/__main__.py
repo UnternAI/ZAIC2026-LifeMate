@@ -26,7 +26,8 @@ def main():
     ap.add_argument("--threads", type=int, default=8)
     ap.add_argument("--whisper-batch-size", type=int, default=32)
     ap.add_argument("--rule-safety", action="store_true", help="Preserve raw ASR differences; opt-in format")
-    ap.add_argument("--hotword-policy", choices=("legacy", "context_v1", "model"), default="legacy")
+    ap.add_argument("--hotword-policy", choices=("legacy", "context_v1", "model"), default="model",
+                    help="Default: model with the user-selected Underthesea extractor")
     ap.add_argument("--hotword-mode", choices=("none", "history", "history+profile"), default="history+profile")
     ap.add_argument("--whisper-prompt", action="store_true")
     ap.add_argument("--ner", choices=("underthesea",))
@@ -35,6 +36,8 @@ def main():
     ap.add_argument("--selector-encoder", type=Path, help="Local GLiNER encoder tokenizer assets")
     ap.add_argument("--selector-device", default="cpu")
     args = ap.parse_args()
+    if args.hotword_policy == "model" and args.model_selector is None:
+        args.model_selector = "underthesea"
     if (args.hotword_policy == "model") != (args.model_selector is not None):
         ap.error("--hotword-policy model requires --model-selector, and vice versa")
     if args.model_selector != "gliner" and (args.selector_model is not None or args.selector_encoder is not None):

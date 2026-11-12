@@ -151,10 +151,13 @@ class ASRPipeline:
         return receipts
 
 
-def transcriber_for_split(split: str, *, rule_safety=False, hotword_selector=None):
-    """Load the selected local checkpoints once and bind the mounted split."""
+def transcriber_for_split(split: str, *, rule_safety=False, hotword_selector=None,
+                          hotword_method="underthesea"):
+    """Bind local checkpoints and the user-selected hotwords to a mounted split."""
     from common.env import REPO_ROOT, data_root
+    from .model_hotwords import configured_hotword_selector
 
+    hotword_selector = configured_hotword_selector(hotword_selector, method=hotword_method)
     weights = REPO_ROOT / "weights"
     gip = os.environ.get("ASR_GIP_DIR") or weights / "gipformer_v3_a7"
     whisper = os.environ.get("ASR_WHISPER_DIR") or weights / "whisper_ft_all_v2_20261106"

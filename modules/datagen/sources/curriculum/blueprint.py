@@ -14,6 +14,7 @@ from pydantic import JsonValue
 from modules.datagen.contracts.native import Contract
 from modules.datagen.contracts.native import canonical_bytes
 from modules.datagen.sources.curriculum.calc import calc_value
+from modules.datagen.sources.curriculum.calc import fit_param_format
 from modules.datagen.sources.curriculum.calc import same_value
 from modules.datagen.contracts.episodes.gen import BlueprintGen
 from modules.datagen.contracts.episodes.work import ASK_TOOL
@@ -110,6 +111,16 @@ class Answer:
     provenance: dict[str, str]
     history_results: tuple[dict, ...]
     post_history_world: WorldSpec | None = None
+
+
+def read_is_empty(res: Any) -> bool:
+
+    if not isinstance(res, dict) or res.get("ok") is False:
+        return False
+    if res.get("done") is False:
+        return True
+    lists = [v for v in res.values() if isinstance(v, list)]
+    return bool(lists) and not any(lists)
 
 
 def get_path(obj: Any, path: str) -> tuple[bool, Any]:
@@ -303,7 +314,10 @@ class _Executor:
         seen: set[bytes],
     ) -> None:
         kind = self.kind_of(pc.tool)
-        if kind == "read" and res.get("done") is False:
+        final_read = self.cell.ask_kind == "not_found" and where == (
+            f"calls[{len(self.bp.calls) - 1}]"
+        )
+        if kind == "read" and res.get("done") is False and not final_read:
             self.issue(
                 "read_noop", f"{pc.tool} found nothing: {res.get('message')}", where
             )
@@ -390,7 +404,7 @@ class _Executor:
         if k == "result":
             return self._result(ref, idx, results, where)
         if k == "calc":
-            return self._calc(ref, where)
+            return self._calc(ref, schema, where)
         self.issue("value_kind_unknown", f"unknown ValueRef kind {k!r}", where)
         return False, None
 
@@ -446,7 +460,7 @@ class _Executor:
             )
         return True, v
 
-    def _calc(self, ref: ValueRef, where: str) -> tuple[bool, Any]:
+    def _calc(self, ref: ValueRef, schema: dict, where: str) -> tuple[bool, Any]:
         if not ref.expr:
             self.issue("calc_unparsable", "a calc value needs an expr", where)
             return False, None
@@ -458,7 +472,7 @@ class _Executor:
             self.issue(
                 "calc_mismatch", f"{ref.expr!r} = {v!r}, not {ref.literal!r}", where
             )
-        return True, v
+        return True, fit_param_format(v, schema)
 
     def _xref(
         self, pc: PlannedCall, args: dict, earlier: list[dict], where: str
@@ -529,6 +543,9 @@ class _Executor:
                 f"{a.param} has a single possible value, so it is derivable",
                 "ask",
             )
+        if cell.ask_kind == "not_found":
+            self._not_found(results)
+            return
         if (cell.ask_kind or "missing_value") == "ambiguous_ref":
             if not coll or not ambiguous_reads(bp.calls, results, app, coll):
                 self.issue(
@@ -550,6 +567,7 @@ class _Executor:
                 f"{a.param} can be taken from the utterance or history ({stated[0]!r})",
                 "ask",
             )
+
 
     def _empty(self) -> None:
         e = self.bp.empty

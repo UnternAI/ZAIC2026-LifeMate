@@ -12,6 +12,8 @@ from modules.datagen.pipelines.operations import config_from_args
 from modules.datagen.contracts.episodes.work import ASK_TOOL
 
 if TYPE_CHECKING:
+    from collections.abc import Container
+
     from modules.datagen.runtime.configuration import Config
     from modules.datagen.runtime.episode.adapter import RenderSpec
     from modules.datagen.contracts.episodes.work import PublicSession
@@ -45,7 +47,7 @@ def _sha1(text: str) -> str:
 
 
 def load_oracle(
-    path: Path, track: Track, n_ids: int, exclude: set[str]
+    path: Path, track: Track, n_ids: int, exclude: set[str], train_ids: Container[str]
 ) -> dict[str, dict[str, list]]:
 
     out: dict[str, dict[str, list]] = {}
@@ -53,11 +55,17 @@ def load_oracle(
         for line in f:
             m = _ID_RE.match(line)
             if m and (
-                m.group(1) in exclude or (m.group(1) not in out and len(out) >= n_ids)
+                m.group(1) in exclude
+                or m.group(1) not in train_ids
+                or (m.group(1) not in out and len(out) >= n_ids)
             ):
                 continue
             r = json.loads(line)
-            if r["id"] in exclude or (r["id"] not in out and len(out) >= n_ids):
+            if (
+                r["id"] in exclude
+                or r["id"] not in train_ids
+                or (r["id"] not in out and len(out) >= n_ids)
+            ):
                 continue
             prompt = r["segments"][0][0]
             if ("<user_speech>" in prompt) != (track == "asr"):

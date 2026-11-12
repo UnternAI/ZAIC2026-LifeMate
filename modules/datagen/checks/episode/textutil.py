@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import datetime
 import json
 import re
 import unicodedata
@@ -48,6 +49,38 @@ def contains_term(text: str, term: str) -> bool:
     return (
         bool(t) and re.search(rf"(?<!\w){re.escape(t)}(?!\w)", norm(text)) is not None
     )
+
+
+def _spoken_words(value: object) -> str:
+    from modules.datagen.sources.asr.base import to_spoken
+
+    return norm(to_spoken(str(value)))
+
+
+def _phrase(words: str) -> str:
+
+    return " ".join(re.escape(w) for w in words.split(" "))
+
+
+def reference_year(current_time: Any) -> int | None:
+
+    m = re.match(r"\s*(\d{4})-\d{2}-\d{2}", str(current_time or ""))
+    return int(m.group(1)) if m else None
+
+
+def spoken_value_in(value: Any, spoken: str, *, now_year: int | None = None) -> bool:
+
+    s = str(value)
+    if not s.strip():
+        return False
+    if contains_term(spoken, s):
+        return True
+    text = norm(spoken)
+    if not re.fullmatch(r"-?\d+", s) and (w := _spoken_words(value)) and contains_term(text, w):
+        return True
+    patterns = _iso_date_patterns(s, now_year) if isinstance(value, str) else []
+    patterns += _half_patterns(value)
+    return any(re.search(p, text) for p in patterns)
 
 
 def parse_number(s: str) -> float | None:

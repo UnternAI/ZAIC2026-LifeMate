@@ -80,6 +80,7 @@ class ModelSelection:
     candidates: tuple[Candidate, ...]
     inputs: tuple[ContextChunk, ...]
     counts: dict
+    ranking: dict | None = None
 
     @property
     def words(self):
@@ -92,10 +93,26 @@ class ModelSelection:
     def audit(self):
         """Raw phrases and source offsets: never publish these records."""
         main, backup = set(self.selected), set(self.backup_selected)
-        return [dict(asdict(c), selected=c in main, backup_selected=c in backup,
+        rows = [dict(asdict(c), selected=c in main, backup_selected=c in backup,
                      main_disposition="selected" if c in main else c.reason if c.reason != "eligible" else "duplicate_or_budget",
                      backup_disposition="selected" if c in backup else c.reason if c.reason != "eligible" else "duplicate_or_budget")
                 for c in self.candidates]
+        if self.ranking is not None:
+            scores = self.ranking["scores_by_key"]
+            for row, candidate in zip(rows, self.candidates):
+                row["ranker_score"] = scores.get(candidate.text.upper()) if candidate.reason == "eligible" else None
+                if candidate.reason == "eligible" and candidate.text.upper() in self.ranking["below_threshold"]:
+                    row["main_disposition"] = row["backup_disposition"] = "ranker_threshold"
+        return rows
+
+
+@dataclass(frozen=True)
+class CandidatePool:
+    """Extraction result reused unchanged across same-pool ranking branches."""
+    candidates: tuple[Candidate, ...]
+    inputs: tuple[ContextChunk, ...]
+    counts: dict
+    ranked: tuple[Candidate, ...]
 
 
 def _id_field(key):
@@ -219,15 +236,26 @@ def _protocol_valid(text):
 
 class ModelHotwordSelector:
 
-    def __init__(self, extractor, *, limits=None):
+    def __init__(self, extractor, *, limits=None, ranker=None, threshold=None):
         if not callable(getattr(extractor, "extract", None)) or type(getattr(extractor, "ranked", None)) is not bool:
             raise TypeError("Extractor must implement extract() and boolean ranked")
         self.extractor = extractor
         self.limits = limits or InputLimits()
+        if ranker is not None and not callable(getattr(ranker, "score", None)):
+            raise TypeError("Ranker must implement score(pairs)")
+        if threshold is not None and (type(threshold) not in (int, float) or not math.isfinite(threshold)):
+            raise ValueError("Ranker threshold must be finite")
+        if threshold is not None and ranker is None:
+            raise ValueError("Ranker threshold requires a ranker")
+        self.ranker, self.threshold = ranker, threshold
 
     def select(self, item, *, mode="history+profile", max_n=20):
         if type(max_n) is not int or max_n <= 0:
             raise ValueError("max_n must be a positive integer")
+        return self.select_pool(self.extract_pool(item, mode=mode), max_n=max_n)
+
+    def extract_pool(self, item, *, mode="history+profile"):
+        """Extract once without applying either decoder's top-K budget."""
         inputs, counts = context_chunks(item, mode=mode, limits=self.limits)
         records = []
         counts["candidate_budget_exhausted"] = False
@@ -275,18 +303,50 @@ class ModelHotwordSelector:
         for candidate in eligible:
             unique.setdefault(candidate.text.upper(), candidate)
         ranked = tuple(unique.values())
-        counts.update(observed_model_spans=observed, candidate_count=len(records), unique_candidates=len(ranked),
+        counts.update(observed_model_spans=observed, candidate_count=len(records), unique_candidates=len(ranked))
+        return CandidatePool(tuple(records), inputs, counts, ranked)
+
+    def select_pool(self, pool, *, max_n=20):
+        """Select from a fixed extractor pool; ranker never receives the item."""
+        if type(max_n) is not int or max_n <= 0:
+            raise ValueError("max_n must be a positive integer")
+        if not isinstance(pool, CandidatePool):
+            raise TypeError("Expected CandidatePool")
+        ranked, counts, ranking = pool.ranked, dict(pool.counts), None
+        if self.ranker is not None:
+            from .context_ranker import render_pairs, validate_scores
+            pairs = render_pairs(pool)
+            result = self.ranker.score(pairs)
+            scores = validate_scores(result.scores, len(ranked))
+            keyed = dict(zip((c.text.upper() for c in ranked), scores))
+            below = [key for key, score in keyed.items() if self.threshold is not None and score < self.threshold]
+
+            full_order = tuple(c for _, c in sorted(enumerate(ranked), key=lambda row: (-scores[row[0]], row[0])))
+            ranked = tuple(c for c in full_order if c.text.upper() not in below)
+            ranking = dict(result.audit, settings=self.ranker.settings(), threshold=self.threshold,
+                           scores_by_key=keyed, below_threshold=below,
+                           pool_keys=[c.text.upper() for c in pool.ranked],
+                           full_order=[c.text.upper() for c in full_order],
+                           filtered_order=[c.text.upper() for c in ranked])
+            counts["ranker_scored_candidates"] = len(scores)
+            counts["ranker_filtered_candidates"] = len(below)
+        counts.update(
                       main_over_budget=max(0, len(ranked) - max_n),
                       backup_over_budget=max(0, len(ranked) - 20))
-        return ModelSelection(ranked[:max_n], ranked[:20], tuple(records), inputs, counts)
+        return ModelSelection(ranked[:max_n], ranked[:20], pool.candidates, pool.inputs, counts, ranking)
 
     def settings(self):
-        return dict(policy="model", extractor=self.extractor.settings(), limits=asdict(self.limits),
+        settings = dict(policy="model", extractor=self.extractor.settings(), limits=asdict(self.limits),
                     ranking="model_confidence_stable_ties" if self.extractor.ranked else "source_span_order",
                     backup_budget=20, source_scope="assistant_history_and_user_profile_only")
+        if self.ranker is not None:
+            settings.update(ranking="context_ranker_stable_ties", ranker=self.ranker.settings(), threshold=self.threshold)
+        return settings
 
     def model_receipts(self):
-        return self.extractor.model_receipts()
+        if self.ranker is None:
+            return self.extractor.model_receipts()
+        return dict(extractor=self.extractor.model_receipts(), ranker=self.ranker.model_receipts())
 
 
 def _receipts(paths):

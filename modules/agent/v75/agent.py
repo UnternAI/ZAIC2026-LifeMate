@@ -40,6 +40,13 @@ class Episode:
     render_s: float = 0.0
     llm_s: float = 0.0
     tool_s: float = 0.0
+    date_blocked: bool = False
+    number_blocked: bool = False
+    read_retries: int = 0
+    read_rewrites: int = 0
+
+
+READ_RETRY_HEADROOM = 2
 
 
 def allowed_tools(item: dict) -> list[str]:
@@ -142,6 +149,68 @@ class V75Agent(Agent):
                 return prompt
             ep.level += 1
         return None
+
+
+    def _tool_evidence(self, ep: Episode) -> str:
+
+        past = [json.dumps(r, ensure_ascii=False) for h in ep.item.get("history", []) if h.get("role") != "user"
+                for r in h.get("tool_results") or []]
+        return "\n".join(past + [m["content"] for m in ep.messages if m["role"] == "tool"])
+
+    def _now(self, ep: Episode):
+
+        from .prompt import system_prompt
+        from .temporal_ir import now_from_prompt
+        return now_from_prompt(system_prompt(ep.item, "", "", self.cfg.rules))
+
+    def _can_resend(self, ep: Episode) -> bool:
+
+        cap = self.cfg.sample_token_cap
+        return ep.rounds < self.cfg.max_rounds and not (cap and ep.generated_tokens > cap + self.cfg.action_budget)
+
+    def _blocked_write(self, ep: Episode, name: str, args: dict) -> dict | None:
+
+        cfg = self.cfg
+        check_date = cfg.date_check and not ep.date_blocked
+        check_number = cfg.number_check and not ep.number_blocked
+        spec = self.catalog.get(name, {})
+        if not (check_date or check_number) or spec.get("kind") != "write" or not self._can_resend(ep):
+            return None
+        from .support import conflict_message, date_conflicts, number_conflicts, number_message
+        evidence = self._tool_evidence(ep)
+        if check_date:
+            conf = date_conflicts(ep.query, self._now(ep), spec, args, evidence=evidence)
+            if conf:
+                ep.date_blocked = True
+                return {"ok": False, "error": conflict_message(conf)}
+        if check_number:
+            conf = number_conflicts(ep.query, spec, args, evidence=evidence)
+            if conf:
+                ep.number_blocked = True
+                return {"ok": False, "error": number_message(conf)}
+        return None
+
+    def _retry_read(self, ep: Episode, name: str, args: dict, result, call: dict):
+
+        from .support import is_empty_result, relaxed_queries
+        if not is_empty_result(result):
+            return result
+        for cand in relaxed_queries(self.catalog.get(name, {}), args, ep.query):
+            if ep.n_calls + 1 > self.cfg.max_calls - READ_RETRY_HEADROOM:
+                break
+            key = name + json.dumps(cand, sort_keys=True, ensure_ascii=False)
+            if key in ep.seen or not ep.env.validate(name, cand)["ok"]:
+                continue
+            got = ep.env.call(name, cand)
+            ep.n_calls += 1
+            ep.read_retries += 1
+            failed = isinstance(got, dict) and (got.get("ok") is False or bool(got.get("error")))
+            if not failed and not is_empty_result(got):
+                ep.seen[key] = got
+                ep.read_rewrites += 1
+                call["arguments"] = cand
+                return got
+        return result
 
 
     def _think_for(self, ep: Episode) -> int | None:

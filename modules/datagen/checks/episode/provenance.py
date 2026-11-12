@@ -21,6 +21,7 @@ from modules.datagen.checks.episode.textutil import has_number
 from modules.datagen.checks.episode.textutil import leaves
 from modules.datagen.checks.episode.textutil import norm
 from modules.datagen.checks.episode.textutil import same_number
+from modules.datagen.checks.episode.textutil import reference_year
 from modules.datagen.checks.episode.textutil import spoken_value_in
 from modules.datagen.checks.episode.textutil import span_f1
 from modules.datagen.checks.episode.textutil import times_in_text
@@ -77,14 +78,19 @@ def visible_view(case: Any, rollout: Any, upto: int, ctx: GateCtx) -> VisibleVie
     )
 
 
-def _text_has(value: Any, text: str) -> bool:
+def _year(context: Mapping[str, Any]) -> int | None:
+
+    return reference_year(context.get("current_time"))
+
+
+def _text_has(value: Any, text: str, now_year: int | None = None) -> bool:
 
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         if has_number(float(value), text):
             return True
     elif _NUMERIC_STR.fullmatch(str(value)) and has_number(float(str(value)), text):
         return True
-    return spoken_value_in(value, text)
+    return spoken_value_in(value, text, now_year=now_year)
 
 
 def _result_match(value: Any, visible: VisibleView) -> str | None:
@@ -116,9 +122,9 @@ def classify_value(
         and (dt := _classify_datetime(value, visible)) is not None
     ):
         return dt
-    if _text_has(value, visible.utterance):
+    if _text_has(value, visible.utterance, _year(visible.context)):
         return "utterance", str(value)
-    if _text_has(value, visible.history):
+    if _text_has(value, visible.history, _year(visible.context)):
         return "history", str(value)
     for path, leaf in leaves(visible.context):
         if (
@@ -150,7 +156,9 @@ def _leaf_field(locator: str) -> str | None:
     return m.group(1) if m else None
 
 
-def _cited(value: Any, kind: str, locator: str, note: str) -> bool:
+def _cited(
+    value: Any, kind: str, locator: str, note: str, now_year: int | None = None
+) -> bool:
     if kind == "bool":
         return True
     if kind == "calc":
@@ -161,7 +169,7 @@ def _cited(value: Any, kind: str, locator: str, note: str) -> bool:
         return value in note or (
             m.group(1) in note and (t is None or t in note or t in times_in_text(note))
         )
-    if _text_has(value, note):
+    if _text_has(value, note, now_year):
         return True
     if kind == "result":
         leaf = _leaf_field(locator)
@@ -238,7 +246,9 @@ def classified_values(case: Any, rollout: Any, ctx: GateCtx) -> list[ValueClass]
                         kind,
                         loc,
                         quota_class(kind, leaf),
-                        kind is not None and _cited(leaf, kind, loc, t.note or ""),
+                        kind is not None and _cited(
+                            leaf, kind, loc, t.note or "", _year(view.context)
+                        ),
                     )
                 )
     return out

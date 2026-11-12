@@ -9,6 +9,7 @@ from modules.datagen.checks.episode import GateCtx
 from modules.datagen.checks.episode import make_result
 from modules.datagen.checks.episode import unknown
 from modules.datagen.checks.episode.provenance import _text_has
+from modules.datagen.checks.episode.provenance import _year
 from modules.datagen.checks.episode.provenance import speech_texts
 from modules.datagen.checks.episode.textutil import contains_term
 from modules.datagen.checks.episode.textutil import leaves
@@ -75,7 +76,8 @@ def must_say_gate(case: Any, rollout: Any, ctx: GateCtx) -> GateResult:
     if not values:
         return unknown(ctx, name, "empty_applicable_set", must_say_gate)
     _, spoken = _texts(case, ctx)
-    reasons = [f"missing:{i}" for i, v in enumerate(values) if not _text_has(v, spoken)]
+    now_year = _year(getattr(case.public, "context", None) or {})
+    reasons = [f"missing:{i}" for i, v in enumerate(values) if not _text_has(v, spoken, now_year)]
     return make_result(
         ctx,
         name,

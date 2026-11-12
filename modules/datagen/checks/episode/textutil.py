@@ -62,7 +62,13 @@ def _phrase(words: str) -> str:
     return " ".join(re.escape(w) for w in words.split(" "))
 
 
-def spoken_value_in(value: Any, spoken: str) -> bool:
+def reference_year(current_time: Any) -> int | None:
+
+    m = re.match(r"\s*(\d{4})-\d{2}-\d{2}", str(current_time or ""))
+    return int(m.group(1)) if m else None
+
+
+def spoken_value_in(value: Any, spoken: str, *, now_year: int | None = None) -> bool:
 
     s = str(value)
     if not s.strip():
@@ -72,7 +78,7 @@ def spoken_value_in(value: Any, spoken: str) -> bool:
     text = norm(spoken)
     if not re.fullmatch(r"-?\d+", s) and (w := _spoken_words(value)) and contains_term(text, w):
         return True
-    patterns = _iso_date_patterns(s) if isinstance(value, str) else []
+    patterns = _iso_date_patterns(s, now_year) if isinstance(value, str) else []
     patterns += _half_patterns(value)
     return any(re.search(p, text) for p in patterns)
 

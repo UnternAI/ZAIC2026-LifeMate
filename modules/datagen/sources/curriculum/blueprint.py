@@ -229,7 +229,9 @@ class _Executor:
             and bp.ask is None
             and bp.empty is None
             and not writes,
-            "ask": bp.ask is not None and bp.empty is None and not writes,
+            "ask": bp.ask is not None
+            and bp.empty is None
+            and len(writes) == cell.writes,
             "empty": bp.empty is not None and bp.ask is None and not bp.calls,
         }[b]
         if not want:
@@ -241,6 +243,18 @@ class _Executor:
                 self.issue(
                     "skeleton_mismatch",
                     f"{len(writes)} writes, cell wants {cell.writes}",
+                )
+            first = writes[0] if writes else len(kinds)
+            if first != cell.reads_before_write:
+                self.issue(
+                    "skeleton_mismatch",
+                    f"{first} reads before the first write, cell wants {cell.reads_before_write}",
+                )
+        elif b == "ask" and cell.writes:
+            if len(writes) != cell.writes:
+                self.issue(
+                    "skeleton_mismatch",
+                    f"{len(writes)} writes before the ask, cell wants {cell.writes}",
                 )
             first = writes[0] if writes else len(kinds)
             if first != cell.reads_before_write:
@@ -624,7 +638,11 @@ class _Executor:
         return v if ok else None
 
     def _effects(self, entries: list, results: list[dict]) -> None:
-        claims = self.bp.expected_effect if self.cell.behaviour in ("act",) else ()
+
+        checked = self.cell.behaviour == "act" or (
+            self.cell.behaviour == "ask" and self.cell.writes > 0
+        )
+        claims = self.bp.expected_effect if checked else ()
         if self.bp.empty is not None and self.bp.empty.kind == "no_capability":
             claims = ()
         free = list(entries)

@@ -50,6 +50,7 @@ from modules.datagen.sources.curriculum.blueprint import get_path
 from modules.datagen.sources.curriculum.blueprint import read_sweep
 from modules.datagen.sources.curriculum.calc import calc_value
 from modules.datagen.sources.curriculum.calc import fit_param_format
+from modules.datagen.sources.curriculum.calc import same_value
 from modules.datagen.sources.curriculum.cells import Cell
 from modules.datagen.sources.curriculum.cells import quota_table
 from modules.datagen.sources.curriculum.sampler import Sampler
@@ -415,6 +416,13 @@ class SynthApps:
         )
 
 
+    def _speech_channel(
+        self, ctx: RunCtx, slot: PlanRow, a: Authored, k: int
+    ) -> Any | None:
+
+        return ctx.asr["noise"] if "noise" in ctx.asr else None
+
+
     async def author(self, slot: PlanRow, ctx: RunCtx) -> list[CaseSpec] | Rejection:
         fid, w, _ = slot.source_ref.split(".")
         fam = await self._family(ctx, self.family_plans(ctx)[fid])
@@ -480,11 +488,11 @@ def act_twin_cell(cell: Cell) -> Cell:
     return Cell(
         behaviour="act",
         reads_before_write=cell.reads_before_write,
-        writes=1,
+        writes=cell.writes + 1,
         provenance=frozenset({kind}),
         phenomena=cell.phenomena,
         history=cell.history,
-        multi_app=False,
+        multi_app=cell.multi_app,
     )
 
 
@@ -494,6 +502,28 @@ _ISO_VALUE = re.compile(r"\d{4}-\d{2}-\d{2}(?:[T ]\d{1,2}:\d{2}.*)?")
 
 def _write_params(spec: Any) -> list[Any]:
     return [p for t in spec.tools if t.kind == "write" for p in t.params]
+
+
+def effect_targets(
+    rt: Any, installed: Sequence[str]
+) -> dict[str, frozenset[tuple[str, str]]]:
+
+    out: dict[str, frozenset[tuple[str, str]]] = {}
+    for app in installed:
+        spec = rt.spec_of(app)
+        for t in spec.tools if spec else ():
+            if t.kind != "write":
+                continue
+            e = t.effect
+            colls = {e.collection} | ({e.booking_collection} if e.kind == "book" else set())
+            out[f"{app}.{t.name}"] = frozenset((app, c) for c in colls)
+    return out
+
+
+def _claim_before(claim: Any, wi: int) -> bool:
+
+    m = re.fullmatch(r"@(\d+)\..+", claim.id_ref or "")
+    return m is None or int(m.group(1)) < wi
 
 
 def ask_checks(a: Authored, request: str, history: Sequence[dict]) -> dict[str, bool]:

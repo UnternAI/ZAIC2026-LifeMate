@@ -193,6 +193,17 @@ def verdict(
     results: Sequence[GateResult], required: Sequence[str]
 ) -> tuple[Disposition, RejectKind | None, list[str]]:
 
+    required = tuple(required)
+    if not required or len(set(required)) != len(required):
+        return "rejected", "unknown", ["GATE_CONTRACT:nonempty_unique_required_gates"]
+    try:
+        results = tuple(
+            GateResult.model_validate(r.model_dump(mode="python")) for r in results
+        )
+    except (ValueError, TypeError, AttributeError):
+        return "rejected", "unknown", ["GATE_CONTRACT:invalid_result"]
+    if len({r.name for r in results}) != len(results):
+        return "rejected", "unknown", ["GATE_CONTRACT:duplicate_result"]
     fails = [
         f"{r.name}:{c}" for r in results if r.status == "fail" for c in r.reason_codes
     ]

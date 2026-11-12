@@ -20,6 +20,7 @@ class GipConfig:
     max_hotwords: int = 20
     min_syllables: int = 2
     hotword_mode: str = "history+profile"
+    hotword_policy: str = "legacy"
     guard_theta: float = 0.85
 
     def __post_init__(self):
@@ -29,6 +30,8 @@ class GipConfig:
             raise ValueError("guard_theta must be in (0, 1]")
         if self.hotword_mode not in {"none", "history", "history+profile"}:
             raise ValueError("Unsupported hotword mode")
+        if self.hotword_policy not in {"legacy", "context_v1"}:
+            raise ValueError("Unsupported hotword policy")
 
 
 def fallback(main, backup, theta):
@@ -76,10 +79,16 @@ class GipDecoder:
             result.extend(s.result.text if self.rule_safety else s.result.text.strip().lower() for s in streams)
         return result
 
-    def transcribe(self, waves, item):
+    def transcribe(self, waves, item, *, selection=None):
         c = self.config
-        hotwords = format_hotwords(build_hotwords(item, mode=c.hotword_mode, max_n=c.max_hotwords, min_syl=c.min_syllables))
-        backup = format_hotwords(build_hotwords(item, mode=c.hotword_mode, max_n=20, min_syl=2))
+        if c.hotword_policy == "context_v1":
+            from .contextual import select_hotwords
+            selection = selection or select_hotwords(item, mode=c.hotword_mode, max_n=c.max_hotwords)
+            hotwords = format_hotwords(selection.words)
+            backup = hotwords
+        else:
+            hotwords = format_hotwords(build_hotwords(item, mode=c.hotword_mode, max_n=c.max_hotwords, min_syl=c.min_syllables))
+            backup = format_hotwords(build_hotwords(item, mode=c.hotword_mode, max_n=20, min_syl=2))
         plain = self._decode(self.plain, waves)
         hot4 = self._decode(self.hot4, waves, backup)
         main = self._decode(self.main, waves, hotwords)

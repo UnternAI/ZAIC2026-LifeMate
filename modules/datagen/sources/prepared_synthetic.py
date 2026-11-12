@@ -80,6 +80,33 @@ class PreparedSyntheticSource(SynthApps):
         self._plans = {p.source_ref: p for p in rows}
         return rows
 
+    async def author(self, slot, ctx):
+        if self._plans.get(slot.source_ref) != slot:
+            raise ValueError("prepared slot identity changed")
+        family = slot.source_ref.split(".", 1)[0]
+        cases = [
+            case_from_dict(_json(self._blob(self._case_sha[cid])))
+            for cid in self._groups[family]
+        ]
+        self._install_cases(ctx, cases)
+        ctx.ledger.set_slot(
+            slot.plan_id,
+            "authoring",
+            prepared_manifest=self.digest(),
+            case_blobs={c.case_id: self._case_sha[c.case_id] for c in cases},
+        )
+        return cases
+
+    def snapshot_cases(self):
+
+        return tuple(
+            case_from_dict(_json(self._blob(sha))) for sha in self._case_sha.values()
+        )
+
+    def install_assets(self, ctx):
+
+        self._install_cases(ctx, self.snapshot_cases())
+
 
     def ladder(self, case, track):
         return limit_ladder(super().ladder(case, track), 1, hard="hard" in case.tags)

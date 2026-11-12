@@ -11,7 +11,7 @@ from pydantic import ValidationError
 from modules.datagen.contracts.completion import CompletionReview
 from modules.datagen.contracts.completion import CompletionVerdict
 from modules.datagen.contracts.completion import SemanticCompletionVerdict
-from modules.datagen.agents.repair_base import _unique_object
+from modules.datagen.agents.vetting import _unique_object
 
 if TYPE_CHECKING:
     from modules.datagen.runtime.episode.backends import Decision

@@ -28,6 +28,7 @@ from modules.datagen.runtime.profiles import (
     RoleModelRegistry,
     TariffPolicy,
     TariffVerifierID,
+    STUDENT_ROLES,
 )
 
 if TYPE_CHECKING:

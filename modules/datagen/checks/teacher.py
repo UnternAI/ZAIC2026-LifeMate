@@ -138,22 +138,6 @@ def source_digest(raw: bytes) -> str:
     return canonical_hash(raw.replace(b"\r\n", b"\n"))
 
 
-def selection_checker_hash(references) -> str:
-
-    base = Path(__file__).resolve().parents[1]
-    code = {rel: source_digest((base / rel).resolve().read_bytes()) for rel in _SOURCES}
-    return canonical_hash(
-        {
-            "identity": CHECKER_ID,
-            "policy": POLICY,
-            "code": code,
-            "references": {
-                k: v.model_dump(mode="json") for k, v in sorted(references.items())
-            },
-        }
-    )
-
-
 @dataclass(frozen=True)
 class TeacherSelectionChecker:
     ledger: object

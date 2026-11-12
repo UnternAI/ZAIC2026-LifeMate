@@ -22,7 +22,6 @@ from modules.datagen.agents.prompts.router import (
 from modules.datagen.contracts.application import PromptSwitchParameters
 
 MEASUREMENT_ARMS = ("oracle", "v75pkg_oracle")
-NATURAL_LANGUAGE_ARMS = ("v75pkg", "v75pkg_oracle")
 
 
 def _jl(p: Path):

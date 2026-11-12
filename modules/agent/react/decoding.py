@@ -18,6 +18,9 @@ class _Wrapper:
     def count_tokens(self, text: str) -> int:
         return self.base.count_tokens(text)
 
+    def sampling(self, **params):
+        return self.base.sampling(**params)
+
 
 class MarkerResolver(_Wrapper):
     """Deterministic computation inside generation: generate until `stop`, let `rewriter_for(prompt)` rewrite the text

@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from .config import ReactConfig
 from .executor import ToolExecutor
 from .types import LLM, Contract, Episode, Sample, Step, StopReason
+from .vote import Voter
 
 
 class Node(str, enum.Enum):
@@ -38,6 +39,7 @@ class ReactLoop:
         self.nodes = {Node.GUARD: self.guard, Node.RENDER: self.render_node, Node.GENERATE: self.generate,
                       Node.PARSE: self.parse, Node.ACT: self.act}
         self.started = 0.0
+        self.voter = Voter(llm, contract, executor.catalog, cfg.vote_k, cfg.vote_budget) if cfg.vote_k > 1 else None
 
 
     def start(self, item: Sample, env, texts: dict[str, str]) -> Episode:
@@ -87,6 +89,8 @@ class ReactLoop:
 
     def generate(self, ep: Episode, rnd: Round) -> Node:
         rnd.output = self.llm.generate([rnd.prompt], [ep])[0]
+        if self.voter is not None:
+            rnd.output = self.voter(ep, rnd.prompt, rnd.output)
         rnd.n_messages = len(ep.messages)
         return Node.PARSE
 

@@ -34,6 +34,11 @@ class Catalog(dict):
     def kind(self, name: str) -> str | None:
         return self.get(name, {}).get("kind")
 
+    def fuzzy_args(self, name: str) -> frozenset[str]:
+        """Arguments the schema marks `x-match: fuzzy` (free text compared by similarity, not equality)."""
+        props = (self.get(name, {}).get("parameters") or {}).get("properties") or {}
+        return frozenset(k for k, v in props.items() if isinstance(v, dict) and v.get("x-match") == "fuzzy")
+
     def with_tool(self, spec: dict) -> "Catalog":
         self[spec["name"]] = spec
         return self

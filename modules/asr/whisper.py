@@ -41,19 +41,40 @@ class WhisperDecoder:
         self.processor = WhisperProcessor.from_pretrained(self.model_dir, local_files_only=True)
         self.model.generation_config.forced_decoder_ids = None
 
-    def transcribe(self, waves):
+    def prompt_ids(self, words):
+        """Fit whole entities within the remaining decoder context, never cut one."""
+        budget = min(128, self.model.config.max_target_positions - 225 - 4)
+        if budget <= 1:
+            raise ValueError("No decoder context remains for Whisper prompting")
+        kept, result = [], None
+        for word in words:
+            if not isinstance(word, str) or not word.strip():
+                continue
+            candidate = self.processor.get_prompt_ids(", ".join(kept + [word]), return_tensors="pt")
+            if candidate.ndim != 1:
+                raise ValueError("Whisper prompt IDs must be rank one")
+            if candidate.numel() <= budget:
+                kept.append(word)
+                result = candidate
+        return result.to("cuda") if result is not None else None
+
+    def transcribe(self, waves, *, prompt_words=None):
         import numpy as np
 
         if any(w.ndim != 1 or not 0 < len(w) <= 30 * SAMPLE_RATE or not np.isfinite(w).all() for w in waves):
             raise ValueError("Whisper requires finite mono 16 kHz audio of duration (0, 30] seconds")
         result = []
         torch = self.torch
+        prompt = self.prompt_ids(prompt_words) if prompt_words else None
         for start in range(0, len(waves), self.batch_size):
             features = self.processor.feature_extractor(waves[start:start + self.batch_size],
                 sampling_rate=SAMPLE_RATE, return_tensors="pt").input_features
             with torch.inference_mode():
-                ids = self.model.generate(input_features=features.to("cuda", torch.bfloat16), language="vi",
+                kwargs = dict(input_features=features.to("cuda", torch.bfloat16), language="vi",
                     task="transcribe", num_beams=1, do_sample=False, max_new_tokens=225, return_timestamps=False)
+                if prompt is not None:
+                    kwargs["prompt_ids"] = prompt
+                ids = self.model.generate(**kwargs)
             if getattr(self, 'rule_safety', False):
                 result.extend(self.processor.batch_decode(ids, skip_special_tokens=True, clean_up_tokenization_spaces=False))
             else:

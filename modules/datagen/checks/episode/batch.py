@@ -12,6 +12,7 @@ import numpy as np
 
 from modules.datagen.runtime.configuration import Config
 from modules.datagen.contracts.native import GateResult
+import modules.datagen.checks.thinking.language as L
 from modules.datagen.checks.episode import ASK
 from modules.datagen.checks.episode import GateCtx
 from modules.datagen.checks.episode import make_result
@@ -20,6 +21,7 @@ from modules.datagen.checks.episode import trained_turns
 from modules.datagen.checks.episode import unknown
 import modules.datagen.checks.episode.provenance as prov
 from modules.datagen.checks.episode.neardup import near_dup_rate
+from modules.datagen.checks.episode.thinking import english_frame
 from modules.datagen.checks.episode.textutil import QUOTED
 from modules.datagen.checks.episode.textutil import sentences
 from modules.datagen.checks.episode.textutil import vi_share
@@ -51,6 +53,8 @@ class SessionStat:
     english_shares: tuple[float, ...] = ()
     prov_quotas: tuple[str, ...] = ()
     cell_key: str | None = None
+
+    frame_english_shares: tuple[float, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -136,7 +140,28 @@ def build_stat(
         english_shares=tuple(1.0 - vi_share(n) for n in notes),
         prov_quotas=tuple(prov_quotas),
         cell_key=cell_key,
+        frame_english_shares=note_english_shares(notes),
     )
+
+
+def note_english_shares(notes: Sequence[str]) -> tuple[float, ...]:
+
+    shares = (L.vietnamese_share(n) for n in notes)
+    return tuple(1.0 - s for s in shares if s is not None)
+
+
+def _app(tool: str | None) -> str | None:
+
+    app = (tool or "").split(".", 1)[0]
+    return app if app and app != ASK.split(".", 1)[0] else None
+
+
+def case_apps(case: Any) -> tuple[str, ...]:
+
+    names = [c.get("name") for c in case.gold.calls]
+    if case.gold.ask_target:
+        names.append(case.gold.ask_target[0])
+    return tuple(sorted({a for n in names if (a := _app(n))}))
 
 
 def train_behaviour_mix(ids: Sequence[str] | None = None) -> dict[str, float]:
@@ -275,6 +300,8 @@ def opening_top_gate(v: BatchView) -> GateResult:
 
 def english_p10_gate(v: BatchView) -> GateResult:
     name = "ENGLISH_P10"
+    if english_frame(v.cfg.gates):
+        return _english_frame_p10(v)
     shares = [x for s in v.sessions for x in s.english_shares]
     if not shares:
         return unknown(_ctx(v), name, "empty_applicable_set", english_p10_gate)
@@ -286,6 +313,24 @@ def english_p10_gate(v: BatchView) -> GateResult:
         {"p10": p10, "n_notes": len(shares)},
         english_p10_gate,
         {"english_p10_min": ENGLISH_P10_MIN},
+    )
+
+
+def _english_frame_p10(v: BatchView) -> GateResult:
+
+    name = "ENGLISH_P10"
+    shares = [x for s in v.sessions for x in s.frame_english_shares]
+    if not shares:
+        return unknown(_ctx(v), name, "empty_applicable_set", _english_frame_p10)
+    floor = 1.0 - L.ENGLISH_MAX_VI_SHARE
+    p10 = float(np.percentile(shares, 10))
+    return _fin(
+        v,
+        name,
+        [] if p10 > floor else [f"p10_{p10:.3f}_le_{floor}"],
+        {"p10": p10, "n_notes": len(shares), "measure": "language.vietnamese_share"},
+        _english_frame_p10,
+        {"english_p10_gt": floor, "language_policy": v.cfg.gates.language_policy},
     )
 
 

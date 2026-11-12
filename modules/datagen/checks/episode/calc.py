@@ -52,6 +52,11 @@ def canonical(value: Any) -> str:
     return canonical(n) if n is not None else str(value)
 
 
+def spoken(ctx: Any) -> bool:
+
+    return bool(getattr(getattr(ctx, "cfg", None), "temporal_spoken", None))
+
+
 def _stated_before(note: str, c: Claim) -> bool:
     head = note[: c.offset]
     if c.kind == "temporal":

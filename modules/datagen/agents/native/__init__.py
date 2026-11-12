@@ -20,7 +20,8 @@ _REQUIRED_BLIND_MODULES = frozenset(
 
 def solver_prompt(cfg) -> str:
 
-    base = load_prompt("teacher_solver")
+    name = getattr(cfg.roles, "solver_prompt", None) or "teacher_solver"
+    base = load_prompt(name)
     if getattr(cfg.roles, "solver_format_hint", None):
         return base.rstrip("\n") + "\n\n" + load_prompt("solver_format_hint")
     return base

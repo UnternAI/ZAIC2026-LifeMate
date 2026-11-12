@@ -89,7 +89,7 @@ def select_step(
         reasons.append("not_english")
     if english and _talk(L.LANGUAGE_TALK, reasoning, visible):
         reasons.append("language_talk")
-    if english and len(reasoning) > L.ENGLISH_MAX_CHARS:
+    if english and len(reasoning) > L.ENGLISH_MAX_CHARS_BY_KIND.get(kind, L.ENGLISH_MAX_CHARS):
         reasons.append("too_long_v75")
     n_tokens = (
         count_tokens(reasoning) if count_tokens else len(reasoning) / CHARS_PER_TOKEN

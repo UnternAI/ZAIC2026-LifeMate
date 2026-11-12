@@ -354,6 +354,17 @@ def _receipts(paths):
     return [dict(file=str(p), bytes=p.stat().st_size, sha256=sha256(p)) for p in paths]
 
 
+def configured_hotword_selector(selector=None, *, method="underthesea"):
+    """Resolve the user's selected runtime method; load resources only on call."""
+    if method not in {"underthesea", "legacy"}:
+        raise ValueError("hotword_method must be underthesea or legacy")
+    if method == "legacy":
+        if selector is not None:
+            raise ValueError("Legacy hotwords cannot use an injected model selector")
+        return None
+    return selector if selector is not None else ModelHotwordSelector(UndertheseaExtractor())
+
+
 class UndertheseaExtractor:
     """Stock local Underthesea 8.3.0 CRF; confidence is unavailable."""
     ranked = False

@@ -12,6 +12,11 @@ class DataKind:
     reads: int
     writes: int
     ask_kind: Literal["missing_value", "ambiguous_ref"] | None = None
+    provenance: frozenset[str] = frozenset()
+    phenomena: frozenset[str] = frozenset()
+
+
+PHENOMENA = {kind.name: kind.phenomena for kind in BATCH}
 
 
 def spoken_workflow_value(value: str) -> str:

@@ -22,6 +22,9 @@ class CatalogRuntime(WorldRuntime):
     synth_hash: str | None = None
 
 
+    temporal_spoken: bool = False
+
+
     def _refresh(self) -> None:
         system = [app for app in self._train["apps"] if app["id"] == SYS_APP]
         others = [app for app in self._train["apps"] if app["id"] != SYS_APP]

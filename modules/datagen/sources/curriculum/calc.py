@@ -54,6 +54,12 @@ def midnight_date(value: JsonValue) -> str | None:
     return m.group(1) if m else None
 
 
+def calc_value_any(expr: str, now: str | None = None) -> "JsonValue | None":
+
+    value = calc_value(expr, now)
+    return value if value is not None else calc_value(expr, now, spoken=True)
+
+
 def fit_param_format(value: JsonValue | None, schema: dict) -> JsonValue | None:
 
     if schema.get("format") == "date":

@@ -108,6 +108,7 @@ def check_context(cfg: Any, out: Path, pack: AuthoredPack, notes: list[str]) -> 
 
     rt = CatalogRuntime()
     rt.synth_hash = cfg.gates.synth_hash
+    rt.temporal_spoken = bool(cfg.gates.temporal_spoken)
     digest = canonical_hash({"authored_check": pack.identity(cfg.c2_authored_select)})
     return CheckCtx(
         cfg=cfg,
@@ -242,3 +243,13 @@ def _stage_facts(stage: str, state: CheckState) -> dict:
     if stage == "scenarios":
         return {"slots": {k: {"cases": [c.case_id for _, _, c in r.cases]} for k, r in state.slots.items()}}
     return {"slots": {k: sorted(r.report.get("asr", {})) for k, r in state.slots.items()}}
+
+
+def _install_lane_lints() -> None:
+
+    from modules.datagen.sources.authored import wiring
+
+    wiring.install(STAGE_LINTS)
+
+
+_install_lane_lints()

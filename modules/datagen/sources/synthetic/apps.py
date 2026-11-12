@@ -49,6 +49,7 @@ from modules.datagen.sources.curriculum.blueprint import execute_blueprint
 from modules.datagen.sources.curriculum.blueprint import get_path
 from modules.datagen.sources.curriculum.blueprint import read_sweep
 from modules.datagen.sources.curriculum.calc import calc_value
+from modules.datagen.sources.curriculum.calc import calc_value_any
 from modules.datagen.sources.curriculum.calc import fit_param_format
 from modules.datagen.sources.curriculum.calc import same_value
 from modules.datagen.sources.curriculum.cells import Cell
@@ -588,7 +589,7 @@ def _resolve(
     if ref.kind == "result":
         return get_path(results[ref.step], ref.path)[1]
     if ref.kind == "calc":
-        return fit_param_format(calc_value(ref.expr, now), schema)
+        return fit_param_format(calc_value_any(ref.expr, now), schema)
     if ref.kind == "context" and ref.path:
         return get_path(context, ref.path)[1]
     return ref.literal

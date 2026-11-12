@@ -184,6 +184,8 @@ def _rows(state: dict) -> dict[str, dict[str, dict[str, dict]]]:
 
 
 class _Executor:
+    spoken = False
+
     def __init__(
         self,
         rt: Runtime,
@@ -203,6 +205,8 @@ class _Executor:
         self.issues: list[FeedbackIssue] = []
         self.env = rt.synth_env("blueprint", world, self.installed)
         self.now = world.current_time
+
+        self.spoken = bool(getattr(rt, "temporal_spoken", False))
         self._history_log: list[dict] = []
 
     def issue(self, code: str, message: str, where: str | None = None) -> None:
@@ -479,7 +483,7 @@ class _Executor:
         if not ref.expr:
             self.issue("calc_unparsable", "a calc value needs an expr", where)
             return False, None
-        v = calc_value(ref.expr, self.now)
+        v = calc_value(ref.expr, self.now, spoken=self.spoken)
         if v is None:
             self.issue("calc_unparsable", f"cannot evaluate {ref.expr!r}", where)
             return False, None
@@ -684,7 +688,7 @@ class _Executor:
 
     def _derivations(self) -> None:
         for n, d in enumerate(self.bp.derivations):
-            v = calc_value(d.expr, self.now)
+            v = calc_value(d.expr, self.now, spoken=self.spoken)
             if v is None:
                 self.issue(
                     "calc_unparsable",

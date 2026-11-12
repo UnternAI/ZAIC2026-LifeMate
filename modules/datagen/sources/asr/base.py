@@ -87,21 +87,6 @@ def render_block(hyps: dict[str, str], *, history: bool = False) -> tuple[str, i
     return us.render(built, history=history), len(built["slots"])
 
 
-def speech_mode(hyps: dict[str, str]) -> int:
-
-    if not hyps.get("alt_whisper"):
-        return 1
-    return 1 if render_block({"main": hyps["main"], "alt_whisper": hyps["alt_whisper"]})[1] == 0 else 2
-
-
-def render_nodiff_block(hyps: dict[str, str], *, history: bool = False) -> tuple[str, int]:
-
-    mode = 1 if history else speech_mode(hyps)
-    head = HISTORY_HEAD if history else "<user_speech>"
-    lines = [head, f"main: {hyps['main']}"] + ([f"alt_whisper: {hyps['alt_whisper']}"] if mode == 2 else [])
-    return "\n".join(lines + ["</user_speech>"]), mode
-
-
 def _canon(text: str) -> tuple:
     us, tn, eq = speech_modules()
     return eq.seq_key(tn.norm(text))

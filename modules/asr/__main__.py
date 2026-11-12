@@ -30,6 +30,8 @@ def main():
                     help="Default: model with the user-selected Underthesea extractor")
     ap.add_argument("--hotword-mode", choices=("none", "history", "history+profile"), default="history+profile")
     ap.add_argument("--whisper-prompt", action="store_true")
+    ap.add_argument("--speech-format", choices=("diff_v1", "agree_or_dual_v1"), default="diff_v1",
+                    help="agree_or_dual_v1: one transcript when both models agree, else gipformer + whisper")
     ap.add_argument("--ner", choices=("underthesea",))
     ap.add_argument("--model-selector", choices=("underthesea", "gliner"))
     ap.add_argument("--selector-model", type=Path, help="Local pinned GLiNER multi-v2.1 snapshot")
@@ -57,7 +59,7 @@ def main():
         gip_config=GipConfig(threads=args.threads, hotword_policy=args.hotword_policy, hotword_mode=args.hotword_mode),
         whisper_batch_size=args.whisper_batch_size, rule_safety=args.rule_safety,
         whisper_prompt=args.whisper_prompt, hotword_ner=underthesea_entities if args.ner else None,
-        hotword_selector=selector)
+        hotword_selector=selector, speech_format=args.speech_format)
     report = run(args.items, args.out, pipeline, args.audio_root)
     print(json.dumps({k: report[k] for k in ("sessions", "turns", "output_sha256", "repeat_first_session")}))
 

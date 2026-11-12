@@ -17,7 +17,7 @@ _REQUEST_IDS = itertools.count()
 
 
 def early_abort_enabled() -> bool:
-    return os.environ.get("V75_LOOP_EARLY_ABORT", "1").strip().lower() not in _OFF
+    return os.environ.get("V75_LOOP_EARLY_ABORT", "0").strip().lower() not in _OFF
 
 
 def loop_rule_from_env(default: str = LOOP_CUT_LEGACY) -> str:

@@ -15,6 +15,7 @@ import yaml
 from pydantic import BaseModel
 from pydantic import ConfigDict
 from pydantic import Field
+from pydantic import model_serializer
 from pydantic import model_validator
 
 from modules.datagen.contracts.native import Contract

@@ -117,6 +117,17 @@ def _provenance(
             c["phenomena"].add(CLASS_PHENOMENON[cls])
 
 
+def _clear_ambiguous_ref_history(order: list[dict]) -> None:
+
+    donors = (c for c in order if c["history"] == "none" and c["ask_kind"] != "ambiguous_ref")
+    for c in order:
+        if c["ask_kind"] == "ambiguous_ref" and c["history"] != "none":
+            donor = next(donors, None)
+            if donor is None:
+                return
+            c["history"], donor["history"] = "none", c["history"]
+
+
 def quota_table(cfg: Any, total: int | None = None) -> dict[Cell, int]:
 
     c2 = cfg.cases.c2
@@ -149,6 +160,7 @@ def quota_table(cfg: Any, total: int | None = None) -> dict[Cell, int]:
     order = [cells[i] for i in rng.permutation(len(cells))]
     for c, h in zip(order, _spread(rng, largest_remainder(c2.history, len(order)))):
         c["history"] = h
+    _clear_ambiguous_ref_history(order)
     multi = [c for c in order if c["behaviour"] in ("act", "read_only")]
     for c in multi[: round(c2.multi_app * total)]:
         c["multi_app"] = True

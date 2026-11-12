@@ -9,6 +9,7 @@ from pathlib import Path
 
 from modules.agent.base import Agent
 
+from . import prompt as _vi, prompt_en as _en
 from .prompt import dump_result, history_messages, installed_apps_block, system_prompt, tool_specs
 from .toolcall import parse_output
 

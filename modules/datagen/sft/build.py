@@ -42,6 +42,9 @@ def load_layers(
     return out
 
 
+_SYS_OPEN, _END = "<|im_start|>system\n", "<|im_end|>"
+
+
 def write_rows(rows: list[dict], out: Path, seed: int) -> str:
 
     rows = list(rows)

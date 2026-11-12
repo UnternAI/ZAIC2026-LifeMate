@@ -323,10 +323,12 @@ class SynthApps:
         lock = self._locks.setdefault(fp.family_id, asyncio.Lock())
         async with lock:
             if fp.family_id not in self._families:
+                self._bind_family_scope(ctx, fp)
                 self._families[fp.family_id] = self._load_family(
                     ctx, fp
                 ) or await self._author_family(ctx, fp)
             return self._families[fp.family_id]
+
 
     def _load_family(self, ctx: RunCtx, fp: FamilyPlan) -> Family | None:
         path = self._index_path(ctx, fp.family_id)

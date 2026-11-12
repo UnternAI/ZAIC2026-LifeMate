@@ -18,6 +18,7 @@ from modules.datagen.contracts.core import Nonempty
 from modules.datagen.contracts.core import canonical_bytes
 from modules.datagen.contracts.core import canonical_hash
 import modules.datagen.checks.thinking.fidelity as F
+import modules.datagen.checks.thinking.hint_leak as HL
 import modules.datagen.checks.thinking.meta as M
 import modules.datagen.checks.thinking.step as S
 import modules.datagen.checks.thinking.temporal as T

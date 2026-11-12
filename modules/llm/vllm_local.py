@@ -1,4 +1,5 @@
 """In-process vLLM generation from a standalone local checkpoint."""
+import contextlib
 import os
 from collections import defaultdict, deque
 from pathlib import Path
@@ -39,11 +40,21 @@ class LocalBackend(ChatTemplate):
             enforce_eager=os.environ.get("V75_ENFORCE_EAGER") == "1",
         )
         self.tok = self.llm.get_tokenizer()
+        self._sampling = {}
+
+    @contextlib.contextmanager
+    def sampling(self, **params):
+
+        self._sampling = dict(params)
+        try:
+            yield
+        finally:
+            self._sampling = {}
 
     def _decode(self, ids, max_tokens, stop):
         from vllm import SamplingParams
 
-        params = SamplingParams(temperature=0, seed=self.seed, max_tokens=max_tokens,
+        params = SamplingParams(**{"temperature": 0, "seed": self.seed, **self._sampling}, max_tokens=max_tokens,
                                 skip_special_tokens=False, stop=stop,
                                 include_stop_str_in_output=True)
         request = self.llm.generate([{"prompt_token_ids": ids}], params, use_tqdm=False)[0]

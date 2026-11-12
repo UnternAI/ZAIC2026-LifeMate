@@ -7,9 +7,10 @@ from .executor import ToolExecutor
 from .loop import ReactLoop
 from .speech import SpeechText, SuppliedThenProvider, public_input, supplied_speech, user_audio_paths
 from .types import ASK_TOOL, Contract, Episode, LLM, Step, StopReason, ToolCall, ToolEnv
+from .vote import Sampling, Voter
 
 __all__ = [
     "ASK_TOOL", "BudgetForcing", "Catalog", "Contract", "Episode", "LLM", "MarkerResolver", "ReactAgent", "ReactConfig",
-    "ReactLoop", "SpeechText", "Step", "StopReason", "SuppliedThenProvider", "ToolCall", "ToolEnv", "ToolExecutor",
-    "installed_tools", "public_input", "supplied_speech", "user_audio_paths",
+    "ReactLoop", "Sampling", "SpeechText", "Step", "StopReason", "SuppliedThenProvider", "ToolCall", "ToolEnv", "ToolExecutor",
+    "Voter", "installed_tools", "public_input", "supplied_speech", "user_audio_paths",
 ]

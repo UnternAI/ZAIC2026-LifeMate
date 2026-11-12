@@ -64,6 +64,7 @@ class Episode:
     error: str | None = None
     level: int = 0
     prompt_tokens: int = 0
+    decoded_tokens: int = 0
     trace_rounds: list[dict] = field(default_factory=list)
 
     def finish(self, reason: StopReason, error: str | None = None) -> None:
@@ -81,6 +82,7 @@ InternalTool = Callable[[Episode, dict], Any]
 
 
 class LLM(Protocol):
+
     def render(self, messages: list[Message], tools: list[ToolSpec]) -> str: ...
     def count_tokens(self, text: str) -> int: ...
     def generate(self, prompts: list[str], episodes: Sequence[Episode] | None = None) -> list[str]: ...

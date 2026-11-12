@@ -16,6 +16,8 @@ class ReactConfig:
     max_schema_errors: int = 3
     max_model_len: int = 16384
     deadline_s: float = 0.0
+    vote_k: int = 1
+    vote_budget: int = 2500
 
     @property
     def max_new_tokens(self) -> int:
@@ -27,7 +29,7 @@ class ReactConfig:
         if e(prefix + "LOOP_DETECT") is not None:
             v = e(prefix + "LOOP_DETECT", "")
             self.loop_detect = None if v in ("", "off") else tuple(int(x) for x in v.split(","))
-        for name in ("think_budget", "action_budget", "max_rounds", "max_calls"):
+        for name in ("think_budget", "action_budget", "max_rounds", "max_calls", "vote_k", "vote_budget"):
             if e(prefix + name.upper()) is not None:
                 setattr(self, name, int(e(prefix + name.upper())))
         if e(prefix + "DEADLINE_S") is not None:

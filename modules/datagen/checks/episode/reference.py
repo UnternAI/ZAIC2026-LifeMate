@@ -96,12 +96,58 @@ def _matches(text: str, rows: dict) -> tuple[str, ...] | None:
     return next(iter(interpretations)) if len(interpretations) == 1 else None
 
 
+def _inside(needle: str, hay: str) -> bool:
+    return re.search(rf"(?<!\w){re.escape(needle)}(?!\w)", hay) is not None
+
+
+def _mention_matches(text: str, rows: dict) -> tuple[str, ...] | None:
+
+    spoken = to_spoken(text)
+    words = spoken.split()
+    grams = {
+        " ".join(words[i:j])
+        for i in range(len(words))
+        for j in range(i + 2, min(i + 5, len(words)) + 1)
+    }
+    held: dict[str, set[str]] = {}
+    for uid, row in rows.items():
+        for key, value in row.items():
+            if key == "id" or not isinstance(value, str):
+                continue
+            phrase = to_spoken(value)
+            if len(phrase) >= 2 and _inside(phrase, spoken):
+                held.setdefault(phrase, set()).add(uid)
+            for gram in grams:
+                if _inside(gram, phrase):
+                    held.setdefault(gram, set()).add(uid)
+    for phrase in list(held):
+        if any(phrase != other and phrase in other for other in held):
+            del held[phrase]
+    if not held:
+        return None
+    ids = set.intersection(*held.values())
+    return tuple(sorted(ids)) if ids else None
+
+
+def _resolve(text: str, rows: dict, mode: str | None = None) -> tuple[str, ...] | None:
+
+    matched = _matches(text, rows)
+    if matched is None and mode == "mention":
+        matched = _mention_matches(text, rows)
+    return matched
+
+
+def _mode(ctx) -> str | None:
+    return getattr(getattr(ctx, "cfg", None), "reference_mode", None)
+
+
 def _asr_matches(case, ctx, rows):
     block = speech_texts(case, "asr", ctx).get(case.public.utterance.audio)
     if not block:
         return None
     hypotheses = parse_block(block)
-    return {source: _matches(text, rows) for source, text in hypotheses.items()}
+    mode = _mode(ctx)
+    return {source: _resolve(text, rows, mode) for source, text in hypotheses.items()}
 
 
 def _visible_reads(messages, tools, app):

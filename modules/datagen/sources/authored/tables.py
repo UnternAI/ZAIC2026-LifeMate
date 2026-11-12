@@ -1,0 +1,108 @@
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Literal
+
+from modules.datagen.sources.authored.flows import FLOWS
+from modules.datagen.sources.authored.pack import AuthoredPack
+from modules.datagen.sources.authored.pack import PackIssue
+from modules.datagen.sources.authored.pack import slot_key
+
+History = Literal["none", "prior_task", "answer_question"]
+
+
+@dataclass(frozen=True)
+class SlotPlan:
+    world: int
+    index: int
+    flow: str
+    history: History
+    reads: int = 0
+    writes: int = 0
+    phenomena: tuple[str, ...] = ()
+    style: Literal["spoken", "written"] = "spoken"
+
+    @property
+    def key(self) -> str:
+        return slot_key(self.world, self.index)
+
+
+def _rows(world: int, rows: str) -> tuple[SlotPlan, ...]:
+
+    out = []
+    for index, row in enumerate(r.split() for r in rows.split("|")):
+        flow, reads, writes, history, *rest = row
+        style = "written" if "written" in rest else "spoken"
+        phen = tuple(p for x in rest if x != "written" for p in x.split("+"))
+        out.append(SlotPlan(world, index, flow, history, int(reads), int(writes), phen, style))
+    return tuple(out)
+
+
+def summarize(tables: Sequence[str]) -> dict:
+
+    rows = [r for t in tables for r in sessions(t)]
+    n = len(rows)
+    beh = Counter(r["behaviour"] for r in rows)
+    called = [r for r in rows if r["behaviour"] != "empty"]
+    multi = [r for r in called if r["multi_app"]]
+    act = [r for r in rows if r["behaviour"] == "act"]
+    asks = [r for r in rows if r["behaviour"] == "ask"]
+    writes = Counter(r["writes"] for r in act)
+
+    def share(k: int, d: int) -> float:
+        return round(k / d, 4) if d else 0.0
+
+    return {
+        "sessions": n,
+        "behaviour": dict(beh),
+        "behaviour_share": {b: share(beh[b], n) for b in ("act", "read_only", "ask", "empty")},
+        "multi_app": len(multi),
+        "called": len(called),
+        "multi_app_share": share(len(multi), len(called)),
+        "three_app": sum(r["apps"] >= 3 for r in multi),
+        "three_app_share_of_multi": share(sum(r["apps"] >= 3 for r in multi), len(multi)),
+        "ask": {
+            "ambiguous": sum(r["ask_kind"] == "ambiguous_ref" for r in asks),
+            "after_write": sum(r["after_write"] for r in asks),
+            "multi_app": sum(r["multi_app"] for r in asks),
+        },
+        "ask_share": {
+            "ambiguous": share(sum(r["ask_kind"] == "ambiguous_ref" for r in asks), len(asks)),
+            "after_write": share(sum(r["after_write"] for r in asks), len(asks)),
+            "multi_app": share(sum(r["multi_app"] for r in asks), len(asks)),
+        },
+        "act_writes": {w: writes[w] for w in sorted(writes)},
+        "act_writes_share": {w: share(writes[w], len(act)) for w in sorted(writes)},
+        "act_2read": sum(r["reads"] >= 2 for r in act),
+        "act_2read_share": share(sum(r["reads"] >= 2 for r in act), len(act)),
+        "history": sum(r["history"] != "none" for r in rows),
+        "history_share": share(sum(r["history"] != "none" for r in rows), n),
+        "conditional": sum(r["conditional"] for r in rows),
+        "conditional_share": share(sum(r["conditional"] for r in rows), n),
+    }
+
+
+def target_gaps(summary: dict) -> list[str]:
+
+    out = []
+    t = TARGETS["behaviour_share"]
+    got = summary["behaviour_share"]
+    tvd = 0.5 * sum(abs(got.get(k, 0.0) - v) for k, v in t["train"].items())
+    if tvd > t["tvd_max"]:
+        out.append(f"behaviour_share: TVD {tvd:.3f} > {t['tvd_max']}")
+    for name in ("ask_share", "act_writes_share"):
+        t, got = TARGETS[name], summary[name]
+        for k, v in t["train"].items():
+            if abs(got.get(k, 0.0) - v) > t["tol"]:
+                out.append(f"{name}[{k}]: {got.get(k, 0.0)} vs train {v} (tol {t['tol']})")
+    for name, t in TARGETS.items():
+        if "low" in t and not t["low"] <= summary[name] <= t["high"]:
+            out.append(f"{name}: {summary[name]} outside [{t['low']}, {t['high']}]")
+    return out
+
+
+def plan_for(table: str, key: str) -> SlotPlan | None:
+
+    return next((s for s in SLOT_TABLES[table] if s.key == key), None)

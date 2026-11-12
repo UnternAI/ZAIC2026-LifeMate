@@ -115,6 +115,16 @@ def test_link_coverage_count_kinds_and_directions():
     assert codes(lints.link_shape_issues(p)) == ["links_cross_app", "links_kinds", "links_direction", "links_direction"]
 
 
+def test_slots_where_the_table_plans_more_hard_phenomena_than_the_cap():
+    over = [
+        (t, s.key)
+        for t, slots in SLOT_TABLES.items()
+        for s in slots
+        if len(set(s.phenomena) & lints.HARD_PHENOMENA) > lints.MAX_HARD_PHENOMENA
+    ]
+    assert over == []
+
+
 def scenario(*texts, style="spoken", twin_texts=None) -> ScenarioDoc:
     def req(ts):
         return RequestGen(

@@ -84,5 +84,5 @@ def arith_claims(text: str) -> list[tuple[str, str, int]]:
 
     return [
         (clean(m.group("expr")), clean(m.group("res")), m.start())
-        for m in _ARITH.finditer(text)
+        for m in _ARITH.finditer(text.translate(_MINUS))
     ]

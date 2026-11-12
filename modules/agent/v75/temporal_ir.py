@@ -8,13 +8,17 @@ DT = r"(\d{4}-\d{2}-\d{2})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2}))?)?\s*(Z|[+-]\d{2}
 DT_RE = re.compile(DT)
 
 
-def _dt(m) -> datetime:
+DEFAULT_OFFSET = timedelta(hours=7)
+
+
+def _dt(m, default: timedelta = DEFAULT_OFFSET) -> datetime:
+
     d, hh, mm, ss, tz = m.groups()
     base = datetime.fromisoformat(d)
     if hh is not None:
         base = base.replace(hour=int(hh), minute=int(mm), second=int(ss or 0))
     if tz in (None, ""):
-        off = timedelta(hours=7)
+        off = default
     elif tz == "Z":
         off = timedelta(0)
     else:
@@ -28,10 +32,10 @@ def _iso(d: datetime) -> str:
     return s
 
 
-def resolve(expr: str) -> str | None:
+def resolve(expr: str, default: timedelta = DEFAULT_OFFSET) -> str | None:
 
     try:
-        return _resolve(expr)
+        return _resolve(expr, default)
     except (ValueError, OverflowError, KeyError, IndexError, TypeError):
         return None
 
@@ -41,7 +45,8 @@ TIME_RE = re.compile(r"(\d{1,2})\s*[:h]\s*(\d{2})(?!\d)")
 
 def resolve_ctx(expr: str, now: datetime | None) -> str | None:
 
-    r = resolve(expr)
+    offset = now.utcoffset() if now is not None else None
+    r = resolve(expr) if offset is None else resolve(expr, offset)
     if r is not None or now is None:
         return r
     try:

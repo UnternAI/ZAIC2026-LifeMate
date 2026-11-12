@@ -140,12 +140,18 @@ def triage_solve(
     track: str,
     attempts: Sequence[str],
     last_gates: Iterable[Any],
+    required_gates: Iterable[str] = STATE_GATES,
     gold_calls: Sequence[Mapping] = (),
     attempt_calls: Sequence[Mapping] = (),
     catalog: Mapping[str, Any] | None = None,
 ) -> RepairTicket:
 
+    last_gates = tuple(last_gates)
     fails = _failures(last_gates)
+    statuses: dict[str, list[str]] = defaultdict(list)
+    for g in last_gates:
+        name, status = (g.name, g.status) if hasattr(g, "name") else (g["name"], g["status"])
+        statuses[name].append(status)
     params = param_index(catalog or {})
     kinds = {
         t["name"]: t.get("kind", "write")
@@ -161,9 +167,19 @@ def triage_solve(
         attempts=tuple(attempts),
         hardness=hardness(cell_key),
     )
+    unknown = tuple(
+        f"{name}:unknown" for name, values in sorted(statuses.items())
+        if any(status not in {"pass", "fail"} for status in values)
+    )
+    if unknown or not last_gates:
+        return RepairTicket(
+            route="diagnostic", owner="checker", causes=unknown or ("missing_gate_evidence",), **common
+        )
     if "CRITIC_AGREE" in fails:
         return RepairTicket(route="adjudicate", owner="reviewer", causes=("critic_disagrees",), **common)
-    defects = gold_defects(gold_calls, attempt_calls, params, kinds)
+
+
+    defects = gold_defects(gold_calls, attempt_calls, params, kinds) if fails.keys() & STATE_GATES else []
     if defects:
         return RepairTicket(
             route="repair_case",
@@ -172,12 +188,23 @@ def triage_solve(
             issues=tuple(defects),
             **common,
         )
-    state_ok = not (fails.keys() & STATE_GATES)
     limited = {
         name: codes
         for name, codes in fails.items()
         if name in CHECKER_LIMITS and {_base(c) for c in codes} <= CHECKER_LIMITS[name]
     }
+
+
+    proofs = frozenset(required_gates) - limited.keys()
+    state_ok = bool(proofs) and all(statuses.get(name) == ["pass"] for name in proofs)
+    if limited and set(limited) == set(fails) and not state_ok:
+        return RepairTicket(
+            route="diagnostic",
+            owner="checker",
+            causes=tuple(f"{name}:missing" for name in sorted(proofs) if name not in statuses)
+            or ("incomplete_state_evidence",),
+            **common,
+        )
     if state_ok and limited and set(limited) == set(fails):
         return RepairTicket(
             route="reverify",
@@ -186,7 +213,7 @@ def triage_solve(
             issues=(
                 Issue(
                     criterion="checker_reads_derivation",
-                    observed="state and writes match; the derivation check could not parse the solver's bracket",
+                    observed="applicable required checks pass; the derivation check could not parse the solver's bracket",
                     expected="checker resolves the same derivation; captured reasoning stays unchanged",
                     owner="checker",
                     allowed_changes=("checker",),
@@ -241,7 +268,7 @@ def read_jsonl(path: Path) -> list[dict]:
 
 def hard_share_gap(outcomes: Sequence[Mapping[str, Any]]) -> dict[str, float | int]:
 
-    planned = [o for o in outcomes if o["disposition"] != "unsent"]
+    planned = list(outcomes)
     acc = [o for o in planned if o["disposition"] == "accepted"]
 
     def share(xs):

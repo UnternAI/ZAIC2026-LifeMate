@@ -34,6 +34,12 @@ class Episode:
     level: int = 0
     prompt_tokens: int = 0
     trace_rounds: list = field(default_factory=list)
+    generated_tokens: int = 0
+    capped: bool = False
+    stop: str | None = None
+    render_s: float = 0.0
+    llm_s: float = 0.0
+    tool_s: float = 0.0
 
 
 def allowed_tools(item: dict) -> list[str]:
@@ -75,6 +81,8 @@ class V75Agent(Agent):
         self.split = None
         self.trace_full = bool(os.environ.get("V75_TRACE_FULL"))
         self.episodes: list[Episode] = []
+        self.last_stats: dict | None = None
+        self._decoded: int | None = None
 
 
     def setup(self, split: str) -> None:
@@ -101,12 +109,27 @@ class V75Agent(Agent):
             REPO_ROOT / "weights" / "Qwen3.5-4B-v75", self.cfg.max_model_len,
             self.cfg.max_new_tokens, self.cfg.thinking, seed=int(os.environ.get("V75_SEED", "0")),
         )
+        self._count_decoded(self.backend)
         llm = self.backend
         if self.cfg.temporal_ir:
             llm = TemporalIR(llm, spoken=self.cfg.temporal_ir_spoken)
         if self.cfg.think_budget:
             llm = BudgetForcing(llm, self.cfg.think_budget, self.cfg.action_budget, loop=self.cfg.loop_detect)
         return llm
+
+    def _count_decoded(self, backend) -> None:
+
+        decode = getattr(backend, "_decode", None)
+        if decode is None:
+            return
+        self._decoded = 0
+
+        def counted(*args, **kwargs):
+            out = decode(*args, **kwargs)
+            self._decoded += len(out.token_ids)
+            return out
+
+        backend._decode = counted
 
 
     def _render(self, ep: Episode) -> str | None:
@@ -119,3 +142,30 @@ class V75Agent(Agent):
                 return prompt
             ep.level += 1
         return None
+
+
+    def _think_for(self, ep: Episode) -> int | None:
+
+        cap = self.cfg.sample_token_cap
+        if not cap or ep.generated_tokens < cap or not (self.cfg.thinking and self.cfg.think_budget):
+            return None
+        ep.capped = True
+        return max(1, min(self.cfg.capped_think, self.cfg.think_budget))
+
+    def _generate(self, prompts: list[str], batch: list[Episode], think: int | None) -> list[str]:
+
+        n0, t = self._decoded, time.perf_counter()
+        if think is None or not hasattr(self.llm, "think_budget"):
+            outs = self.llm.generate(prompts, batch)
+        else:
+            default, self.llm.think_budget = self.llm.think_budget, think
+            try:
+                outs = self.llm.generate(prompts, batch)
+            finally:
+                self.llm.think_budget = default
+        dt = time.perf_counter() - t
+        engine = self._decoded is not None and len(batch) == 1
+        for ep, out in zip(batch, outs):
+            ep.llm_s += dt
+            ep.generated_tokens += (self._decoded - n0) if engine else self.llm.count_tokens(out)
+        return outs

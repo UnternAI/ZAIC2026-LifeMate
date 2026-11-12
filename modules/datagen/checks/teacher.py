@@ -63,6 +63,9 @@ class TeacherSelectionReference(Contract):
         str, ...
     ] = ()
 
+
+    language_policy: Literal["vietnamese", "natural"] = "vietnamese"
+
     prompt_attachment: PromptAttachment | None = (
         None
     )

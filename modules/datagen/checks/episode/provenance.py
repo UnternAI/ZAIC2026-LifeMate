@@ -72,7 +72,9 @@ def visible_view(case: Any, rollout: Any, upto: int, ctx: GateCtx) -> VisibleVie
             results.append((f"r{t.round}", t.result))
     now = case.public.context.get("current_time")
     notes = [(t.round, t.note or "") for t in rollout.turns[: upto + 1]]
-    calcs = calcmod.verified_results(notes, ctx.calc or calcmod.default_api(), now)
+    calcs = calcmod.verified_results(
+        notes, ctx.calc or calcmod.default_api(), now, is_spoken=calcmod.spoken(ctx)
+    )
     return VisibleView(
         final, "\n".join(hist), tuple(results), case.public.context, calcs
     )

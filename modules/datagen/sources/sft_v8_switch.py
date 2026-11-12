@@ -24,10 +24,6 @@ from modules.agent.v75.prompt import RULES_BY_NAME, english_rules_name, english_
 from modules.datagen.contracts.application import PromptSwitchParameters
 
 
-ENGLISH_HINT_VARIANT = {arm: ("en4", "v75pkg-en-4") if arm.startswith("v75pkg_en4") else ("en3", "v75pkg-en-3")
-                        for arm in ENGLISH_SYSTEM_ARMS}
-
-
 def _jl(p: Path):
     with open(p, encoding="utf-8") as f:
         for line in f:

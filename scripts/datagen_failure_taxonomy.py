@@ -18,6 +18,8 @@ if str(ROOT) not in sys.path:
 
 from modules.datagen.checks.episode.request import parse_ungrounded_message
 
+
+CALL_DIFF_CAUSES = ("suspect_gold", "args_differ_state_match")
 OUTCOME_GATES = frozenset(
     {"STATE_HASH", "LB_SCORE", "WRITE_MATCH", "NO_EXTRA_WRITE", "EXTRA_WRITE_ARGS", "TERMINAL", "ASK_SHAPE",
      "GOAL_AND_TERMINAL"}

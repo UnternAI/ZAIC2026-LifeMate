@@ -132,6 +132,9 @@ CONDITIONAL: dict[str, tuple[tuple[str, ...], Callable[[Any, Any, GateCtx], bool
     "CALC": (BEHAVIOURS, calc.applicable),
     "XREF_VISIBLE": (("act", "read_only"), episode.xref_applicable),
     **{name: (("ask",), episode.gold_writes) for name in ASK_WRITES},
+
+
+    "REVIEW": (BEHAVIOURS, lambda case, rollout, ctx: "REVIEW" in ctx.external),
 }
 
 TURN_LEVEL = frozenset(

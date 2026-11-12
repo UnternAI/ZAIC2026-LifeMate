@@ -252,6 +252,7 @@ class Config(_Cfg):
             self.roles.critic.provider,
             self.roles.audit.provider,
             *(r.provider for r in self.roles.solver_ladder),
+            *([self.roles.reviewer.provider] if self.roles.reviewer else []),
         ]
         for name in dict.fromkeys([*used, *self.providers]):
             self.resolve_profile(name)

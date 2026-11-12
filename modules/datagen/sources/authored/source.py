@@ -154,6 +154,25 @@ class AuthoredFamiliesSource(SynthApps):
         case = super()._case(ctx, slot, fam, world, a, gen, k, installed, pair)
         return dataclasses.replace(case, tags=case.tags | self.lane_tags(ctx, slot, a, k))
 
+
+    def required_gates(self, case: Any, behaviour: Any) -> tuple[str, ...]:
+
+        base = super().required_gates(case, behaviour)
+        return (*base, "REVIEW") if getattr(self.cfg.roles, "reviewer", None) else base
+
+    async def review_for(self, public: Any, track: Any, ctx: Any, accepted: Any, *, key: str) -> dict:
+
+        role = getattr(self.cfg.roles, "reviewer", None)
+        if role is None:
+            return {}
+        from modules.datagen.agents.native.review import GATE
+        from modules.datagen.agents.native.review import review
+
+        report = await review(
+            public, track, ctx, observed=accepted.turns, provider=role.provider, effort=role.effort, key=key
+        )
+        return {GATE: report.result}
+
     def lane_tags(self, ctx: RunCtx, slot: PlanRow, a: Authored, k: int) -> frozenset[str]:
 
         key = slot_of(slot.source_ref)

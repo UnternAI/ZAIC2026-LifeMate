@@ -11,6 +11,7 @@ from dataclasses import field
 from pathlib import Path
 from typing import Any
 from typing import Iterable
+from typing import Literal
 
 from modules.datagen.runtime.storage.episode_store.blobs import BlobStore
 from modules.datagen.runtime.paths import RunDir
@@ -86,6 +87,29 @@ def case_shas(source_ref: str, fields: dict) -> list[str]:
     if source_ref.startswith(RESCUE_REF):
         shas.append(source_ref.split("|")[1])
     return shas
+
+
+Admission = Literal["ledger", "candidate"]
+CANDIDATE_REASON = "candidate_requires_release_evidence"
+
+
+def is_candidate(disposition: str | None, reasons: Any, fields: dict) -> bool:
+
+    codes = json.loads(reasons) if isinstance(reasons, str) else list(reasons or ())
+    return (
+        disposition == "blocked_infra"
+        and CANDIDATE_REASON in codes
+        and (fields.get("native_outcome") or {}).get("disposition") == "accepted"
+    )
+
+
+def admitted(disposition: str | None, reasons: Any, fields: dict, admit: Admission) -> bool:
+
+    if admit not in ("ledger", "candidate"):
+        raise ValueError(f"unknown admission {admit!r}")
+    return disposition == "accepted" or (
+        admit == "candidate" and is_candidate(disposition, reasons, fields)
+    )
 
 
 def load_tok(cfg: Any) -> object:

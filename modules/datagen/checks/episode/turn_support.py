@@ -30,9 +30,15 @@ def _now(messages: list[dict]) -> str | None:
     return m.group(1) if m else None
 
 
+def _context_block(messages: list[dict]) -> str:
+    system = next((str(m.get("content") or "") for m in messages if m.get("role") == "system"), "")
+    m = _CONTEXT_BLOCK.search(system)
+    return m.group(1) if m else ""
+
+
 def _visible(messages: list[dict]) -> tuple[str, list[Any]]:
 
-    text, results = [], []
+    text, results = [_context_block(messages)], []
     for m in messages:
         if m.get("role") == "system":
             continue

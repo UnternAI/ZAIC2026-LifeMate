@@ -152,6 +152,7 @@ def solve_ctx(
         budget_case=budget_key(case.kind, track, role),
         role=role,
         before_send=ctx.before_send,
+        solver_rules=getattr(cfg.roles, "solver_rules", None),
     )
 
 

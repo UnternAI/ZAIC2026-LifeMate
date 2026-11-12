@@ -33,7 +33,7 @@ TEMPORAL_DERIVATION = "TEMPORAL_DERIVATION"
 STOP_GROUNDING = "STOP_GROUNDING"
 
 
-FALLBACK_PROMPTS = ("teacher_solver_en", "teacher_solver", "solver_format_hint")
+FALLBACK_PROMPTS = ("teacher_solver_en", "teacher_solver", "solver_format_hint", "solver_format_hint_en")
 NOT_APPLICABLE = "not_applicable"
 
 

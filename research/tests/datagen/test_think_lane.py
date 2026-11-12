@@ -139,4 +139,5 @@ def p10(cfg, notes: list[str]):
 def test_solver_prompt_selects_the_english_prompt():
     assert solver_prompt(CFG_EN) == PROMPT_EN
     hinted = CFG_EN.model_copy(update={"roles": CFG_EN.roles.model_copy(update={"solver_format_hint": True})})
-    assert solver_prompt(hinted) == PROMPT_EN.rstrip("\n") + "\n\n" + load_prompt("solver_format_hint")
+
+    assert solver_prompt(hinted) == PROMPT_EN.rstrip("\n") + "\n\n" + load_prompt("solver_format_hint_en")

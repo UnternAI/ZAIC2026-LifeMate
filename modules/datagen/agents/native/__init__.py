@@ -23,7 +23,8 @@ def solver_prompt(cfg) -> str:
     name = getattr(cfg.roles, "solver_prompt", None) or "teacher_solver"
     base = load_prompt(name)
     if getattr(cfg.roles, "solver_format_hint", None):
-        return base.rstrip("\n") + "\n\n" + load_prompt("solver_format_hint")
+        hint = "solver_format_hint_en" if name == "teacher_solver_en" else "solver_format_hint"
+        return base.rstrip("\n") + "\n\n" + load_prompt(hint)
     return base
 
 

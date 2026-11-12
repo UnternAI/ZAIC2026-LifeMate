@@ -194,6 +194,8 @@ class ReviewVerdictGen(Contract):
     calls_necessary: bool
     request_fulfilled: bool
     values_grounded: bool
+    single_reading: bool
+    results_coherent: bool
     reasons: tuple[str, ...] = ()
 
 

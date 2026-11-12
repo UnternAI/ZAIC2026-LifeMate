@@ -5,7 +5,10 @@ from modules.datagen.checks.episode import registry
 from modules.datagen.contracts.episodes.gen import ReviewVerdictGen
 from modules.datagen.sources.authored import feedback
 
-ALL_TRUE = dict(request_realistic=True, calls_necessary=True, request_fulfilled=True, values_grounded=True)
+ALL_TRUE = dict(
+    request_realistic=True, calls_necessary=True, request_fulfilled=True, values_grounded=True,
+    single_reading=True, results_coherent=True,
+)
 
 
 def test_all_four_judgements_true_passes_and_each_false_one_gives_its_reason_code():

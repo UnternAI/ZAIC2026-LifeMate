@@ -93,17 +93,27 @@ def _turn_message(turn: Turn, codec: ToolNameCodec) -> dict:
 
 
 def teacher_messages(
-    capture: RoundCapture, prior: Sequence[Turn], codec: ToolNameCodec, suffix: str
+    capture: RoundCapture,
+    prior: Sequence[Turn],
+    codec: ToolNameCodec,
+    suffix: str,
+    *,
+    system_rules: str | None = None,
 ) -> list[dict]:
 
     msgs = capture.messages
     if not msgs or msgs[0]["role"] != "system":
         raise ValueError("capture must start with the harness system message")
     cur = _current_user(msgs)
+    system = msgs[0]["content"]
+    if system_rules:
+        from modules.agent.v75.prompt import english_system
+
+        system = english_system(system, system_rules)
     out = [
         {
             "role": "system",
-            "content": msgs[0]["content"] + ("\n\n" + suffix if suffix else ""),
+            "content": system + ("\n\n" + suffix if suffix else ""),
         }
     ]
     out += _wire_history(msgs[1:cur], codec, replay=True)

@@ -4,6 +4,7 @@ import asyncio
 import copy
 import hashlib
 import json
+import logging
 import os
 import random
 import re
@@ -12,6 +13,7 @@ from collections.abc import Mapping
 from collections.abc import Sequence
 from dataclasses import dataclass
 from dataclasses import field
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import Any
@@ -45,6 +47,7 @@ from modules.datagen.sources.curriculum.blueprint import execute_blueprint
 from modules.datagen.sources.curriculum.blueprint import get_path
 from modules.datagen.sources.curriculum.blueprint import read_sweep
 from modules.datagen.sources.curriculum.calc import calc_value
+from modules.datagen.sources.curriculum.calc import midnight_date
 from modules.datagen.sources.curriculum.cells import Cell
 from modules.datagen.sources.curriculum.cells import quota_table
 from modules.datagen.sources.curriculum.sampler import Sampler
@@ -89,6 +92,7 @@ DOMAINS = CONFIGS / "curricula" / "domains.yaml"
 PAIR = "pair:"
 HARD_PHENOMENA = frozenset({"N1", "N3", "N4"})
 FAMILIES_DIR = "_families"
+log = logging.getLogger(__name__)
 
 
 _SYNTH_ID = re.compile(r"^[a-z][a-z0-9_]*_[0-9a-f]{4}$")
@@ -287,6 +291,7 @@ class SynthApps:
         self.cards = list(cards) if cards is not None else load_cards()
         self._plans: dict[str, FamilyPlan] | None = None
         self._families: dict[str, Family | Rejection] = {}
+        self._family_failures: dict[str, Exception] = {}
         self._locks: dict[str, asyncio.Lock] = {}
         self._owner: dict[
             str, str
@@ -322,11 +327,20 @@ class SynthApps:
     async def _family(self, ctx: RunCtx, fp: FamilyPlan) -> Family | Rejection:
         lock = self._locks.setdefault(fp.family_id, asyncio.Lock())
         async with lock:
+            failed = self._family_failures.get(fp.family_id)
+            if failed is not None:
+
+
+                raise failed
             if fp.family_id not in self._families:
                 self._bind_family_scope(ctx, fp)
-                self._families[fp.family_id] = self._load_family(
-                    ctx, fp
-                ) or await self._author_family(ctx, fp)
+                try:
+                    self._families[fp.family_id] = self._load_family(
+                        ctx, fp
+                    ) or await self._author_family(ctx, fp)
+                except Exception as e:
+                    self._family_failures[fp.family_id] = e
+                    raise
             return self._families[fp.family_id]
 
 
@@ -380,7 +394,7 @@ class SynthApps:
         world = await self._world(ctx, fam, int(w[1:]))
         if isinstance(world, Rejection):
             return world
-        cell = Cell.from_key(slot.cell_key)
+        cell = self._fit_cell(ctx, slot, fam, Cell.from_key(slot.cell_key))
         app_ids = [a.spec.id for a in fam.apps]
         installed = [
             app_ids[i]
@@ -403,6 +417,13 @@ class SynthApps:
             case_blobs={c.case_id: put_case(ctx.blobs, c) for c in cases},
         )
         return cases
+
+    def _fit_cell(self, ctx: RunCtx, slot: PlanRow, fam: Family, cell: Cell) -> Cell:
+
+        fitted, reason = fit_cell(cell, fam.specs)
+        if reason is not None:
+            self._record_reassignment(ctx, slot, cell, fitted, reason)
+        return fitted
 
 
     def ladder(self, case: CaseSpec, track: Track) -> tuple[Rung, ...]:
@@ -436,6 +457,34 @@ def act_twin_cell(cell: Cell) -> Cell:
         history=cell.history,
         multi_app=False,
     )
+
+
+_ISO_VALUE = re.compile(r"\d{4}-\d{2}-\d{2}(?:[T ]\d{1,2}:\d{2}.*)?")
+
+
+def _write_params(spec: Any) -> list[Any]:
+    return [p for t in spec.tools if t.kind == "write" for p in t.params]
+
+
+def with_date_only_calcs(bp: Blueprint, tools: dict[str, dict], now: str) -> Blueprint:
+
+    changed = False
+    calls = []
+    for call in bp.calls:
+        props = tools.get(call.tool, {}).get("parameters", {}).get("properties", {})
+        args = {}
+        for name, ref in call.args.items():
+            if (
+                ref.kind == "calc"
+                and ref.expr
+                and props.get(name, {}).get("format") == "date"
+                and midnight_date(calc_value(ref.expr, now)) is not None
+            ):
+                ref = ref.model_copy(update={"expr": f"date({ref.expr})"})
+                changed = True
+            args[name] = ref
+        calls.append(call.model_copy(update={"args": args}))
+    return bp.model_copy(update={"calls": tuple(calls)}) if changed else bp
 
 
 def ask_checks(a: Authored, request: str, history: Sequence[dict]) -> dict[str, bool]:

@@ -291,6 +291,9 @@ class Authored:
 class SynthApps:
     kind = "c2"
 
+
+    spoken_literals = False
+
     def __init__(self, cfg: Any, cards: Sequence[DomainCard] | None = None):
         self.cfg = cfg
         self.cards = list(cards) if cards is not None else load_cards()

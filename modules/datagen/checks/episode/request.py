@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass
 from typing import Any
 
@@ -151,6 +152,48 @@ def parse_ungrounded_message(message: str) -> dict | None:
     except (ValueError, SyntaxError):
         return None
     return {"tool": m["tool"], "arg": m["arg"], "value": value, "f1": float(m["f1"])}
+
+
+def _user_texts(case: Any) -> list[str]:
+
+    texts = [case.public.utterance.audio_text] + [
+        t.get("audio_text", "") for t in case.public.history if t.get("role") == "user"
+    ]
+    return [unicodedata.normalize("NFC", t) for t in texts if t and t.strip()]
+
+
+def _phrase(value: str, flags: int = 0) -> re.Pattern:
+
+    words = r"\s+".join(map(re.escape, value.split()))
+    return re.compile(rf"(?<!\w){words}(?!\w)", flags)
+
+
+def literal_case_mismatches(case: Any) -> list[dict]:
+
+    tools = tool_map(case.public.catalog)
+    texts = _user_texts(case)
+    out = []
+    for key, kind in (case.gold.provenance or {}).items():
+        if kind not in GROUNDED_KINDS:
+            continue
+        slot, _, arg = key.partition(".")
+        call = case.gold.calls[int(slot.removeprefix("call_"))]
+        value = (call.get("arguments") or {}).get(arg)
+        props = tools.get(call["name"], {}).get("parameters", {}).get("properties", {})
+        if (
+            not isinstance(value, str)
+            or not value.strip()
+            or props.get(arg, {}).get("x-match") == "fuzzy"
+        ):
+            continue
+        value = unicodedata.normalize("NFC", value)
+        if any(_phrase(value).search(t) for t in texts):
+            continue
+        loose = _phrase(value, re.IGNORECASE)
+        said = next((m.group(0) for t in texts if (m := loose.search(t))), None)
+        if said is not None:
+            out.append({"arg": arg, "tool": call["name"], "value": value, "said": said})
+    return out
 
 
 def must_not_say_gate(case: Any, rollout: Any, ctx: GateCtx) -> GateResult:

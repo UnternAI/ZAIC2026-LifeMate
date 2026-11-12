@@ -18,10 +18,14 @@ if str(ROOT) not in sys.path:
 
 from modules.datagen.checks.episode.request import parse_ungrounded_message
 
+
+CALL_DIFF_CAUSES = ("suspect_gold", "args_differ_state_match")
 OUTCOME_GATES = frozenset(
     {"STATE_HASH", "LB_SCORE", "WRITE_MATCH", "NO_EXTRA_WRITE", "EXTRA_WRITE_ARGS", "TERMINAL", "ASK_SHAPE",
      "GOAL_AND_TERMINAL"}
 )
+RESULT_GATES = frozenset({"STATE_HASH", "LB_SCORE", "WRITE_MATCH", "TERMINAL"})
+EXECUTED_TERMINALS = ("stop", "ask")
 PROCESS_GATES = frozenset(
     {"CLOSING", "CALC", "PROVENANCE", "VALUE_PROVENANCE", "READ_COVER", "EXTRA_READS", "REASONING_CAUSAL"}
 )
@@ -61,6 +65,23 @@ def blob(run: Path, sha: str | None) -> dict | None:
         return json.loads(p.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return None
+
+
+def executed(attempts: list[sqlite3.Row]) -> list[sqlite3.Row]:
+
+    return [a for a in attempts if a["terminal"] in EXECUTED_TERMINALS and a["final_hash"]]
+
+
+def _call_key(call: dict) -> str:
+    return json.dumps({"name": call.get("name"), "arguments": call.get("arguments")}, sort_keys=True,
+                      ensure_ascii=False)
+
+
+def call_diff(gold_calls: list[dict], solver_calls: list[dict]) -> dict:
+
+    g, s = Counter(map(_call_key, gold_calls)), Counter(map(_call_key, solver_calls))
+    return {"gold_only": [json.loads(k) for k in (g - s).elements()],
+            "solver_only": [json.loads(k) for k in (s - g).elements()]}
 
 
 def cell_features(cell_key: str | None) -> dict:

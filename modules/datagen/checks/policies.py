@@ -49,6 +49,13 @@ class FlashV41TariffPolicy(_ReviewedPolicy):
     required_urls = FlashPeakTariffPolicy.required_urls
 
 
+class QwenCloudCapabilityPolicy(_ReviewedPolicy):
+
+
+    verifier_id = CapabilityVerifierID.QWENCLOUD
+    required_urls = QWENCLOUD_SOURCE_URLS
+
+
 class LocalOperatorTariffPolicy(_ReviewedPolicy):
     verifier_id = TariffVerifierID.LOCAL_OPERATOR
 

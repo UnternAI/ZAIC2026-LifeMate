@@ -5,6 +5,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Iterable
 
+from modules.datagen.sft.episodes import Admission
 from modules.datagen.sft.episodes import ExportError
 from modules.datagen.sft.episodes import last_by
 from modules.datagen.sft.episodes import load_accepted
@@ -34,10 +35,11 @@ def export_sft(
     plan_ids: set[str] | None = None,
     out_dir: Path | None = None,
     max_tokens: int = ROW_MAX_TOKENS,
+    admit: Admission = "ledger",
 ) -> dict:
 
     out = out_dir or run.root / "export"
-    acc = load_accepted(run)
+    acc = load_accepted(run, admit=admit)
     want = set(sources) if sources is not None else None
     metas = last_by(read_jsonl(run.rows / "rows_meta.jsonl"), lambda m: m["id"])
     sft = {

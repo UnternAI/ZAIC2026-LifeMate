@@ -125,6 +125,14 @@ class RunView:
             and t.get("result") is not None
             and t["call"]["name"] != ASK_TOOL
         ]
+
+
+        asked = [
+            str((t["call"].get("arguments") or {}).get("tool_name", "")).split(".")[0]
+            for t in all_turns
+            if t.get("call") and t["call"]["name"] == ASK_TOOL
+        ]
+        touched = set(used) | {a for a in asked if a}
         return build_stat(
             case_id=ro["case_id"],
             source=case,
@@ -137,7 +145,7 @@ class RunView:
             app_family=meta.get("app_family")
             or meta.get("world_id")
             or (used[0] if used else None),
-            multi_app=len(set(used)) > 1,
+            multi_app=len(touched) > 1,
             utterance=(session or {}).get("audio_text"),
             prov_quotas=_prov_quotas(meta),
             cell_key=cell,

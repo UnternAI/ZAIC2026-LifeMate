@@ -1,0 +1,203 @@
+from __future__ import annotations
+
+import asyncio
+import dataclasses
+import json
+from pathlib import Path
+from typing import TYPE_CHECKING
+from typing import Any
+
+import modules.datagen.runtime.identity as ids
+from modules.datagen.contracts.native import canonical_hash
+from modules.datagen.sources.authored.pack import ROLES
+from modules.datagen.sources.authored.pack import AuthoredPack
+from modules.datagen.sources.authored.pack import PackError
+from modules.datagen.sources.base import Rejection
+from modules.datagen.sources.base import plan_row
+from modules.datagen.sources.synthetic.apps import Authored
+from modules.datagen.sources.synthetic.apps import Family
+from modules.datagen.sources.synthetic.apps import FamilyPlan
+from modules.datagen.sources.synthetic.apps import SynthApps
+from modules.datagen.sources.synthetic.apps import _atomic_write
+from modules.datagen.sources.synthetic.apps import act_twin_cell
+from modules.datagen.sources.synthetic.apps import issue
+
+if TYPE_CHECKING:
+    from modules.datagen.contracts.episodes.gen import RequestGen
+    from modules.datagen.contracts.episodes.work import CaseSpec
+    from modules.datagen.pipelines.native.runner import RunCtx
+    from modules.datagen.sources.asr.authored import AsrHypsGen
+    from modules.datagen.sources.base import PlanRow
+    from modules.datagen.sources.curriculum.blueprint import FeedbackIssue
+    from modules.datagen.sources.curriculum.cells import Cell
+    from modules.datagen.world.state import WorldSpec
+
+MAX_SLOTS = 40
+FLOW_TAG = "flow:"
+STYLE_TAG = "style:"
+ASR_TAG = "asr:"
+AUTHORED = "authored"
+NOISE = "noise"
+
+
+def slot_of(source_ref: str) -> str:
+
+    _, w, b = source_ref.split(".")
+    return f"{w}.{b}"
+
+
+class AuthoredFamiliesSource(SynthApps):
+
+
+    def __init__(
+        self,
+        cfg: Any,
+        pack_path: str | Path | None,
+        *,
+        pack: AuthoredPack | None = None,
+        strict: bool = True,
+    ):
+        loaded = pack if pack is not None else AuthoredPack.load(pack_path, strict=strict)
+        if loaded.family is None:
+            raise PackError(f"{loaded.root}: the pack has no valid family.json")
+        super().__init__(cfg, cards=[])
+        self.pack = loaded
+        self.select: str | None = getattr(cfg, "c2_authored_select", None)
+        self.feedback: dict[str, list[FeedbackIssue]] = {}
+        self.authored: dict[str, list[Authored]] = {}
+
+
+    def identity_manifest(self) -> dict:
+
+        return self.pack.identity(self.select)
+
+    def digest(self) -> str:
+        return canonical_hash(self.identity_manifest())
+
+
+    def family_plans(self, ctx: RunCtx) -> dict[str, FamilyPlan]:
+
+        if self._plans is None:
+            fam = self.pack.family
+            entries = {a.role: a for a in fam.apps}
+            self._plans = {
+                fam.family_id: FamilyPlan(
+                    family_id=fam.family_id,
+                    cards=tuple(entries[r].kind for r in ROLES),
+                    styles=tuple(entries[r].style for r in ROLES),
+                    dev_synth=fam.dev_synth,
+                )
+            }
+        return self._plans
+
+    def plan(self, ctx: RunCtx, pilot: int | None) -> list[PlanRow]:
+
+        refs = self.pack.refs(self.select)
+        if len(refs) > MAX_SLOTS:
+            raise PackError(f"{len(refs)} slots selected; one pack plans at most {MAX_SLOTS}")
+        asr = self.pack.stage() == "asr" or "noise" in ctx.asr
+        tracks = ("text", "asr") if asr else ("text",)
+        rows = [
+            plan_row(
+                ctx,
+                self.kind,
+                self.pack.flows[slot_of(ref)].cell.to_cell().key(),
+                ref,
+                tracks,
+            )
+            for ref in refs
+        ]
+        return rows if pilot is None else rows[:pilot]
+
+
+    def _bind_family_scope(self, ctx: RunCtx, fp: FamilyPlan) -> None:
+
+        try:
+            refs = self.pack.refs(self.select) if self.pack.flows else []
+        except PackError:
+            refs = []
+        if refs:
+            first = ids.plan_id(ctx.recipe.digest(), self.kind, refs[0], 0)
+            ctx.ledger.bind_attempt(f"{self.kind}/{fp.family_id}", first)
+
+    def _param_fit_issues(self, spec: Any, *, main: bool) -> list[FeedbackIssue]:
+
+        return []
+
+
+    def _fit_cell(self, ctx: RunCtx, slot: PlanRow, fam: Family, cell: Cell) -> Cell:
+
+        return cell
+
+    def installed_for(self, slot: PlanRow, fam: Family) -> list[str]:
+
+        app_ids = [a.spec.id for a in fam.apps]
+        return [app_ids[i] for i in ids.rng_for(slot.plan_id, "installed").permutation(len(app_ids))]
+
+    def app_of(self, fam: Family, role: str) -> str:
+
+        return fam.apps[ROLES.index(role)].spec.id
+
+
+    def _case(
+        self,
+        ctx: RunCtx,
+        slot: PlanRow,
+        fam: Family,
+        world: WorldSpec,
+        a: Authored,
+        gen: RequestGen,
+        k: int,
+        installed: list[str],
+        pair: str | None,
+    ) -> CaseSpec:
+        case = super()._case(ctx, slot, fam, world, a, gen, k, installed, pair)
+        return dataclasses.replace(case, tags=case.tags | self.lane_tags(ctx, slot, a, k))
+
+    def lane_tags(self, ctx: RunCtx, slot: PlanRow, a: Authored, k: int) -> frozenset[str]:
+
+        key = slot_of(slot.source_ref)
+        doc, sc = self.pack.flows.get(key), self.pack.scenarios.get(key)
+        tags = {f"{ASR_TAG}{self.speech_choice(ctx, slot, a, k)}"}
+        if doc is not None:
+            tags.add(f"{FLOW_TAG}{doc.flow}")
+        if sc is not None:
+            tags.add(f"{STYLE_TAG}{sc.style}")
+        return frozenset(tags)
+
+
+    def asr_lines(
+        self, slot: PlanRow, a: Authored, k: int
+    ) -> tuple[AsrHypsGen, tuple[AsrHypsGen, ...]] | None:
+
+        doc = self.pack.asr.get(slot_of(slot.source_ref))
+        role = doc.hyps.get(a.role) if doc is not None else None
+        if role is None or not 0 <= k < len(role.variants):
+            return None
+        return role.variants[k], role.history
+
+    def draws_authored(self, ctx: RunCtx, slot: PlanRow) -> bool:
+
+        share = self.cfg.cases.c6.authored_share
+        if share is None or "noise" not in ctx.asr:
+            return True
+        return bool(ids.rng_for(slot.plan_id, "c6_authored").random() < share)
+
+    def speech_choice(self, ctx: RunCtx, slot: PlanRow, a: Authored, k: int) -> str:
+
+        has = self.asr_lines(slot, a, k) is not None
+        return AUTHORED if has and self.draws_authored(ctx, slot) else NOISE
+
+    def authored_channel(self, slot: PlanRow, a: Authored, k: int) -> Any | None:
+
+        lines = self.asr_lines(slot, a, k)
+        if lines is None:
+            return None
+        from modules.datagen.sources.asr.authored import AuthoredChannel
+
+        return AuthoredChannel(lines[0], lines[1])
+
+    def _speech_channel(self, ctx: RunCtx, slot: PlanRow, a: Authored, k: int) -> Any | None:
+        if self.speech_choice(ctx, slot, a, k) == AUTHORED:
+            return self.authored_channel(slot, a, k)
+        return super()._speech_channel(ctx, slot, a, k)

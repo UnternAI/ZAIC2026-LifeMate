@@ -317,6 +317,12 @@ class SynthApps:
 
         return ctx.deny if ctx.deny is not None else DenyList.from_names([])
 
+    def _schema_lint_issues(self, spec: Any) -> list[FeedbackIssue]:
+
+        from modules.datagen.world.lint import free_text_fuzzy_issues
+
+        return [issue("free_text_not_fuzzy", m) for m in free_text_fuzzy_issues(spec)]
+
     def _param_fit_issues(self, spec: Any, *, main: bool) -> list[FeedbackIssue]:
 
         return (

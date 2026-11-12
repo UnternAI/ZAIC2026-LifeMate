@@ -43,13 +43,17 @@ def eval_arith(expr: str, now: str | None = None) -> str | None:
     return None if r is None else _render(r["result"])
 
 
-_DATE_WRAP = re.compile(r"\s*date\((.*)\)\s*", re.S)
-
-
 def midnight_date(value: JsonValue) -> str | None:
 
     m = _MIDNIGHT.fullmatch(value.strip()) if isinstance(value, str) else None
     return m.group(1) if m else None
+
+
+def fit_param_format(value: JsonValue | None, schema: dict) -> JsonValue | None:
+
+    if schema.get("format") == "date":
+        return midnight_date(value) or value
+    return value
 
 
 def same_value(a: JsonValue, b: JsonValue) -> bool:

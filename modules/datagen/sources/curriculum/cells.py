@@ -14,6 +14,9 @@ from modules.datagen.contracts.episodes.work import Behaviour
 History = Literal["none", "prior_task", "answer_question", "self_correction"]
 
 
+DEFAULT_NOT_FOUND_ASK_SHARE = 0.0
+
+
 @dataclass(frozen=True)
 class Cell:
     behaviour: Behaviour
@@ -23,7 +26,7 @@ class Cell:
     phenomena: frozenset[str]
     history: History
     multi_app: bool
-    ask_kind: Literal["missing_value", "ambiguous_ref"] | None = None
+    ask_kind: Literal["missing_value", "ambiguous_ref", "not_found"] | None = None
     empty_kind: Literal["no_capability", "out_of_scope"] | None = None
 
 
@@ -67,10 +70,22 @@ def _spread(rng: np.random.Generator, counts: dict[str, int]) -> list[str]:
     return [labels[i] for i in rng.permutation(len(labels))]
 
 
+def ask_kind_weights(c2: Any) -> dict[str, float]:
+
+    kinds = dict(c2.ask_kinds)
+    if "not_found" in kinds:
+        return kinds
+    scaled = {k: w * (1 - DEFAULT_NOT_FOUND_ASK_SHARE) for k, w in kinds.items()}
+    return {**scaled, "not_found": DEFAULT_NOT_FOUND_ASK_SHARE}
+
+
 def _behaviours(c2: Any) -> dict[str, float]:
     mix = dict(c2.mix)
     if c2.twins == "pair_ask":
-        mix["act_write"] = max(0.0, mix["act_write"] - mix["ask"])
+
+        total = sum(ask_kind_weights(c2).values()) or 1.0
+        twinned = 1 - ask_kind_weights(c2).get("not_found", 0.0) / total
+        mix["act_write"] = max(0.0, mix["act_write"] - mix["ask"] * twinned)
     return mix
 
 
@@ -122,7 +137,7 @@ def quota_table(cfg: Any, total: int | None = None) -> dict[Cell, int]:
     _provenance(rng, [cells[i] for i in acts], c2.provenance)
     for _ in range(beh["read_only"]):
         add("read_only", int(rng.choice([1, 2, 3], p=[0.5, 0.35, 0.15])))
-    for kind in _spread(rng, largest_remainder(c2.ask_kinds, beh["ask"])):
+    for kind in _spread(rng, largest_remainder(ask_kind_weights(c2), beh["ask"])):
         reads = (
             int(rng.choice([0, 1]))
             if kind == "missing_value"
@@ -172,7 +187,9 @@ def behaviour_counts(table: dict[Cell, int]) -> dict[str, int]:
 
 def describe(cell: Cell, phenomena: Sequence[str] | None = None) -> dict:
 
+    note = {"ask_kind_note": NOT_FOUND_NOTE} if cell.ask_kind == "not_found" else {}
     return {
+        **note,
         "behaviour": cell.behaviour,
         "reads_before_write": cell.reads_before_write,
         "writes": cell.writes,

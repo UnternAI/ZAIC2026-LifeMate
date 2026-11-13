@@ -277,6 +277,14 @@ class AskEvidence:
     empty_read: bool | None = None
 
 
+TWIN_SEED_STEP = 104_729
+
+
+def speech_seed(slot_seed: int, role: str, k: int) -> int:
+
+    return slot_seed + k + (TWIN_SEED_STEP if role == "t" else 0)
+
+
 @dataclass(frozen=True)
 class Authored:
 

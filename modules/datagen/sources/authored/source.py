@@ -188,6 +188,7 @@ class AuthoredFamiliesSource(SynthApps):
         from modules.datagen.sources.base import case_asr_gates
         from modules.datagen.sources.base import history_values_lost
         from modules.datagen.sources.base import with_speech
+        from modules.datagen.sources.synthetic.apps import speech_seed
 
         if case.public.utterance.block is None or self.speech_choice(ctx, slot, a, k) != NOISE:
             return case
@@ -199,7 +200,7 @@ class AuthoredFamiliesSource(SynthApps):
 
             if all(g.status != "fail" for g in gates.values()) and not history_values_lost(case.public, year, case.gold.calls):
                 break
-            public = with_speech(case.public, channel, slot.seed + k + REDRAW_STEP * j)
+            public = with_speech(case.public, channel, speech_seed(slot.seed, a.role, k) + REDRAW_STEP * j)
             case = dataclasses.replace(case, public=public)
         return case
 

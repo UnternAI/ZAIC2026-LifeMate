@@ -108,7 +108,10 @@ class AuthoredFamiliesSource(SynthApps):
         if len(refs) > MAX_SLOTS:
             raise PackError(f"{len(refs)} slots selected; one pack plans at most {MAX_SLOTS}")
         asr = self.pack.stage() == "asr" or "noise" in ctx.asr
-        tracks = ("text", "asr") if asr else ("text",)
+        only = getattr(self.cfg, "c2_authored_tracks", None)
+        if only == "asr" and not asr:
+            raise PackError("c2_authored_tracks=asr needs the pack's recogniser lines or a noise channel")
+        tracks = (only,) if only else ("text", "asr") if asr else ("text",)
         rows = [
             plan_row(
                 ctx,

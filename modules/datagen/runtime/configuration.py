@@ -235,6 +235,9 @@ class Config(_Cfg):
 
 
     c2_authored_distractors: str | None = None
+
+
+    c2_authored_tracks: Literal["text", "asr"] | None = None
     case_kinds: tuple[Literal["c1", "c2", "c3", "c4", "c5"], ...] | None = None
     run: RunCfg
     pins: PinsCfg
@@ -298,7 +301,7 @@ class Config(_Cfg):
 
         out = handler(self)
         if isinstance(out, dict):
-            for key in ("c2_authored_pack", "c2_authored_select", "c2_authored_distractors"):
+            for key in ("c2_authored_pack", "c2_authored_select", "c2_authored_distractors", "c2_authored_tracks"):
                 if out.get(key) is None:
                     out.pop(key, None)
         return out

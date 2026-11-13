@@ -36,9 +36,10 @@ def _rng(seed: int, family: str, slot: str) -> random.Random:
     return random.Random(int(hashlib.sha256(f"{seed}/{family}/{slot}".encode()).hexdigest()[:16], 16))
 
 
-def build(root: Path, train_jsonl: Path, train_catalog: Path, seed: int) -> dict:
+def build(root: Path, train_jsonl: Path, train_catalog: Path, seed: int, excluded: frozenset[str] = frozenset()) -> dict:
+
     counts, freq = train_shape(train_jsonl)
-    tokens = app_tokens(train_catalog)
+    tokens = {a: n for a, n in app_tokens(train_catalog).items() if a not in excluded}
     drops_path = root / "distractor_drops.json"
     drops = json.loads(drops_path.read_text(encoding="utf-8")) if drops_path.is_file() else {}
     out: dict[str, dict[str, list[str]]] = {}
@@ -139,6 +140,8 @@ def main(argv: list[str]) -> int:
     b.add_argument("--train-jsonl", required=True, type=Path)
     b.add_argument("--train-catalog", required=True, type=Path)
     b.add_argument("--seed", type=int, default=0)
+    b.add_argument("--exclude-apps", type=Path, default=Path("configs/lao_apps.txt"),
+                   help="file of train app ids that must not be installed (default: the leave-apps-out apps)")
     d = sub.add_parser("drop")
     d.add_argument("--root", required=True, type=Path)
     d.add_argument("--family", required=True)
@@ -153,8 +156,15 @@ def main(argv: list[str]) -> int:
     p.add_argument("--train-jsonl", required=True, type=Path)
     args = ap.parse_args(argv[1:])
     if args.cmd == "build":
-        doc = build(args.root, args.train_jsonl, args.train_catalog, args.seed)
-        print(json.dumps(profile(doc, args.train_jsonl), ensure_ascii=False))
+        if not args.exclude_apps.is_file():
+            print(f"{args.exclude_apps}: the list of excluded apps is required (leave-apps-out apps)", file=sys.stderr)
+            return 2
+        excluded = frozenset(args.exclude_apps.read_text(encoding="utf-8").split())
+        doc = build(args.root, args.train_jsonl, args.train_catalog, args.seed, excluded)
+        report = profile(doc, args.train_jsonl)
+        report["excluded_apps"] = len(excluded)
+        report["slots_with_an_excluded_app"] = sum(1 for slots in doc.values() for apps in slots.values() if excluded & set(apps))
+        print(json.dumps(report, ensure_ascii=False))
         return 0
     if args.cmd == "used":
         print(json.dumps({"dropped": used(args.file, args.family, args.runs)}, ensure_ascii=False))

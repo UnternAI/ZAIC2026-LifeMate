@@ -37,6 +37,9 @@ def lost_values(session: dict) -> list[tuple[int, list[str]]]:
 
     history = _obj(session.get("history") or [])
     year = reference_year((session.get("context") or {}).get("current_time"))
+
+    final = (_obj(session.get("label") or {}).get("tool_calls")) or []
+    repeated = set(stated_values(session.get("audio_text") or "", final))
     out, n = [], -1
     for i, turn in enumerate(history):
         if turn.get("role") != "user":
@@ -46,6 +49,7 @@ def lost_values(session: dict) -> list[tuple[int, list[str]]]:
         calls = after.get("tool_calls") or [] if after.get("role") == "assistant" else []
         text, block = turn.get("audio_text") or "", turn.get("asr_text")
         values = stated_values(text, calls)
+        values += [v for v in stated_values(text, final) if v not in repeated and v not in values]
         if not values or not block:
             continue
         render = make_render(parse_block(block), (), to_spoken(text))

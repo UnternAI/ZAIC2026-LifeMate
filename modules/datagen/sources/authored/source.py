@@ -197,7 +197,7 @@ class AuthoredFamiliesSource(SynthApps):
             gates = case_asr_gates(case, "asr", ctx.blobs)
 
 
-            if all(g.status != "fail" for g in gates.values()) and not history_values_lost(case.public, year):
+            if all(g.status != "fail" for g in gates.values()) and not history_values_lost(case.public, year, case.gold.calls):
                 break
             public = with_speech(case.public, channel, slot.seed + k + REDRAW_STEP * j)
             case = dataclasses.replace(case, public=public)

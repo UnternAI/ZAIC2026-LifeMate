@@ -20,15 +20,49 @@ def _located(found: list[PackIssue], path: str) -> list[PackIssue]:
 
 
 def app_lints(state: CheckState) -> list[PackIssue]:
-    return [*lints.app_issues(state.pack), *lints.link_shape_issues(state.pack)]
+    return [*lints.app_issues(state.pack), *lints.link_shape_issues(state.pack), *lints.wave_world_issues(state.pack)]
+
+
+def _wave_plan(pack, key: str):
+
+    plan = _slot_plan(pack, key)
+    return plan if isinstance(plan, tables.SlotPlan) and plan.wave else None
+
+
+def _session_results(res) -> list | None:
+
+    sessions = (getattr(res, "report", None) or {}).get("sessions") or []
+    if not sessions:
+        return None
+    s = sessions[0]
+    out = [c.get("result") for turn in s.get("history", ()) for c in turn.get("calls", ())]
+    return out + [c.get("result") for c in s.get("calls", ())]
+
+
+def _asked(res) -> tuple[str, str] | None:
+    for s in (getattr(res, "report", None) or {}).get("sessions") or ():
+        if s.get("ask"):
+            return s["ask"]["tool"], s["ask"]["param"]
+    return None
 
 
 def _slot_plan(pack, key: str):
 
     try:
-        return tables.plan_for(pack.family.table, key)
+        return tables.plan_for(pack.family.table, key, pack.family.wave)
     except (KeyError, ValueError, AttributeError):
         return key
+
+
+def wave_voice_lint(state: CheckState) -> list[PackIssue]:
+
+    pack = state.pack
+    if pack.family is None or not pack.family.wave:
+        return []
+    report = lints.wave_voice_report(pack)
+    if report["slots"]:
+        state.notes.append(lints.wave_voice_line(report))
+    return []
 
 
 def _year(current_time: str | None) -> int | None:

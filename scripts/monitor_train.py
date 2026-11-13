@@ -25,5 +25,15 @@ def finite(x) -> bool:
     return isinstance(x, (int, float)) and math.isfinite(x)
 
 
+def smooth(points: list[tuple[float, float]], k: int = 10) -> list[tuple[float, float]]:
+
+    out, buf = [], []
+    for x, y in points:
+        if finite(y):
+            buf = (buf + [y])[-k:]
+            out.append((x, sum(buf) / len(buf)))
+    return out
+
+
 if __name__ == "__main__":
     raise SystemExit(main())

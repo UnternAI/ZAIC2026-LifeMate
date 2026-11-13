@@ -6,6 +6,9 @@ import json
 import sys
 from pathlib import Path
 
+from authored_audit_chunks import audit_sha, speech_lines, tool_lines, source_binding
+from authored_audit_inputs import case_inputs
+
 ASK = "sys.ask_missing_info"
 
 
@@ -132,6 +135,8 @@ def main(argv: list[str]) -> int:
     if not items:
         print("no session in the export's split folder", file=sys.stderr)
         return 1
+    if len({it["id"] for it in items}) != len(items):
+        raise SystemExit("duplicate case ids in audit input")
     items.sort(key=lambda it: (str(_obj(it.get("_meta") or {}).get("family")), str(_obj(it.get("_meta") or {}).get("slot")), it["id"]))
 
     trained: dict[str, dict[str, dict]] = {}
@@ -140,32 +145,44 @@ def main(argv: list[str]) -> int:
         for line in path.read_text(encoding="utf-8").splitlines() if path.is_file() else ():
             if line.strip():
                 session = json.loads(line)
-                trained.setdefault(session["id"], {})[track] = session
+                per_case = trained.setdefault(session["id"], {})
+                if track in per_case:
+                    raise SystemExit("duplicate session/track in audit input")
+                per_case[track] = session
+    catalog = json.loads((export / "sft/asr/synth_catalog.json").read_text(encoding="utf-8"))
+    tools = {t["name"]: t for app in catalog.get("apps", ()) for t in app.get("tools", ())}
+    frozen = source_binding(export)
+    inputs = case_inputs(export, {it["id"] for it in items}, trained)
     out = args.out.resolve() if args.out else export / "audit"
     out.mkdir(parents=True, exist_ok=True)
     for old in out.glob("digest_*.md"):
         old.unlink()
 
-
     judged: set[str] = set()
     if args.cache and args.cache.is_file():
         rows = [json.loads(line) for line in args.cache.read_text(encoding="utf-8").splitlines() if line.strip()]
         judged = {r["sha"] for r in rows if r.get("verdict") in ("ok", "reject")}
-    sha = lambda text: hashlib.sha256(text.encode("utf-8")).hexdigest()
     texts, shas = {}, {}
     differing = 0
     for it in items:
-
-
-        first, full = digest(it, args.result_chars), digest(it, args.result_chars, history_results=True)
-        new = digest(it, args.result_chars, history_results=True, others=True)
+        text = digest(it, args.result_chars, history_results=True, others=True)
         extra = trained_block(it, trained.get(it["id"]) or {}, args.result_chars)
         if extra:
-            texts[it["id"]] = new + "\n" + extra
+            text += "\n" + extra
             differing += 1
-        else:
-            texts[it["id"]] = first if sha(first) in judged else full if sha(full) in judged else new
-        shas[it["id"]] = sha(texts[it["id"]])
+        session = (trained.get(it["id"]) or {}).get("asr")
+        if session is None:
+            raise SystemExit(f"{it['id']}: no speech session; audit input is incomplete")
+        text += "\n" + "\n".join(tool_lines(session, tools, text) + speech_lines(session))
+
+        complete = {"case": it, "trained": trained.get(it["id"]), "tools": tools, "inputs": inputs[it["id"]]}
+        identity = hashlib.sha256(json.dumps(complete, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+        text += "\ncomplete input sha256: " + identity
+        texts[it["id"]] = text
+        shas[it["id"]] = audit_sha(text)
+    if source_binding(export) != frozen:
+        raise SystemExit("audit source changed while building digest")
+    (out / "binding.json").write_text(json.dumps(frozen, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     (out / "all_cases.json").write_text(json.dumps(shas, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     total = len(items)
     items = [it for it in items if shas[it["id"]] not in judged]

@@ -6,6 +6,8 @@ import sys
 from collections import Counter
 from pathlib import Path
 
+from authored_audit_chunks import audit_sha, validate_binding
+
 
 def journal_results(path: Path) -> list[dict]:
     out = []
@@ -31,8 +33,10 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--cache", required=True, type=Path)
     ap.add_argument("--journal", nargs="*", type=Path, default=[])
     ap.add_argument("--keep-unsure", action="store_true")
+    ap.add_argument("--audit-dir", type=Path, help="external digest directory for a frozen export")
     args = ap.parse_args(argv[1:])
-    audit = args.export.resolve() / "audit"
+    audit = args.audit_dir.resolve() if args.audit_dir else args.export.resolve() / "audit"
+    validate_binding(args.export.resolve(), audit)
     shas = json.loads((audit / "all_cases.json").read_text(encoding="utf-8"))
     cache: dict[str, dict] = {}
     if args.cache.is_file():
@@ -46,6 +50,10 @@ def main(argv: list[str]) -> int:
             sha = shas.get(r["id"])
             if sha is None:
                 continue
+            if r.get("sha") != sha or r.get("verdict") not in {"ok", "reject", "unsure"}:
+                raise SystemExit(f"{r['id']}: missing/stale audit binding or invalid verdict")
+            if not isinstance(r.get("audit_text"), str) or audit_sha(r["audit_text"]) != sha:
+                raise SystemExit(f"{r['id']}: audited payload does not match binding")
             cache[sha] = {"sha": sha, "id": r["id"], "verdict": r["verdict"], "category": r.get("category") or "", "reason": r.get("reason") or ""}
             new += 1
     args.cache.parent.mkdir(parents=True, exist_ok=True)
@@ -54,9 +62,11 @@ def main(argv: list[str]) -> int:
     lines = ["# case id\tverdict\tcategory\treason"]
     for cid, sha in sorted(shas.items()):
         row = cache.get(sha)
-        verdict = row["verdict"] if row else "not_judged"
+        verdict = row["verdict"] if row and row.get("id") == cid and row.get("verdict") in {"ok", "reject", "unsure"} else "not_judged"
         counts[verdict] += 1
-        if verdict == "reject" or (verdict == "unsure" and not args.keep_unsure):
+        if verdict == "not_judged":
+            lines.append("\t".join([cid, verdict, "missing_evidence", "No verdict bound to the current audited payload and protocol"]))
+        elif verdict == "reject" or (verdict == "unsure" and not args.keep_unsure):
             lines.append("\t".join([cid, verdict, row["category"], " ".join(row["reason"].split())]))
     out = audit / "audit_exclusions.tsv"
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")

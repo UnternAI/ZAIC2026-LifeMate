@@ -69,6 +69,14 @@ def _rows(world: int, rows: str, start: int = 0) -> tuple[SlotPlan, ...]:
 ALL_TABLES: dict[str, tuple[SlotPlan, ...]] = {**SLOT_TABLES, **WAVE_TABLES}
 
 
+B3_FIRST_INDEX = 11
+
+_B3_COMMON = "same_quantity+needed_reads+required_args+optional_args+one_reference+plausible"
+
+
+TOPUP_DROP_ORDER["B3"] = tuple((B3_SCENARIOS[k],) for k in ("K6", "K4", "K3", "K2", "K5", "K1"))
+
+
 def slot_plans(table: str, wave: str | None = None, topup: str | None = None) -> tuple[SlotPlan, ...]:
 
     return SLOT_TABLES[table] + (WAVE_TABLES[wave] if wave else ()) + (TOPUP_TABLES[topup] if topup else ())

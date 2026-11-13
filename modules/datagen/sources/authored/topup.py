@@ -319,3 +319,50 @@ def voice_breaches(profile: dict, duplicates: Sequence[str], *, pooled: bool) ->
     if not pooled and profile["requests"] >= SAME_ENDING_FROM and profile["top_ending_pct"] > 100 * SAME_ENDING_MAX:
         out.append(f"{profile['top_ending_pct']:g} % of the requests end on {profile['top_ending']!r} (at most half)")
     return out
+
+
+B3_TEXT_KINDS = ("result", "free_text")
+PAIR_ROWS = 3
+B3_HESITATION_MIN = 0.5
+B3_SAME_ENDING_MAX = 1 / 3
+
+
+CODE_NAME_TOKENS = frozenset({"ma", "code", "id"})
+
+
+def code_like(name: str, description: str) -> bool:
+
+    return bool(CODE_NAME_TOKENS & set(lints._name_tokens(name))) or bool(CODE_DESCRIPTION.search(description or ""))
+
+
+def _rows_at(result: Any, path: str | None) -> list | None:
+
+    node = result
+    for part in (path or "").split("."):
+        if part.isdigit():
+            return node if isinstance(node, list) else None
+        if not isinstance(node, dict) or part not in node:
+            return None
+        node = node[part]
+    return None
+
+
+def _said_in(value: Any, phrases: Iterable[str]) -> bool:
+
+    v = norm(value)
+    return bool(v) and any(v == norm(m) or (isinstance(value, str) and len(v) >= 4 and v in norm(m)) for m in phrases)
+
+
+def b3_voice_breaches(requests: Sequence[str]) -> list[str]:
+
+    n = len(requests)
+    if not n:
+        return []
+    out = []
+    marked = sum(bool(OPENER.search(t.strip()) or PARTICLE.search(t)) for t in requests)
+    if marked < B3_HESITATION_MIN * n:
+        out.append(f"{marked} of {n} requests open with a hesitation word or hold a particle (at least half)")
+    top, top_n = Counter(last_word(t) for t in requests).most_common(1)[0]
+    if top_n > max(1, int(B3_SAME_ENDING_MAX * n + 1e-9)):
+        out.append(f"{top_n} of {n} requests end on {top!r} (at most a third)")
+    return out

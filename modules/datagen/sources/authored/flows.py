@@ -62,6 +62,9 @@ def _f(fid: str, behaviour: str, shape: str = "", **kw) -> Flow:
 _ASK = dict(ask_role="M", twin=True)
 
 
+TOPUP_FLOWS = TOPUP_FLOWS + B3_FLOWS
+
+
 def act_steps(flow: Flow) -> tuple[tuple[Step, ...], tuple[int, ...]]:
 
     if flow.twin and flow.ask_role:

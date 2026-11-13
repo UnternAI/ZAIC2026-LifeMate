@@ -50,13 +50,13 @@ def solver_hints(ctx: Any) -> tuple[str, ...]:
     return given or fallback_hints()
 
 
-def gate_inputs(cfg: Any, solver_text: str) -> dict[str, Any]:
+def gate_inputs(cfg: Any, solver_text: str, *more: str) -> dict[str, Any]:
 
     if not english_frame(cfg.gates) or "solver_hints" not in {
         f.name for f in fields(GateCtx)
     }:
         return {}
-    return {"solver_hints": (solver_text,)}
+    return {"solver_hints": (solver_text, *(m for m in more if m))}
 
 
 def _sha(text: str) -> str:

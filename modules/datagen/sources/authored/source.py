@@ -9,6 +9,7 @@ from typing import Any
 
 import modules.datagen.runtime.identity as ids
 from modules.datagen.contracts.native import canonical_hash
+from modules.datagen.sources.authored import distractors
 from modules.datagen.sources.authored.pack import ROLES
 from modules.datagen.sources.authored.pack import AuthoredPack
 from modules.datagen.sources.authored.pack import PackError
@@ -38,6 +39,8 @@ STYLE_TAG = "style:"
 ASR_TAG = "asr:"
 AUTHORED = "authored"
 NOISE = "noise"
+NOISE_REDRAWS = 8
+REDRAW_STEP = 7919
 
 
 def slot_of(source_ref: str) -> str:
@@ -63,13 +66,26 @@ class AuthoredFamiliesSource(SynthApps):
         super().__init__(cfg, cards=[])
         self.pack = loaded
         self.select: str | None = getattr(cfg, "c2_authored_select", None)
+        self.distractors: dict[str, tuple[str, ...]] = distractors.load(
+            getattr(cfg, "c2_authored_distractors", None), loaded.family.family_id
+        )
+        from modules.datagen.sources.curriculum.splits import read_id_list
+
+
+        self._excluded_apps = frozenset(a for rel in cfg.splits.exclude_apps for a in read_id_list(rel))
         self.feedback: dict[str, list[FeedbackIssue]] = {}
         self.authored: dict[str, list[Authored]] = {}
 
 
     def identity_manifest(self) -> dict:
 
-        return self.pack.identity(self.select)
+        out = self.pack.identity(self.select)
+        try:
+            slots = self.pack.slot_keys(self.select)
+        except PackError:
+            slots = None
+        bound = distractors.digest(self.distractors, slots)
+        return {**out, "distractors": bound} if bound else out
 
     def digest(self) -> str:
         return canonical_hash(self.identity_manifest())
@@ -96,7 +112,10 @@ class AuthoredFamiliesSource(SynthApps):
         if len(refs) > MAX_SLOTS:
             raise PackError(f"{len(refs)} slots selected; one pack plans at most {MAX_SLOTS}")
         asr = self.pack.stage() == "asr" or "noise" in ctx.asr
-        tracks = ("text", "asr") if asr else ("text",)
+        only = getattr(self.cfg, "c2_authored_tracks", None)
+        if only == "asr" and not asr:
+            raise PackError("c2_authored_tracks=asr needs the pack's recogniser lines or a noise channel")
+        tracks = (only,) if only else ("text", "asr") if asr else ("text",)
         rows = [
             plan_row(
                 ctx,
@@ -129,10 +148,18 @@ class AuthoredFamiliesSource(SynthApps):
 
         return cell
 
-    def installed_for(self, slot: PlanRow, fam: Family) -> list[str]:
+    def _installed(self, ctx: RunCtx, slot: PlanRow, fam: Family) -> list[str]:
 
-        app_ids = [a.spec.id for a in fam.apps]
-        return [app_ids[i] for i in ids.rng_for(slot.plan_id, "installed").permutation(len(app_ids))]
+        own = super()._installed(ctx, slot, fam)
+        key = slot_of(slot.source_ref)
+        if getattr(self.cfg, "c2_authored_distractors", None) and key not in self.distractors:
+            raise distractors.DistractorError(f"{slot.source_ref}: the distractor file has no entry for this slot")
+        extra = self.distractors.get(key, ())
+        if not extra:
+            return own
+        distractors.check(extra, ctx.rt.train_app_ids, own, slot.source_ref, excluded=self._excluded_apps)
+        merged = [*own, *extra]
+        return [merged[i] for i in ids.rng_for(slot.plan_id, "installed_all").permutation(len(merged))]
 
     def app_of(self, fam: Family, role: str) -> str:
 
@@ -152,12 +179,38 @@ class AuthoredFamiliesSource(SynthApps):
         pair: str | None,
     ) -> CaseSpec:
         case = super()._case(ctx, slot, fam, world, a, gen, k, installed, pair)
-        return dataclasses.replace(case, tags=case.tags | self.lane_tags(ctx, slot, a, k))
+        case = dataclasses.replace(case, tags=case.tags | self.lane_tags(ctx, slot, a, k))
+        return self._redraw_noise(ctx, slot, a, k, case)
+
+    def _redraw_noise(self, ctx: RunCtx, slot: PlanRow, a: Authored, k: int, case: CaseSpec) -> CaseSpec:
+
+        from modules.datagen.checks.episode.textutil import reference_year
+        from modules.datagen.sources.base import case_asr_gates
+        from modules.datagen.sources.base import history_values_lost
+        from modules.datagen.sources.base import with_speech
+        from modules.datagen.sources.synthetic.apps import speech_seed
+
+        if case.public.utterance.block is None or self.speech_choice(ctx, slot, a, k) != NOISE:
+            return case
+        channel = ctx.asr.get("noise")
+        year = reference_year(case.public.context.get("current_time"))
+        for j in range(1, NOISE_REDRAWS + 1):
+            gates = case_asr_gates(case, "asr", ctx.blobs)
+
+
+            if all(g.status != "fail" for g in gates.values()) and not history_values_lost(case.public, year, case.gold.calls):
+                break
+            public = with_speech(case.public, channel, speech_seed(slot.seed, a.role, k) + REDRAW_STEP * j)
+            case = dataclasses.replace(case, public=public)
+        return case
 
 
     def required_gates(self, case: Any, behaviour: Any) -> tuple[str, ...]:
 
         base = super().required_gates(case, behaviour)
+        if any(t.startswith(distractors.TAG) for t in getattr(case, "tags", ())):
+
+            base = (*base, "NO_DISTRACTOR_CALL")
         return (*base, "REVIEW") if getattr(self.cfg.roles, "reviewer", None) else base
 
     async def review_for(self, public: Any, track: Any, ctx: Any, accepted: Any, *, key: str) -> dict:
@@ -178,6 +231,7 @@ class AuthoredFamiliesSource(SynthApps):
         key = slot_of(slot.source_ref)
         doc, sc = self.pack.flows.get(key), self.pack.scenarios.get(key)
         tags = {f"{ASR_TAG}{self.speech_choice(ctx, slot, a, k)}"}
+        tags |= {f"{distractors.TAG}{app}" for app in self.distractors.get(key, ())}
         if doc is not None:
             tags.add(f"{FLOW_TAG}{doc.flow}")
         if sc is not None:

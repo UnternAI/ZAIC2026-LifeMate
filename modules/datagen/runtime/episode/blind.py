@@ -92,6 +92,25 @@ def _turn_message(turn: Turn, codec: ToolNameCodec) -> dict:
     return msg
 
 
+def solver_system(system: str, rules: str) -> str:
+
+    from modules.agent.v75.prompt import RULES_V2_EN2
+    from modules.agent.v75.prompt import RULES_V2US_EN2
+    from modules.agent.v75.prompt import RULES_V2US_EN2_AOD2
+    from modules.agent.v75.prompt import english_system
+
+    aod = rules == "en2_aod2"
+    if system.startswith(RULES_V2US_EN2_AOD2):
+        if not aod:
+            raise ValueError("the student view carries agree_or_dual rules but the solver rules are not en2_aod2")
+        return system
+    if not (system.startswith(RULES_V2US_EN2) or system.startswith(RULES_V2_EN2)):
+        system = english_system(system, "en2" if aod else rules)
+    if aod and system.startswith(RULES_V2US_EN2):
+        system = RULES_V2US_EN2_AOD2 + system[len(RULES_V2US_EN2) :]
+    return system
+
+
 def teacher_messages(
     capture: RoundCapture,
     prior: Sequence[Turn],
@@ -107,9 +126,7 @@ def teacher_messages(
     cur = _current_user(msgs)
     system = msgs[0]["content"]
     if system_rules:
-        from modules.agent.v75.prompt import english_system
-
-        system = english_system(system, system_rules)
+        system = solver_system(system, system_rules)
     out = [
         {
             "role": "system",

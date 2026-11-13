@@ -89,6 +89,7 @@ GATES: dict[str, EpisodeGate] = {
     "NO_EXTRA_WRITE": episode.no_extra_write_gate,
     "NO_NOOP": episode.no_noop_gate,
     "EXTRA_READS": episode.extra_reads_gate,
+    "NO_DISTRACTOR_CALL": episode.no_distractor_call_gate,
     "EXTRA_WRITE_ARGS": episode.extra_write_args_gate,
     "NO_SCHEMA_REJECT_WRITE": episode.no_schema_reject_write_gate,
     "XREF_VISIBLE": episode.xref_visible_gate,
@@ -135,6 +136,9 @@ CONDITIONAL: dict[str, tuple[tuple[str, ...], Callable[[Any, Any, GateCtx], bool
 
 
     "REVIEW": (BEHAVIOURS, lambda case, rollout, ctx: "REVIEW" in ctx.external),
+
+
+    "NO_DISTRACTOR_CALL": (BEHAVIOURS, lambda case, rollout, ctx: bool(episode.distractor_apps(case))),
 }
 
 TURN_LEVEL = frozenset(

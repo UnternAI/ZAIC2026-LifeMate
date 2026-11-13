@@ -28,6 +28,14 @@ def solver_prompt(cfg) -> str:
     return base
 
 
+def speech_prompt(cfg) -> str:
+
+    aod = getattr(cfg.asr, "speech_format", None) == "agree_or_dual_v1"
+    if aod and getattr(cfg.roles, "solver_prompt", None) == "teacher_solver_en":
+        return load_prompt("teacher_solver_en_speech_aod")
+    return ""
+
+
 def _banned_module(mod: str) -> bool:
     return any(
         mod == m or mod.startswith(m if m.endswith(".") else m + ".")

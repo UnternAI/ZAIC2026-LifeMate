@@ -109,6 +109,9 @@ def check_context(cfg: Any, out: Path, pack: AuthoredPack, notes: list[str]) -> 
     rt = CatalogRuntime()
     rt.synth_hash = cfg.gates.synth_hash
     rt.temporal_spoken = bool(cfg.gates.temporal_spoken)
+    from modules.datagen.sources.asr.base import set_speech_format
+
+    set_speech_format(cfg.asr.speech_format)
     digest = canonical_hash({"authored_check": pack.identity(cfg.c2_authored_select)})
     return CheckCtx(
         cfg=cfg,

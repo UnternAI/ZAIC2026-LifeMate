@@ -174,7 +174,9 @@ class CasesCfg(_Cfg):
 
 
 class RenderTrackCfg(_Cfg):
-    rules: Literal["v2", "v2us"]
+
+
+    rules: Literal["v2", "v2us", "v2_en2", "v2us_en2", "v2us_en2_aod2"]
     spoken: bool
     app_block: bool
     speech_tool: bool
@@ -195,6 +197,17 @@ class AsrCfg(_Cfg):
     oof_alt: str | None = None
     noise_model: str | None = None
     tts: str | None = None
+
+
+    speech_format: Literal["diff_v1", "agree_or_dual_v1"] | None = None
+
+    @model_serializer(mode="wrap")
+    def _omit_unset_speech_format(self, handler):
+
+        out = handler(self)
+        if isinstance(out, dict) and out.get("speech_format") is None:
+            out.pop("speech_format", None)
+        return out
 
 
 class ParityCfg(_Cfg):
@@ -221,6 +234,12 @@ class Config(_Cfg):
 
     c2_authored_pack: str | None = None
     c2_authored_select: str | None = None
+
+
+    c2_authored_distractors: str | None = None
+
+
+    c2_authored_tracks: Literal["text", "asr"] | None = None
     case_kinds: tuple[Literal["c1", "c2", "c3", "c4", "c5"], ...] | None = None
     run: RunCfg
     pins: PinsCfg
@@ -248,6 +267,7 @@ class Config(_Cfg):
             "c3",
             *(kind for kind in ("c4", "c5") if getattr(self.cases, kind).enabled),
         )
+
 
     @model_validator(mode="after")
     def _providers_resolve(self) -> Config:
@@ -284,7 +304,7 @@ class Config(_Cfg):
 
         out = handler(self)
         if isinstance(out, dict):
-            for key in ("c2_authored_pack", "c2_authored_select"):
+            for key in ("c2_authored_pack", "c2_authored_select", "c2_authored_distractors", "c2_authored_tracks"):
                 if out.get(key) is None:
                     out.pop(key, None)
         return out
@@ -295,12 +315,28 @@ class Config(_Cfg):
             from modules.datagen.sources.authored.pack import AuthoredPack
 
 
+            pack = AuthoredPack.load(self.c2_authored_pack, strict=False)
             value = {
                 "configuration": value,
-                "authored_pack": AuthoredPack.load(
-                    self.c2_authored_pack, strict=False
-                ).identity(self.c2_authored_select),
+                "authored_pack": pack.identity(self.c2_authored_select),
             }
+            if self.c2_authored_distractors:
+                from modules.datagen.sources.authored import distractors
+
+
+                try:
+                    slots = pack.slot_keys(self.c2_authored_select)
+                except ValueError:
+                    slots = None
+                bound = distractors.digest(
+                    distractors.load(
+                        self.c2_authored_distractors,
+                        pack.family.family_id if pack.family else "",
+                    ),
+                    slots,
+                )
+                if bound:
+                    value["authored_distractors"] = bound
         if self.c2_source == "prepared_synthetic":
             from modules.datagen.sources.prepared_synthetic import (
                 PreparedSyntheticSource,

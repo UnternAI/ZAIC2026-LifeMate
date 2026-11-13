@@ -241,6 +241,29 @@ def extra_reads_gate(case: Any, rollout: Any, ctx: GateCtx) -> GateResult:
     )
 
 
+DISTRACTOR_TAG = "distractor:"
+
+
+def distractor_apps(case: Any) -> set[str]:
+
+    return {t[len(DISTRACTOR_TAG) :] for t in getattr(case, "tags", ()) if t.startswith(DISTRACTOR_TAG)}
+
+
+def no_distractor_call_gate(case: Any, rollout: Any, ctx: GateCtx) -> GateResult:
+
+    apps = distractor_apps(case)
+    names = [c.get("name") for c in rollout.env_calls]
+    names += [t.call.get("name") for t in rollout.turns if getattr(t, "call", None)]
+    hits = sorted({str(n).split(".", 1)[0] for n in names if n} & apps)
+    return _result(
+        ctx,
+        "NO_DISTRACTOR_CALL",
+        [f"distractor_call:{a}" for a in hits],
+        _ev(case, rollout, calls=len(names), distractors=len(apps)),
+        no_distractor_call_gate,
+    )
+
+
 def _extra_args(pairs: Sequence[tuple[dict, dict]]) -> list[tuple[dict, list[str]]]:
     return [
         (p, sorted(set(p.get("arguments") or {}) - set(g.get("arguments") or {})))

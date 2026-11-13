@@ -32,6 +32,33 @@ from modules.datagen.agents.prompts.packs.visibility import (
 CHECKER_ID = "teacher_selection.v1"
 
 
+def hint_talk(reasoning: str, visible: str) -> list[str]:
+    low = (visible or "").lower()
+    return [m.group(0) for m in HINT_TALK.finditer(reasoning or "") if m.group(0).lower() not in low]
+
+
+def protocol_terms(reasoning: str, visible: str) -> list[str]:
+
+    low = (visible or "").lower()
+    out = []
+    for m in PROTOCOL.finditer(reasoning or ""):
+        term = m.group(0).lower()
+        ctx = reasoning[max(0, m.start() - 30) : m.end() + 30]
+        if term in low or term == "evidence":
+            continue
+        if term == "gold" and _GOLD_DOMAIN.search(ctx) and not _GOLD_LABEL.search(ctx):
+            continue
+        if term == "teacher" and _TEACHER_DOMAIN.search(low):
+            continue
+        out.append(term)
+    return out
+
+
+def eval_talk(reasoning: str, visible: str) -> list[str]:
+    low = (visible or "").lower()
+    return [m.group(0) for m in EVAL_TALK.finditer(reasoning or "") if m.group(0).lower() not in low]
+
+
 IDLIKE = re.compile(
     r"\b(?=[A-Za-z0-9_\-]*[A-Za-z])(?=[A-Za-z0-9_\-]*\d)[A-Za-z][A-Za-z0-9]*(?:[_\-][A-Za-z0-9]+)+\b"
     r"|\b[a-z]+\d+[a-z0-9]*\b"

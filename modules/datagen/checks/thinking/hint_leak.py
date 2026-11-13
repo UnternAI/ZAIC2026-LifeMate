@@ -78,13 +78,19 @@ def _reasoning_tokens(reasoning: str, visible: str) -> list[str]:
     return [w for w in WORD.findall(text) if len(w) > 1]
 
 
+def _visible_tokens(visible: str) -> list[str]:
+
+    text = unicodedata.normalize("NFC", visible or "").lower()
+    return [w for w in WORD.findall(text) if len(w) > 1]
+
+
 def check_hint_leak(
     reasoning: str, visible: str = "", hints: tuple[str, ...] | None = None
 ) -> HintLeakCheck:
     hints = hints if hints is not None else known_hints()
     shared = (
         _ngrams(_reasoning_tokens(reasoning, visible)) & hint_ngrams(tuple(hints))
-    ) - _ngrams(_tokens(visible))
+    ) - _ngrams(_visible_tokens(visible))
     if shared:
         sample = sorted(shared)[:3]
         return HintLeakCheck(

@@ -14,7 +14,6 @@ from modules.datagen.agents.prompts.router import route_v75pkg, v75pkg_hint, wit
 
 ROOT = Path(__file__).resolve().parents[3]
 SPEECH_RE = re.compile(r"<user_speech(?: turn=\"history\")?>\n.*?\n</user_speech>", re.S)
-RULES_NAME = "v2us_en2_aod"
 
 
 def _jl(path: Path):

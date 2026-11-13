@@ -43,6 +43,9 @@ class CandidateExportOptions(Contract):
     strict: bool = False
 
 
+    exclude_cases_file: Path | None = None
+
+
 class ParityOptions(Contract):
     ids: int | None = Field(default=None, gt=0, strict=True)
     text_rows: Path | None = None

@@ -3,9 +3,13 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import sys
 from collections import Counter
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from training_code.sft_core import file_sha256 as sha256
 
 
 def read(path: Path):
@@ -20,12 +24,31 @@ def read(path: Path):
     return rows
 
 
-def sha256(path: Path) -> str:
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
+SESSION = re.compile(r"^((?:train|public|holdout)_\d+)")
+
+
+def lineage(row) -> set:
+    out = {str(row["id"])}
+    for v in (row.get("id"), row.get("key"), row.get("source_id"), row.get("session")):
+        m = SESSION.match(str(v or ""))
+        if m:
+            out.add(m.group(1))
+    return out
+
+
+def read_ids(path: Path) -> set:
+
+    ids = set()
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            t = line.strip()
+            if not t or t.startswith("#"):
+                continue
+            if t.startswith("{"):
+                ids |= lineage(json.loads(t))
+            else:
+                ids.add(t)
+    return ids
 
 
 def mix_of(rows):
@@ -53,7 +76,8 @@ def main(argv=None):
     g = ap.add_mutually_exclusive_group()
     g.add_argument("--replay-frac", type=float, help="share of the replay file's rows, e.g. 0.5")
     g.add_argument("--replay-rows", type=int, help="about this many replay rows (whole sessions)")
-    ap.add_argument("--exclude", type=Path, nargs="*", default=[], help="dev / holdout files whose ids must not be trained")
+    ap.add_argument("--exclude", type=Path, nargs="*", default=[], help="dev / holdout sessions that must not be "
+                    "trained: SFT JSONL files or id lists (one per line, e.g. configs/holdout_0.txt)")
     ap.add_argument("--seed", type=int, default=3407)
     ap.add_argument("--out", type=Path, required=True)
     a = ap.parse_args(argv)
@@ -62,12 +86,12 @@ def main(argv=None):
     if a.replay_frac is not None and not 0 < a.replay_frac <= 1:
         sys.exit("--replay-frac must be in (0, 1]")
 
-    banned = {str(r["id"]) for p in a.exclude for r in read(p)}
+    banned = set().union(*(read_ids(p) for p in a.exclude)) if a.exclude else set()
     new = [r for p in a.new for r in read(p)]
-    leak = sorted({str(r["id"]) for r in new} & banned)
+    leak = sorted({x for r in new for x in lineage(r)} & banned)
     if leak:
-        sys.exit(f"{len(leak)} new-row ids are in --exclude files (dev / holdout), e.g. {leak[:5]}")
-    old = [r for r in read(a.replay) if str(r["id"]) not in banned] if a.replay else []
+        sys.exit(f"{len(leak)} new rows come from sessions in --exclude files (dev / holdout), e.g. {leak[:5]}")
+    old = [r for r in read(a.replay) if not lineage(r) & banned] if a.replay else []
     replay = pick_replay(old, a.replay_frac, a.replay_rows, a.seed) if old else []
     rows = new + replay
 

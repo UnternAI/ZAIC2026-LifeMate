@@ -45,5 +45,29 @@ def aod2_messages(body: dict) -> list[dict]:
     return msgs
 
 
+_TOK = None
+
+
+def _init_worker(tokenizer: str) -> None:
+    global _TOK
+    _TOK = load_template(tokenizer)
+
+
+def _render_job(job):
+
+    k, msgs, tools, call, reasoning, answer, masked, _ = job
+    try:
+        segs = render_row(_TOK, msgs, tools, call, reasoning, answer)
+    except ValueError as e:
+        return None, str(e)
+    if masked:
+        prompt, comp = segs[0][0], segs[1][0]
+        if not comp.startswith(THINK_CLOSE):
+            return None, f"FATAL masked row without an empty thinking: {k}"
+
+        segs = [[prompt, 0], [THINK_CLOSE.rstrip("\n"), 0], ["\n\n" + comp[len(THINK_CLOSE):], 1]]
+    return segs, None
+
+
 if __name__ == "__main__":
     raise SystemExit(main())

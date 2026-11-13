@@ -40,7 +40,9 @@ def cli() -> tuple[str | None, dict]:
     ap.add_argument("--source-max-share", help="stratified: caps on natural shares, e.g. synthetic=0.15")
     ap.add_argument("--samples-per-epoch", type=int, help="stratified: rows drawn per epoch (default: number of rows)")
     ap.add_argument("--max-repeat", type=float, help="stratified: max draws of one row per epoch (>= 1)")
-    ap.add_argument("--group-cap", type=int, help="stratified: max draws of one (session, step) group per epoch")
+    ap.add_argument("--group-cap", type=int, help="stratified: max draws of one (session, step) per epoch")
+    ap.add_argument("--exclude-groups", help="drop training rows whose 'group' label is listed, e.g. "
+                    "action_only,response_only (ablation: no masked rows) or reused_old")
     ap.add_argument("--loss-mode", choices=list(C.LOSS_MODES),
                     help="token_pool = stock loss (optionally --action-weight); per_part = one mean per part per row")
     ap.add_argument("--loss-weights", help="per_part shares, e.g. think=0.35,decide=0.15,name=0.15,args=0.3")
@@ -65,6 +67,14 @@ def load_data(cfg, tok, log):
         return list(zip(enc["input_ids"], enc["offset_mapping"]))
     key = f"{cfg['model']}@{cfg['revision']}"
     train = C.build_store(cfg["data"], batch, cfg["max_len"], cfg["token_cache"], key, log)
+    from collections import Counter
+    log(f"[data] rows per group: {dict(sorted(Counter(m.get('group') for m in train.meta).items(), key=str))}")
+    if cfg["exclude_groups"]:
+        keep = [i for i, m in enumerate(train.meta) if m.get("group") not in cfg["exclude_groups"]]
+        log(f"[data] exclude_groups {cfg['exclude_groups']}: {len(train)} -> {len(keep)} rows")
+        if not keep:
+            raise SystemExit("exclude_groups removed every training row")
+        train = train.subset(keep)
     evals = None
     if cfg["eval_data"]:
         evals = C.build_store(cfg["eval_data"], batch, cfg["max_len"], cfg["token_cache"], key, log)

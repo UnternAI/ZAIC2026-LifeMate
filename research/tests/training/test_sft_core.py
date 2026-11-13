@@ -126,6 +126,12 @@ def _run(out, model, cbs_kw=None, resume=None, sampler="random", **kw):
     t.configure_loss("per_part", mean_args=1.0)
     if sampler == "weighted":
         t.row_w, _ = C.row_weights(data, {"call": 0.5, "stop": 0.5}, {"synthetic": 0.3})
+    elif sampler == "replay":
+        from training_code.sft_sampler import ReplaySampler
+        for i, r in enumerate(data):
+            r["pool"] = int(i % 3 == 0)
+        t.epoch_sampler = ReplaySampler([{"id": r["id"], "source": r["source"], "behaviour": r["behaviour"],
+                                          "pool": C.POOLS[r["pool"]]} for r in data], replay_share=0.2, seed=5)
     elif sampler == "stratified":
         from training_code.sft_sampler import StratifiedSampler
         t.epoch_sampler = StratifiedSampler([{"id": r["id"], "source": r["source"], "behaviour": r["behaviour"]} for r in data],
@@ -148,3 +154,24 @@ def test_weighted_sampler_epochs_differ_and_repeat_per_epoch():
     assert e0 == e1 and list(s) != e0
     s.set_epoch(0)
     assert list(s) == e0
+
+
+def test_trainer_logs_loss_per_pool_and_evaluates_two_dev_sets(tmp_path):
+    from training_code.sft_sampler import ReplaySampler
+    data = _dataset(16)
+    for i, r in enumerate(data):
+        r["pool"] = int(i % 2)
+    args = _args(tmp_path / "checkpoints", max_steps=4, eval_strategy="steps", eval_steps=2, per_device_eval_batch_size=2)
+    t = C.make_trainer_class(transformers.Trainer)(model=tiny_model(1), args=args, train_dataset=data,
+                                                   eval_dataset={"old": _dataset(4), "new": _dataset(6)},
+                                                   data_collator=C.Collator(0))
+    t.configure_loss("per_part", mean_args=1.0)
+    t.epoch_sampler = ReplaySampler([{"id": r["id"], "source": r["source"], "behaviour": r["behaviour"],
+                                      "pool": C.POOLS[r["pool"]]} for r in data], replay_share=0.5, seed=1)
+    t.train()
+    lines = [h for h in t.state.log_history if "loss_new" in h]
+    assert lines and all("loss_replay" in h and h["loss_new"] > 0 for h in lines)
+    one = lines[0]
+    assert one["loss"] == pytest.approx((one["loss_new"] + one["loss_replay"]) / 2, abs=2e-3)
+    ev = [h for h in t.state.log_history if "eval_old_acc_action" in h]
+    assert len(ev) == 2 and any("eval_new_loss_action" in h for h in t.state.log_history)

@@ -36,7 +36,12 @@ def cli() -> tuple[str | None, dict]:
     ap.add_argument("--action-weight", type=float, help="loss weight of tokens after </think> (thinking stays 1)")
     ap.add_argument("--behaviour-target", help="e.g. call=0.70,stop=0.22,ask=0.05,no_call=0.03")
     ap.add_argument("--source-weights", help="e.g. synthetic=0.5")
-    ap.add_argument("--sampler", choices=list(C.SAMPLERS), help="random | weighted | stratified")
+    ap.add_argument("--sampler", choices=list(C.SAMPLERS), help="random | weighted | stratified | replay")
+    ap.add_argument("--replay-data", type=Path, help="sampler replay: the OLD training rows; --data holds the NEW rows. "
+                    "Every epoch = all new rows + a rotating slice of the old rows")
+    ap.add_argument("--replay-share", type=float, help="sampler replay: share of old rows in an epoch (default 0.4)")
+    ap.add_argument("--exclude-ids", help="files (comma separated) of session ids that must not be trained: id lists "
+                    "such as configs/holdout_0.txt or SFT JSONL files; rows of those sessions are dropped")
     ap.add_argument("--source-share", help="stratified: fixed shares, e.g. train_asr=0.45,hammer=0.25,...")
     ap.add_argument("--source-max-share", help="stratified: caps on natural shares, e.g. synthetic=0.15")
     ap.add_argument("--samples-per-epoch", type=int, help="stratified: rows drawn per epoch (default: number of rows)")
@@ -89,6 +94,10 @@ def load_data(cfg, tok, log):
         if not keep:
             raise SystemExit("exclude_groups removed every training row")
         train = train.subset(keep)
+    if cfg["replay_data"]:
+        return load_replay_data(cfg, train, batch, key, log)
+    if cfg["exclude_ids"]:
+        train = C.drop_lineage(train, set().union(*(C.read_ids(p) for p in cfg["exclude_ids"])), "train", log)
     evals = None
     if cfg["dev_frac"] and not cfg["eval_data"]:
         tr, dv, dev_ids = C.split_dev_sessions(train.meta, float(cfg["dev_frac"]), cfg["dev_seed"])
@@ -108,6 +117,35 @@ def load_data(cfg, tok, log):
             evals = evals.subset(sorted(random.Random(cfg["seed"]).sample(range(len(evals)), cfg["eval_max_rows"])))
             log(f"[data] dev subsampled to {len(evals)} rows (seed {cfg['seed']})")
     return train, evals
+
+
+def load_replay_data(cfg, new, batch, key, log):
+
+    from collections import Counter
+    old = C.build_store(cfg["replay_data"], batch, cfg["max_len"], cfg["token_cache"], key, log)
+    if cfg["exclude_groups"]:
+        old = old.subset([i for i, m in enumerate(old.meta) if m.get("group") not in cfg["exclude_groups"]])
+    banned = set().union(*(C.read_ids(p) for p in cfg["exclude_ids"])) if cfg["exclude_ids"] else set()
+    evals = {}
+    if cfg["eval_data"]:
+        evals["old"] = C.build_store(cfg["eval_data"], batch, cfg["max_len"], cfg["token_cache"], key, log)
+        banned |= {x for m in evals["old"].meta for x in C.lineage(m)}
+    if banned:
+        new, old = C.drop_lineage(new, banned, "new rows", log), C.drop_lineage(old, banned, "replay rows", log)
+    if cfg["dev_frac"]:
+        tr, dv, dev_ids = C.split_dev_sessions(new.meta, float(cfg["dev_frac"]), cfg["dev_seed"])
+        evals["new"], new = new.subset(dv), new.subset(tr)
+        cfg["dev_ids"] = dev_ids
+        old = C.drop_lineage(old, {x for m in evals["new"].meta for x in C.lineage(m)}, "replay rows (new dev)", log)
+    for name, ev in list(evals.items()):
+        if cfg["eval_max_rows"] and len(ev) > cfg["eval_max_rows"]:
+            import random
+            evals[name] = ev.subset(sorted(random.Random(cfg["seed"]).sample(range(len(ev)), cfg["eval_max_rows"])))
+    train = C.RowStore.concat([new, old], pools=list(C.POOLS))
+    mix = lambda st: dict(sorted(Counter(m["behaviour"] for m in st.meta).items()))
+    log(f"[data] replay mode: {len(new)} new rows {mix(new)} + {len(old)} old rows {mix(old)}; dev "
+        f"{ {k: len(v) for k, v in evals.items()} }")
+    return train, (evals or None)
 
 
 def main():
@@ -178,6 +216,13 @@ def main():
         log(f"[sampler] plan {json.dumps(mix)}")
         log(f"[sampler] epoch 0: {json.dumps(sampler.last_stats)}")
         del first
+    elif cfg["sampler"] == "replay":
+        from training_code.sft_sampler import ReplaySampler
+        sampler = ReplaySampler(train.meta, replay_share=cfg["replay_share"], seed=cfg["seed"])
+        mix = sampler.report
+        sampler.epoch_indices(0)
+        log(f"[sampler] replay {json.dumps(mix)}")
+        log(f"[sampler] epoch 0: {json.dumps(sampler.last_stats)}")
     elif cfg["sampler"] == "weighted":
         row_w, mix = C.row_weights(train, cfg["behaviour_target"], cfg["source_weights"],
                                    cfg["min_row_weight"], cfg["max_row_weight"])
@@ -207,6 +252,8 @@ def main():
         remove_unused_columns=False, dataloader_num_workers=2, train_sampling_strategy="random",
         **({"ddp_find_unused_parameters": False} if world > 1 else {}))
     select = cfg["select_by"] != "last"
+    if select and isinstance(evals, dict):
+        raise SystemExit("several dev sets (old / new): keep select_by last and choose the epoch with the agent")
     if select and not evals:
         raise SystemExit(f"--select-by {cfg['select_by']} needs dev rows: pass --eval-data or --dev-frac")
     if select and not (every or by_epoch):
@@ -241,6 +288,10 @@ def main():
     args = TrainingArguments(**{k: v for k, v in targs.items() if k in known})
 
     data_sha = C.file_sha256(cfg["data"])
+    fp_extra = {"exclude_ids_sha256": [C.file_sha256(p) for p in cfg["exclude_ids"]]}
+    if cfg["replay_data"]:
+        pools = {p: sum(1 for m in train.meta if m.get("pool") == p) for p in C.POOLS}
+        fp_extra.update(replay_sha256=C.file_sha256(cfg["replay_data"]), rows_new=pools["new"], rows_replay=pools["replay"])
     eval_sha = C.file_sha256(cfg["eval_data"]) if cfg["eval_data"] else None
     saved_fp_path = Path(resume) / "run_fingerprint.json" if resume else None
     saved = json.loads(saved_fp_path.read_text(encoding="utf-8")) if saved_fp_path and saved_fp_path.is_file() else None
@@ -254,7 +305,8 @@ def main():
             log(f"[resume] init_adapter {cfg['init_adapter']} not found here: not needed, the checkpoint has the weights")
     else:
         init_sha = None
-    fp = C.run_fingerprint(cfg, world=world, rows=len(train), data_sha=data_sha, eval_sha=eval_sha, init_sha=init_sha)
+    fp = C.run_fingerprint(cfg, world=world, rows=len(train), data_sha=data_sha, eval_sha=eval_sha, init_sha=init_sha,
+                           extra=fp_extra)
     if resume:
         if saved is not None:
             hard, soft = C.fingerprint_mismatch(saved, fp)
@@ -322,7 +374,9 @@ def main():
         "\n".join(sorted(f"{d.metadata['Name']}=={d.version}" for d in metadata.distributions())), encoding="utf-8")
     record = {"config": cfg, "config_file": config_path, "lora": lora, "behaviour_mix": mix,
               "data_sha256": data_sha, "eval_sha256": eval_sha,
-              "rows": len(train), "eval_rows": len(evals) if evals is not None else 0, "tokens": tc,
+              "rows": len(train), "tokens": tc,
+              "eval_rows": ({k: len(v) for k, v in evals.items()} if isinstance(evals, dict)
+                            else len(evals) if evals is not None else 0),
               "total_steps": total, "world": world, "init_adapter": init, "fingerprint": fp,
               "stopped_at": {"global_step": trainer.state.global_step, "epoch": trainer.state.epoch,
                              "max_steps": trainer.state.max_steps}}

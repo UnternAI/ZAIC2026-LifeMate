@@ -82,6 +82,23 @@ def _args(out, **kw):
     return transformers.TrainingArguments(**base)
 
 
+def _lora_model(seed=0):
+    peft = pytest.importorskip("peft")
+    m = tiny_model(seed)
+    return peft.get_peft_model(m, peft.LoraConfig(r=4, lora_alpha=4, lora_dropout=0.0,
+                                                  target_modules=["q_proj", "v_proj", "gate_proj", "down_proj"]))
+
+
+def _lora_trainer(tmp_path, model, logs, **kw):
+    args = _args(tmp_path / "checkpoints", max_steps=3, lr_scheduler_type="cosine", warmup_steps=1, optim="adamw_torch",
+                 learning_rate=1e-3, **kw)
+    t = C.make_trainer_class(transformers.Trainer)(
+        model=model, args=args, train_dataset=_dataset(12), data_collator=C.Collator(0),
+        callbacks=C.make_callbacks(transformers.TrainerCallback, tmp_path, lambda: True, logs.append))
+    t.configure_loss("per_part", mean_args=1.0)
+    return t
+
+
 def test_trainer_keeps_the_checkpoint_with_the_highest_accuracy(tmp_path):
     train, dev = _dataset(32), _dataset(6)
     T = C.make_trainer_class(transformers.Trainer)

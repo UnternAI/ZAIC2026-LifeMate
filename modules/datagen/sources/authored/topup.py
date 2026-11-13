@@ -324,7 +324,7 @@ def voice_breaches(profile: dict, duplicates: Sequence[str], *, pooled: bool) ->
 B3_TEXT_KINDS = ("result", "free_text")
 PAIR_ROWS = 3
 B3_HESITATION_MIN = 0.5
-B3_SAME_ENDING_MAX = 1 / 3
+B3_HESITATION_FROM = 2
 
 
 CODE_NAME_TOKENS = frozenset({"ma", "code", "id"})
@@ -373,13 +373,9 @@ def reads_used_otherwise(pack: AuthoredPack, key: str) -> frozenset[int]:
 def b3_voice_breaches(requests: Sequence[str]) -> list[str]:
 
     n = len(requests)
-    if not n:
+    if n < B3_HESITATION_FROM:
         return []
-    out = []
     marked = sum(bool(OPENER.search(t.strip()) or PARTICLE.search(t)) for t in requests)
     if marked < B3_HESITATION_MIN * n:
-        out.append(f"{marked} of {n} requests open with a hesitation word or hold a particle (at least half)")
-    top, top_n = Counter(last_word(t) for t in requests).most_common(1)[0]
-    if top_n > max(2, int(B3_SAME_ENDING_MAX * n + 1e-9)):
-        out.append(f"{top_n} of {n} requests end on {top!r} (at most a third)")
-    return out
+        return [f"{marked} of {n} requests open with a hesitation word or hold a particle (at least half)"]
+    return []

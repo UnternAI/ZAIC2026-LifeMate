@@ -62,7 +62,6 @@ def _f(fid: str, behaviour: str, shape: str = "", **kw) -> Flow:
 _ASK = dict(ask_role="M", twin=True)
 
 B3_FLOWS = B3_FREE_FLOWS + ("K1p", "K1x", "K2p", "K2x", "K3m", "K3p", "K4h", "K4p", "K5p", "K6p", "K6h", "K6x")
-TOPUP_FLOWS = TOPUP_FLOWS + B3_FLOWS
 
 
 def act_steps(flow: Flow) -> tuple[tuple[Step, ...], tuple[int, ...]]:

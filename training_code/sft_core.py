@@ -56,7 +56,7 @@ DEFAULTS = {
     "min_row_weight": 0.4, "max_row_weight": 2.0,
     "sampler": "random", "source_share": None, "source_max_share": None, "source_groups": None, "sampler_by_step": True,
     "samples_per_epoch": None, "max_repeat": 2.0, "group_cap": None, "sampler_strict": False,
-    "exclude_groups": None,
+    "exclude_groups": None, "dev_frac": None, "dev_seed": 3407,
     "eval_every_frac": None, "eval_max_rows": 400, "save_total_limit": 2, "select_by": "last",
     "resume": "no", "no_merge": False, "strict_args": True, "token_cache": None,
 }
@@ -93,6 +93,12 @@ def load_config(yaml_path: str | None, cli: dict) -> dict:
     cfg.update({k: v for k, v in cli.items() if v is not None and k in DEFAULTS})
     for k in LIST_OR_DICT:
         cfg[k] = parse_mapping(cfg[k])
+    sel = cfg["select_by"]
+    if sel != "last" and not (sel in ("loss", "loss_thinking", "loss_action") or sel.startswith(("part_", "acc_"))):
+        raise ValueError("select_by must be last, loss, loss_thinking, loss_action, part_<part> or acc_<decide|name|"
+                         f"values|action>, got {sel!r}")
+    if cfg["dev_frac"] is not None and not 0 < float(cfg["dev_frac"]) < 0.5:
+        raise ValueError("dev_frac must be in (0, 0.5)")
     eg = cfg["exclude_groups"]
     cfg["exclude_groups"] = sorted({x.strip() for x in (eg.split(",") if isinstance(eg, str) else eg or []) if x.strip()})
     if cfg["target"] not in TARGET_PRESETS:
@@ -371,6 +377,29 @@ def file_sha256(path) -> str:
         for chunk in iter(lambda: f.read(1 << 20), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def select_greater_is_better(select_by: str) -> bool:
+
+    return select_by.startswith("acc_")
+
+
+def split_dev_sessions(meta, frac: float, seed: int = 3407):
+
+    import hashlib
+    by_id = {}
+    for i, m in enumerate(meta):
+        by_id.setdefault(str(m.get("id")), []).append(i)
+    order = sorted(by_id, key=lambda s: hashlib.sha256(f"{seed}|{s}".encode()).hexdigest())
+    want, dev_ids, n = frac * len(meta), [], 0
+    for s in order:
+        if n >= want:
+            break
+        dev_ids.append(s)
+        n += len(by_id[s])
+    dev = sorted(i for s in dev_ids for i in by_id[s])
+    held = set(dev)
+    return [i for i in range(len(meta)) if i not in held], dev, sorted(dev_ids)
 
 
 def row_weights(rows, behaviour_target=None, source_weights=None, lo=0.4, hi=2.0):

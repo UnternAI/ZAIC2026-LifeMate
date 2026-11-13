@@ -23,6 +23,17 @@ PARAM = re.compile(r"<parameter=([^>\n]+)>\n.*?\n</parameter>\n", re.S)
 STOCK_CLOSING = re.compile(r"^(?:nothing|no (?:other|further|more))\b.*\bremains?\b|^all (?:parts|tasks) .*\b(?:are|is) done\b")
 STOCK_KEY = "nothing remains (stock ending)"
 
+DOUBLE_PERIOD = re.compile(r'(?<!\.)\.\.(?=", "parameters": \{)')
+
+
+def single_period(prompt: str) -> tuple[str, int]:
+
+    found = TOOLS.search(prompt)
+    if not found:
+        return prompt, 0
+    block, n = DOUBLE_PERIOD.subn(".", found.group(1))
+    return prompt[: found.start(1)] + block + prompt[found.end(1) :], n
+
 
 def schema_order(prompt: str) -> dict[str, list[str]]:
 

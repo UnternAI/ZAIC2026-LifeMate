@@ -73,14 +73,38 @@ def feeding_reads(edges: Iterable[tuple[str, str, str]], main: str | None, tool:
     return sorted(s for s, got in fed.items() if got >= set(rows))
 
 
-def _row_count(result: Any) -> int:
+def _rows_of(result: Any) -> list:
 
     if isinstance(result, dict):
         lists = [v for v in result.values() if isinstance(v, list)]
         if lists:
-            return len(lists[0])
-        return 1 if any(isinstance(v, dict) for v in result.values()) or "id" in result else 0
-    return len(result) if isinstance(result, list) else 0
+            return list(lists[0])
+        items = [v for v in result.values() if isinstance(v, dict)]
+        return items[:1] or ([result] if "id" in result else [])
+    return list(result) if isinstance(result, list) else []
+
+
+def named_row(rows: Sequence[Any], said: Iterable[Any]) -> tuple[int | None, list[list[str]]]:
+
+    names = [str(v) for v in said if str(v).strip() and not re.fullmatch(r"[\d\s.,:+-]+", str(v))]
+    held = [[v for v in names if _holds(v, [row])] for row in rows]
+    if len(rows) == 1:
+        return 0, held
+    best = max((len(h) for h in held), default=0)
+    top = [n for n, h in enumerate(held) if len(h) == best]
+    return (top[0] if best and len(top) == 1 else None), held
+
+
+def spells(text: str, digits: str) -> bool:
+
+    runs, run = [], ""
+    for tok in lints._tokens(text):
+        d = SPOKEN_DIGITS.get(tok, tok if tok.isdigit() else None)
+        if d is None:
+            runs, run = [*runs, run], ""
+        else:
+            run += d
+    return digits in [*runs, run]
 
 
 def pack_reference_kinds(pack: AuthoredPack) -> dict[tuple[str, str], set[str]]:
@@ -226,7 +250,9 @@ def turn_string_proof(state: CheckState, key: str, texts: Sequence[str], profile
     value, turns, roles = ref.literal, session.get("history", ()), [t.role for t in doc.blueprint.history]
     if ref.kind != "history" or not isinstance(value, str) or param.type != "string" or param.format or param.enum:
         return False
-    at = [j for j, t in enumerate(texts) if j < len(roles) and roles[j] == "user" and contains_term(t, value)]
+
+    said = lambda t: contains_term(_plain(t), value) or (value.isdigit() and spells(t, value))
+    at = [j for j, t in enumerate(texts) if j < len(roles) and roles[j] == "user" and said(t)]
     if len(at) != 1 or at[0] + 1 >= len(turns):
         return False
     calls = turns[at[0] + 1].get("calls", ())
@@ -240,7 +266,9 @@ def turn_string_proof(state: CheckState, key: str, texts: Sequence[str], profile
     return all(o is None or norm(o) == norm(value) for o in others)
 
 
-def turn_number_proof(state: CheckState, key: str) -> bool:
+def turn_number_proof(state: CheckState, key: str, texts: Sequence[str], profile: Any = None, now: Any = None) -> bool:
+
+    from modules.datagen.checks.episode.textutil import reference_year
 
     pack = state.pack
     doc, session = pack.flows[key], _session(state, key)
@@ -253,8 +281,10 @@ def turn_number_proof(state: CheckState, key: str) -> bool:
         return False
     history, own = _results(session)
     others = lints._field_values([*history, *own[:i]], param.name)
+    if profile is not None:
+        others += lints._profile_candidates(profile, param, param.name)
     same = all(isinstance(v, (int, float)) and not isinstance(v, bool) and float(v) == float(ref.literal) for v in others)
-    return same and lints._history_unique([t.text_en for t in doc.blueprint.history], param, ref.literal)
+    return same and lints._history_unique([_plain(t) for t in texts], param, ref.literal, reference_year(now))
 
 
 def pack_voice(pack: AuthoredPack) -> dict:

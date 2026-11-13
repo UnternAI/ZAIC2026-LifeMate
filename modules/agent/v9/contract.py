@@ -45,7 +45,7 @@ class V9Config(ReactConfig):
     sections: tuple = V9_SECTIONS
 
     @classmethod
-    def preset(cls, name: str = "v75", **overrides) -> "V9Config":
+    def preset(cls, name: str = "with_speech_verify", **overrides) -> "V9Config":
         """A named prompt + harness setting. A checkpoint must run with the preset its SFT rows were rendered with."""
         if name not in PRESETS:
             raise ValueError(f"unknown preset {name!r}; known: {', '.join(PRESETS)}")
@@ -56,7 +56,7 @@ class V9Config(ReactConfig):
         from modules.asr.rule_safety import enabled_from_env
 
         e = get_env
-        c = cls.preset(e("V9_PRESET", "v75"))
+        c = cls.preset(e("V9_PRESET", "with_speech_verify"))
         c.rules = e("V9_RULES", c.rules)
         if e("V9_SECTIONS"):
             c.sections = tuple(x.strip() for x in e("V9_SECTIONS").split(",") if x.strip())
@@ -75,6 +75,8 @@ class V9Config(ReactConfig):
 
 
 PRESETS: dict[str, dict] = {
+    "with_speech_verify": {},
+    "without_speech_verify": {"speech_placebo": False},
     "v75": {},
     "v8": {"speech_placebo": False},
 }
@@ -125,7 +127,7 @@ def render_system(item: dict, cfg: "V9Config", apps: str = "") -> str:
     return "\n\n".join(t for t in (SECTIONS[n](item, cfg, apps) for n in cfg.sections) if t)
 
 
-class V75Contract:
+class AgentContract:
     max_level = 3
 
     def __init__(self, catalog: Catalog, cfg: V9Config):
@@ -210,3 +212,6 @@ def decoder(backend, cfg: V9Config):
 
 V75Config = V9Config
 V75_SECTIONS = V9_SECTIONS
+
+
+V75Contract = AgentContract

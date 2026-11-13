@@ -26,6 +26,7 @@ from modules.datagen.sources.authored.source import slot_of
 from modules.datagen.sources.base import Rejection
 
 if TYPE_CHECKING:
+    from modules.datagen.sources.authored.lints import PublicSelectionAuthority
     from modules.datagen.contracts.episodes.work import CaseSpec
     from modules.datagen.sources.base import PlanRow
     from modules.datagen.sources.curriculum.blueprint import FeedbackIssue
@@ -98,6 +99,8 @@ class CheckState:
     slots: dict[str, SlotResult] = field(default_factory=dict)
     links: list[dict] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+
+    selection_authority: PublicSelectionAuthority | None = None
 
 
 def check_context(cfg: Any, out: Path, pack: AuthoredPack, notes: list[str]) -> CheckCtx:

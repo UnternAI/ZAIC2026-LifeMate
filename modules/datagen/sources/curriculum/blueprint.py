@@ -10,6 +10,7 @@ from typing import Literal
 from typing import Sequence
 
 from pydantic import JsonValue
+from pydantic import model_serializer
 
 from modules.datagen.contracts.native import Contract
 from modules.datagen.contracts.native import canonical_bytes
@@ -17,6 +18,7 @@ from modules.datagen.sources.curriculum.calc import calc_value
 from modules.datagen.sources.curriculum.calc import fit_param_format
 from modules.datagen.sources.curriculum.calc import same_value
 from modules.datagen.contracts.episodes.gen import BlueprintGen
+from modules.datagen.contracts.episodes.gen import PublicRowSelectionGen
 from modules.datagen.contracts.episodes.work import ASK_TOOL
 from modules.datagen.contracts.episodes.work import Behaviour
 from modules.datagen.world.scored_hash import changed_state_key
@@ -41,6 +43,7 @@ class ValueRef(Contract):
     path: str | None = None
     expr: str | None = None
     literal: JsonValue | None = None
+    public_selection: PublicRowSelectionGen | None = None
 
 
 class PlannedCall(Contract):

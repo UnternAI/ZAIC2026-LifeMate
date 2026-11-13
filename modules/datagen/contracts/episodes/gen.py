@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 from typing import Literal
+from typing import Annotated
 
 from pydantic import ConfigDict
 from pydantic import Field
 from pydantic import JsonValue
+from pydantic import StrictBool, StrictFloat, StrictInt, StrictStr
+from pydantic import model_serializer
 
 from modules.datagen.contracts.native import Contract
 
@@ -100,6 +103,37 @@ class WorldGen(Contract):
     ]
 
 
+class PublicTextSpanGen(Contract):
+
+
+    start: Annotated[StrictInt, Field(ge=0)]
+    end: Annotated[StrictInt, Field(gt=0)]
+
+
+class PublicSelectorGen(Contract):
+    field: str = Field(min_length=1)
+    value: StrictStr | StrictInt | StrictFloat | StrictBool
+    request_span: PublicTextSpanGen
+    clause_span: PublicTextSpanGen
+
+
+class PublicSelectionVariantGen(Contract):
+    request_role: str = Field(min_length=1)
+    variant_index: Annotated[StrictInt, Field(ge=0)]
+    selector_conjunction: tuple[PublicSelectorGen, ...] = Field(min_length=1)
+    source_relation_span: PublicTextSpanGen
+
+
+class PublicRowSelectionGen(Contract):
+
+
+    source_step: Annotated[StrictInt, Field(ge=0)]
+    collection_path: str = Field(min_length=1)
+    selected_row_path: str = Field(min_length=1)
+    source_field: str = Field(min_length=1)
+    variants: tuple[PublicSelectionVariantGen, ...] = Field(min_length=1)
+
+
 class ValueRefGen(Contract):
     kind: Literal[
         "utterance", "result", "calc", "free_text", "enum", "history", "context"
@@ -108,6 +142,14 @@ class ValueRefGen(Contract):
     path: str | None = None
     expr: str | None = None
     literal: JsonValue | None = None
+    public_selection: PublicRowSelectionGen | None = None
+
+    @model_serializer(mode="wrap")
+    def _legacy_dump(self, handler):
+        out = handler(self)
+        if self.public_selection is None:
+            out.pop("public_selection", None)
+        return out
 
 
 class PlannedCallGen(Contract):

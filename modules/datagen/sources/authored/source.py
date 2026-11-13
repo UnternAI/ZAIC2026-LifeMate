@@ -24,6 +24,7 @@ from modules.datagen.sources.synthetic.apps import act_twin_cell
 from modules.datagen.sources.synthetic.apps import issue
 
 if TYPE_CHECKING:
+    from modules.datagen.sources.authored.lints import PublicSelectionAuthority
     from modules.datagen.contracts.episodes.gen import RequestGen
     from modules.datagen.contracts.episodes.work import CaseSpec
     from modules.datagen.pipelines.native.runner import RunCtx
@@ -59,12 +60,16 @@ class AuthoredFamiliesSource(SynthApps):
         *,
         pack: AuthoredPack | None = None,
         strict: bool = True,
+        selection_authority: PublicSelectionAuthority | None = None,
     ):
         loaded = pack if pack is not None else AuthoredPack.load(pack_path, strict=strict)
         if loaded.family is None:
             raise PackError(f"{loaded.root}: the pack has no valid family.json")
         super().__init__(cfg, cards=[])
         self.pack = loaded
+
+
+        self.selection_authority = selection_authority
         self.select: str | None = getattr(cfg, "c2_authored_select", None)
         self.distractors: dict[str, tuple[str, ...]] = distractors.load(
             getattr(cfg, "c2_authored_distractors", None), loaded.family.family_id

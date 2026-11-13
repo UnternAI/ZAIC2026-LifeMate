@@ -11,16 +11,33 @@ from pathlib import Path
 
 OWN = 4
 
-TOKEN_ALLOWANCE = 3500
+CAP = 13500
+MARGIN = 300
+REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO))
 
 
 def _rows(path: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
-def train_shape(train_jsonl: Path) -> tuple[list[int], Counter]:
+def recipe_lists(recipe: str | Path) -> tuple[frozenset[str], frozenset[str]]:
+
+    from modules.datagen.runtime.configuration import load_config
+    from modules.datagen.sources.curriculum.splits import build_splits
+    from modules.datagen.sources.curriculum.splits import read_id_list
+
+    cfg = load_config(Path(recipe))
+    excluded = frozenset(a for rel in cfg.splits.exclude_apps for a in read_id_list(rel))
+    return frozenset(build_splits(cfg).allowed_ids), excluded
+
+
+def train_shape(train_jsonl: Path, allowed: frozenset[str] | None = None) -> tuple[list[int], Counter]:
+
     counts, freq = [], Counter()
     for r in _rows(train_jsonl):
+        if allowed is not None and r["id"] not in allowed:
+            continue
         apps = list(((r.get("context") or {}).get("installed_apps") or {}))
         counts.append(len(apps))
         freq.update(apps)
@@ -28,6 +45,7 @@ def train_shape(train_jsonl: Path) -> tuple[list[int], Counter]:
 
 
 def app_tokens(train_catalog: Path) -> dict[str, int]:
+
     doc = json.loads(train_catalog.read_text(encoding="utf-8"))
     return {a["id"]: len(json.dumps(a, ensure_ascii=False)) // 3 for a in doc["apps"] if a["id"] != "sys"}
 
@@ -36,33 +54,25 @@ def _rng(seed: int, family: str, slot: str) -> random.Random:
     return random.Random(int(hashlib.sha256(f"{seed}/{family}/{slot}".encode()).hexdigest()[:16], 16))
 
 
-def build(root: Path, train_jsonl: Path, train_catalog: Path, seed: int, excluded: frozenset[str] = frozenset()) -> dict:
+def newest_pack(root: Path, family: str) -> Path | None:
+    base = root / "packs" / family
+    versions = sorted((p for p in base.iterdir() if p.is_dir() and p.name[1:].isdigit()), key=lambda p: int(p.name[1:])) if base.is_dir() else []
+    return versions[-1] if versions else None
 
-    counts, freq = train_shape(train_jsonl)
-    tokens = {a: n for a, n in app_tokens(train_catalog).items() if a not in excluded}
-    drops_path = root / "distractor_drops.json"
-    drops = json.loads(drops_path.read_text(encoding="utf-8")) if drops_path.is_file() else {}
-    out: dict[str, dict[str, list[str]]] = {}
-    for path in sorted((root / "distractor_plan").glob("*.json")):
-        family, plan = path.stem, json.loads(path.read_text(encoding="utf-8"))
-        per_slot = {s["slot"]: set(s["unsafe"]) for s in plan["slots"]}
-        every = set().union(*per_slot.values()) if per_slot else set()
-        out[family] = {}
-        for slot in SLOTS:
 
-            unsafe = set(plan["family_unsafe"]) | per_slot.get(slot, every) | set(drops.get(family, {}).get(slot, ()))
-            pool = sorted(a for a in tokens if a not in unsafe)
-            rng = _rng(seed, family, slot)
-            want = max(0, rng.choice(counts) - OWN)
-            picked, spent = [], 0
-            while pool and len(picked) < want:
-                app = rng.choices(pool, weights=[freq[a] + 1 for a in pool])[0]
-                pool.remove(app)
-                if spent + tokens[app] <= TOKEN_ALLOWANCE:
-                    picked.append(app)
-                    spent += tokens[app]
-            out[family][slot] = picked
-    (root / "distractors.json").write_text(json.dumps(out, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+def slot_texts(pack: Path | None) -> dict[str, tuple[str, list[str]]]:
+
+    out: dict[str, tuple[str, list[str]]] = {}
+    if pack is None:
+        return out
+    for path in sorted((pack / "flows").glob("w*.json")):
+        flow = json.loads(path.read_text(encoding="utf-8"))
+        scenario = pack / "scenarios" / path.name
+        texts: list[str] = []
+        if scenario.is_file():
+            for req in json.loads(scenario.read_text(encoding="utf-8"))["requests"].values():
+                texts += [v["audio_text"] for v in req.get("variants") or ()] + list(req.get("history_texts") or ())
+        out[path.stem] = (str((flow.get("cell") or {}).get("behaviour")), texts)
     return out
 
 
@@ -123,64 +133,13 @@ def used(path: Path, family: str, runs: list[Path]) -> dict[str, list[str]]:
     return found
 
 
-def profile(doc: dict, train_jsonl: Path) -> dict:
-    counts, _ = train_shape(train_jsonl)
+def profile(doc: dict, train_jsonl: Path, allowed: frozenset[str] | None = None) -> dict:
+    counts, _ = train_shape(train_jsonl, allowed)
     ours = [OWN + len(apps) for slots in doc.values() for apps in slots.values()]
     q = lambda xs, p: sorted(xs)[min(len(xs) - 1, int(p * len(xs)))]
     shape = lambda xs: {"mean": round(statistics.fmean(xs), 1), "p10": q(xs, 0.1), "p50": q(xs, 0.5), "p90": q(xs, 0.9), "max": max(xs)}
     used = Counter(a for slots in doc.values() for apps in slots.values() for a in apps)
     return {"train": shape(counts), "set": shape(ours), "slots": len(ours), "distinct_distractors": len(used), "top": used.most_common(8)}
-
-
-def main(argv: list[str]) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    sub = ap.add_subparsers(dest="cmd", required=True)
-    b = sub.add_parser("build")
-    b.add_argument("--root", required=True, type=Path)
-    b.add_argument("--train-jsonl", required=True, type=Path)
-    b.add_argument("--train-catalog", required=True, type=Path)
-    b.add_argument("--seed", type=int, default=0)
-    b.add_argument("--exclude-apps", type=Path, default=Path("configs/lao_apps.txt"),
-                   help="file of train app ids that must not be installed (default: the leave-apps-out apps)")
-    d = sub.add_parser("drop")
-    d.add_argument("--root", required=True, type=Path)
-    d.add_argument("--family", required=True)
-    d.add_argument("--slot", required=True)
-    d.add_argument("--app", required=True)
-    u = sub.add_parser("used")
-    u.add_argument("--file", required=True, type=Path)
-    u.add_argument("--family", required=True)
-    u.add_argument("--runs", nargs="+", required=True, type=Path)
-    p = sub.add_parser("profile")
-    p.add_argument("--root", required=True, type=Path)
-    p.add_argument("--train-jsonl", required=True, type=Path)
-    args = ap.parse_args(argv[1:])
-    if args.cmd == "build":
-        if not args.exclude_apps.is_file():
-            print(f"{args.exclude_apps}: the list of excluded apps is required (leave-apps-out apps)", file=sys.stderr)
-            return 2
-        excluded = frozenset(args.exclude_apps.read_text(encoding="utf-8").split())
-        doc = build(args.root, args.train_jsonl, args.train_catalog, args.seed, excluded)
-        report = profile(doc, args.train_jsonl)
-        report["excluded_apps"] = len(excluded)
-        report["slots_with_an_excluded_app"] = sum(1 for slots in doc.values() for apps in slots.values() if excluded & set(apps))
-        print(json.dumps(report, ensure_ascii=False))
-        return 0
-    if args.cmd == "used":
-        print(json.dumps({"dropped": used(args.file, args.family, args.runs)}, ensure_ascii=False))
-        return 0
-    path = args.root / "distractors.json"
-    doc = json.loads(path.read_text(encoding="utf-8"))
-    if args.cmd == "drop":
-        apps = doc.get(args.family, {}).get(args.slot, [])
-        if args.app not in apps:
-            print(f"{args.family}.{args.slot} does not install {args.app}", file=sys.stderr)
-            return 1
-        _drop(path, doc, args.family, args.slot, [args.app])
-        print(f"dropped {args.app} from {args.family}.{args.slot}")
-        return 0
-    print(json.dumps(profile(doc, args.train_jsonl), ensure_ascii=False))
-    return 0
 
 
 if __name__ == "__main__":

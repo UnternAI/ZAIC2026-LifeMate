@@ -174,7 +174,9 @@ class CasesCfg(_Cfg):
 
 
 class RenderTrackCfg(_Cfg):
-    rules: Literal["v2", "v2us"]
+
+
+    rules: Literal["v2", "v2us", "v2_en2", "v2us_en2", "v2us_en2_aod2"]
     spoken: bool
     app_block: bool
     speech_tool: bool
@@ -265,6 +267,7 @@ class Config(_Cfg):
             "c3",
             *(kind for kind in ("c4", "c5") if getattr(self.cases, kind).enabled),
         )
+
 
     @model_validator(mode="after")
     def _providers_resolve(self) -> Config:

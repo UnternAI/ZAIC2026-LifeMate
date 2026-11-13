@@ -69,6 +69,10 @@ class AuthoredFamiliesSource(SynthApps):
         self.distractors: dict[str, tuple[str, ...]] = distractors.load(
             getattr(cfg, "c2_authored_distractors", None), loaded.family.family_id
         )
+        from modules.datagen.sources.curriculum.splits import read_id_list
+
+
+        self._excluded_apps = frozenset(a for rel in cfg.splits.exclude_apps for a in read_id_list(rel))
         self.feedback: dict[str, list[FeedbackIssue]] = {}
         self.authored: dict[str, list[Authored]] = {}
 
@@ -147,10 +151,13 @@ class AuthoredFamiliesSource(SynthApps):
     def _installed(self, ctx: RunCtx, slot: PlanRow, fam: Family) -> list[str]:
 
         own = super()._installed(ctx, slot, fam)
-        extra = self.distractors.get(slot_of(slot.source_ref), ())
+        key = slot_of(slot.source_ref)
+        if getattr(self.cfg, "c2_authored_distractors", None) and key not in self.distractors:
+            raise distractors.DistractorError(f"{slot.source_ref}: the distractor file has no entry for this slot")
+        extra = self.distractors.get(key, ())
         if not extra:
             return own
-        distractors.check(extra, ctx.rt.train_app_ids, own, slot.source_ref)
+        distractors.check(extra, ctx.rt.train_app_ids, own, slot.source_ref, excluded=self._excluded_apps)
         merged = [*own, *extra]
         return [merged[i] for i in ids.rng_for(slot.plan_id, "installed_all").permutation(len(merged))]
 
@@ -195,6 +202,9 @@ class AuthoredFamiliesSource(SynthApps):
     def required_gates(self, case: Any, behaviour: Any) -> tuple[str, ...]:
 
         base = super().required_gates(case, behaviour)
+        if any(t.startswith(distractors.TAG) for t in getattr(case, "tags", ())):
+
+            base = (*base, "NO_DISTRACTOR_CALL")
         return (*base, "REVIEW") if getattr(self.cfg.roles, "reviewer", None) else base
 
     async def review_for(self, public: Any, track: Any, ctx: Any, accepted: Any, *, key: str) -> dict:
@@ -215,6 +225,7 @@ class AuthoredFamiliesSource(SynthApps):
         key = slot_of(slot.source_ref)
         doc, sc = self.pack.flows.get(key), self.pack.scenarios.get(key)
         tags = {f"{ASR_TAG}{self.speech_choice(ctx, slot, a, k)}"}
+        tags |= {f"{distractors.TAG}{app}" for app in self.distractors.get(key, ())}
         if doc is not None:
             tags.add(f"{FLOW_TAG}{doc.flow}")
         if sc is not None:

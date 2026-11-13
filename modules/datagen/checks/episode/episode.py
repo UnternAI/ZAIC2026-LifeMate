@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Any
 from typing import Callable
 from typing import Mapping
+from typing import Sequence
 
 from common.scoring import fuzzy_keys
 from common.scoring import token_f1
@@ -240,6 +241,14 @@ def extra_reads_gate(case: Any, rollout: Any, ctx: GateCtx) -> GateResult:
     )
 
 
+def _extra_args(pairs: Sequence[tuple[dict, dict]]) -> list[tuple[dict, list[str]]]:
+    return [
+        (p, sorted(set(p.get("arguments") or {}) - set(g.get("arguments") or {})))
+        for p, g in pairs
+        if set(p.get("arguments") or {}) - set(g.get("arguments") or {})
+    ]
+
+
 def extra_write_args_gate(case: Any, rollout: Any, ctx: GateCtx) -> GateResult:
 
     view = exec_view(case, rollout, ctx)
@@ -250,12 +259,17 @@ def extra_write_args_gate(case: Any, rollout: Any, ctx: GateCtx) -> GateResult:
     reasons = []
     if enforce:
         reasons = [
-            f"extra_args:{p['name']}:{','.join(sorted(set(p.get('arguments') or {}) - set(g.get('arguments') or {})))}"
-            for p, g in pairs
-            if set(p.get("arguments") or {}) - set(g.get("arguments") or {})
+            f"extra_args:{p['name']}:{','.join(extra)}" for p, extra in _extra_args(pairs)
         ]
-    elif synth and rollout.final_hash != case.gold.final_hash:
-        reasons = ["synth_hash_mismatch"]
+    elif synth:
+        if rollout.final_hash != case.gold.final_hash:
+            reasons = ["synth_hash_mismatch"]
+        if getattr(ctx.cfg, "synth_hash", None) == "fuzzy_fields":
+            reasons += [
+                f"extra_fuzzy_args:{p['name']}:{','.join(fuzzy)}"
+                for p, extra in _extra_args(pairs)
+                if (fuzzy := [k for k in extra if k in fuzzy_keys(view.tools, p["name"])])
+            ]
     return _result(
         ctx,
         "EXTRA_WRITE_ARGS",

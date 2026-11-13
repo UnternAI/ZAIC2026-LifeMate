@@ -12,6 +12,8 @@ _ISO = r"\d{4}-\d{2}-\d{2}(?:[T ]\d{1,2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:?\d{2})?
 
 
 _BRACKET = re.compile(rf"{OPEN}([^{OPEN}{CLOSE}]*){CLOSE}\s*=\s*({_STATED})", re.I)
+
+
 _NUM = r"(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)%?"
 
 
@@ -23,9 +25,12 @@ def _libs() -> tuple[Any, Any]:
     return temporal_ir, arithmetic
 
 
-def eval_temporal(expr: str) -> str | None:
+def eval_temporal(expr: str, now: str | None = None, *, spoken: bool = False) -> str | None:
 
-    return _libs()[0].resolve(expr)
+    ir = _libs()[0]
+    if not spoken:
+        return ir.resolve(expr)
+    return ir.resolve_ctx(expr, parse_now(now))
 
 
 def _calc(expr: str, now: str | None) -> dict | None:
@@ -47,6 +52,12 @@ def midnight_date(value: JsonValue) -> str | None:
 
     m = _MIDNIGHT.fullmatch(value.strip()) if isinstance(value, str) else None
     return m.group(1) if m else None
+
+
+def calc_value_any(expr: str, now: str | None = None) -> "JsonValue | None":
+
+    value = calc_value(expr, now)
+    return value if value is not None else calc_value(expr, now, spoken=True)
 
 
 def fit_param_format(value: JsonValue | None, schema: dict) -> JsonValue | None:
@@ -72,11 +83,10 @@ def same_value(a: JsonValue, b: JsonValue) -> bool:
     return str(a).strip() == str(b).strip()
 
 
-def brackets(text: str) -> list[tuple[str, str, int]]:
+def brackets(text: str, *, spoken: bool = False) -> list[tuple[str, str, int]]:
 
-    return [
-        (m.group(1).strip(), m.group(2), m.start()) for m in _BRACKET.finditer(text)
-    ]
+    rx = _BRACKET_SPOKEN if spoken else _BRACKET
+    return [(m.group(1).strip(), m.group(2), m.start()) for m in rx.finditer(text)]
 
 
 def arith_claims(text: str) -> list[tuple[str, str, int]]:
@@ -84,5 +94,5 @@ def arith_claims(text: str) -> list[tuple[str, str, int]]:
 
     return [
         (clean(m.group("expr")), clean(m.group("res")), m.start())
-        for m in _ARITH.finditer(text)
+        for m in _ARITH.finditer(text.translate(_MINUS))
     ]

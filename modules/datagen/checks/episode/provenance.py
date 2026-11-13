@@ -19,6 +19,7 @@ from modules.datagen.checks.episode.textutil import contains_term
 from modules.datagen.checks.episode.textutil import dates_in_text
 from modules.datagen.checks.episode.textutil import has_number
 from modules.datagen.checks.episode.textutil import leaves
+from modules.datagen.checks.episode.textutil import names_option
 from modules.datagen.checks.episode.textutil import norm
 from modules.datagen.checks.episode.textutil import same_number
 from modules.datagen.checks.episode.textutil import reference_year
@@ -72,7 +73,9 @@ def visible_view(case: Any, rollout: Any, upto: int, ctx: GateCtx) -> VisibleVie
             results.append((f"r{t.round}", t.result))
     now = case.public.context.get("current_time")
     notes = [(t.round, t.note or "") for t in rollout.turns[: upto + 1]]
-    calcs = calcmod.verified_results(notes, ctx.calc or calcmod.default_api(), now)
+    calcs = calcmod.verified_results(
+        notes, ctx.calc or calcmod.default_api(), now, is_spoken=calcmod.spoken(ctx)
+    )
     return VisibleView(
         final, "\n".join(hist), tuple(results), case.public.context, calcs
     )
@@ -170,6 +173,8 @@ def _cited(
             m.group(1) in note and (t is None or t in note or t in times_in_text(note))
         )
     if _text_has(value, note, now_year):
+        return True
+    if kind == "enum" and isinstance(value, str) and names_option(note, value):
         return True
     if kind == "result":
         leaf = _leaf_field(locator)

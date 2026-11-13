@@ -9,6 +9,7 @@ from modules.datagen.contracts.episodes.work import LiveEnv
 from modules.datagen.runtime.environments import audit_guard
 from modules.datagen.world.appspec import AppSpec
 from modules.datagen.world.rename import AliasedSession, RenameMap
+from modules.datagen.world import scored_hash
 from modules.datagen.world.runtime import WorldRuntime
 from modules.datagen.world.state import WorldSpec
 
@@ -16,6 +17,13 @@ SYS_APP = "sys"
 
 
 class CatalogRuntime(WorldRuntime):
+
+
+    synth_hash: str | None = None
+
+
+    temporal_spoken: bool = False
+
 
     def _refresh(self) -> None:
         system = [app for app in self._train["apps"] if app["id"] == SYS_APP]
@@ -68,9 +76,15 @@ class CatalogRuntime(WorldRuntime):
             if app["id"] != SYS_APP
             for tool in app["tools"]
         ]
-        return self.zt.Session(
+        session = self.zt.Session(
             sid, copy.deepcopy(world.entry(installed, tools)), catalog
         )
+        if self.synth_hash != scored_hash.POLICY:
+            return session
+        free = scored_hash.free_text_by_app(
+            self._apps[name].spec for name in installed if name in self._apps
+        )
+        return scored_hash.ScoredSession(session, free, self.zt.state_hash)
 
     def alias_env(self, sample_id: str, rmap: RenameMap) -> LiveEnv:
         return AliasedSession(self.train_env(sample_id), rmap)

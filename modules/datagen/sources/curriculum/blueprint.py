@@ -19,6 +19,7 @@ from modules.datagen.sources.curriculum.calc import same_value
 from modules.datagen.contracts.episodes.gen import BlueprintGen
 from modules.datagen.contracts.episodes.work import ASK_TOOL
 from modules.datagen.contracts.episodes.work import Behaviour
+from modules.datagen.world.scored_hash import changed_state_key
 from modules.datagen.world.state import WorldSpec
 
 if TYPE_CHECKING:
@@ -183,6 +184,8 @@ def _rows(state: dict) -> dict[str, dict[str, dict[str, dict]]]:
 
 
 class _Executor:
+    spoken = False
+
     def __init__(
         self,
         rt: Runtime,
@@ -202,6 +205,8 @@ class _Executor:
         self.issues: list[FeedbackIssue] = []
         self.env = rt.synth_env("blueprint", world, self.installed)
         self.now = world.current_time
+
+        self.spoken = bool(getattr(rt, "temporal_spoken", False))
         self._history_log: list[dict] = []
 
     def issue(self, code: str, message: str, where: str | None = None) -> None:
@@ -228,7 +233,9 @@ class _Executor:
             and bp.ask is None
             and bp.empty is None
             and not writes,
-            "ask": bp.ask is not None and bp.empty is None and not writes,
+            "ask": bp.ask is not None
+            and bp.empty is None
+            and len(writes) == cell.writes,
             "empty": bp.empty is not None and bp.ask is None and not bp.calls,
         }[b]
         if not want:
@@ -240,6 +247,18 @@ class _Executor:
                 self.issue(
                     "skeleton_mismatch",
                     f"{len(writes)} writes, cell wants {cell.writes}",
+                )
+            first = writes[0] if writes else len(kinds)
+            if first != cell.reads_before_write:
+                self.issue(
+                    "skeleton_mismatch",
+                    f"{first} reads before the first write, cell wants {cell.reads_before_write}",
+                )
+        elif b == "ask" and cell.writes:
+            if len(writes) != cell.writes:
+                self.issue(
+                    "skeleton_mismatch",
+                    f"{len(writes)} writes before the ask, cell wants {cell.writes}",
                 )
             first = writes[0] if writes else len(kinds)
             if first != cell.reads_before_write:
@@ -286,7 +305,7 @@ class _Executor:
                 results.append({"ok": False, "error": v["error"]})
                 calls.append(call)
                 continue
-            before = self.env.get_state_hash()
+            before = changed_state_key(self.env)
             res = self.env.call(pc.tool, args)
             calls.append(call)
             results.append(res)
@@ -330,7 +349,7 @@ class _Executor:
                     where,
                 )
             seen.add(key)
-            if res.get("done") is False or self.env.get_state_hash() == before:
+            if res.get("done") is False or changed_state_key(self.env) == before:
                 self.issue(
                     "noop_write",
                     f"{pc.tool} changed no state: {res.get('message', 'hash unchanged')}",
@@ -464,7 +483,7 @@ class _Executor:
         if not ref.expr:
             self.issue("calc_unparsable", "a calc value needs an expr", where)
             return False, None
-        v = calc_value(ref.expr, self.now)
+        v = calc_value(ref.expr, self.now, spoken=self.spoken)
         if v is None:
             self.issue("calc_unparsable", f"cannot evaluate {ref.expr!r}", where)
             return False, None
@@ -623,7 +642,11 @@ class _Executor:
         return v if ok else None
 
     def _effects(self, entries: list, results: list[dict]) -> None:
-        claims = self.bp.expected_effect if self.cell.behaviour in ("act",) else ()
+
+        checked = self.cell.behaviour == "act" or (
+            self.cell.behaviour == "ask" and self.cell.writes > 0
+        )
+        claims = self.bp.expected_effect if checked else ()
         if self.bp.empty is not None and self.bp.empty.kind == "no_capability":
             claims = ()
         free = list(entries)
@@ -665,7 +688,7 @@ class _Executor:
 
     def _derivations(self) -> None:
         for n, d in enumerate(self.bp.derivations):
-            v = calc_value(d.expr, self.now)
+            v = calc_value(d.expr, self.now, spoken=self.spoken)
             if v is None:
                 self.issue(
                     "calc_unparsable",

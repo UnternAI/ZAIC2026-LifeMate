@@ -11,7 +11,7 @@ from common.env import load_samples, new_env
 from common.seed import set_seed
 
 
-DEFAULT_AGENT = "modules.agent.v75:V75Agent"
+DEFAULT_AGENT = "modules.agent.lifemate:LifeMateAgent"
 
 
 def load_agent(spec: str):

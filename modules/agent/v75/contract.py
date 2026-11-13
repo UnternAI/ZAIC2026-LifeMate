@@ -44,6 +44,13 @@ class V75Contract:
     max_level = 3
 
     def __init__(self, catalog: Catalog, cfg: V75Config):
+
+
+        if cfg.rules not in RULES_BY_NAME:
+            raise ValueError(f"unknown rules {cfg.rules!r}; known: {', '.join(RULES_BY_NAME)}")
+        unknown = [n for n in cfg.sections if n not in SECTIONS]
+        if unknown:
+            raise ValueError(f"unknown prompt sections {unknown}; known: {', '.join(SECTIONS)}")
         self.catalog, self.cfg = catalog, cfg
         if cfg.speech_placebo:
             catalog.with_tool(SPEECH_SPEC)

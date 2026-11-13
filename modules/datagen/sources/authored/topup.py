@@ -28,14 +28,69 @@ WRITE_ARGS = (2, 3)
 OPTIONAL_KINDS = ("utterance", "enum")
 
 
+_LOOKUP_NAME = re.compile(r"(^|_)(id|code|ref|ma)(_|$)", re.I)
+
+
 VOICE_ABSOLUTE = ("year_said_pct", "written_punct_pct")
 SAME_ENDING_MAX = 0.5
 
 
-def write_args_band(tool: Any) -> tuple[int, int, int]:
+def write_args_band(tool: Any, own: bool = False) -> tuple[int, int, int]:
 
     required = sum(bool(p.required) for p in tool.params)
-    return WRITE_ARGS[0], max(WRITE_ARGS[1], required), required
+    return WRITE_ARGS[0], max(WRITE_ARGS[1], required + own), required
+
+
+def reference_kinds(calls: Iterable[tuple[str, dict[str, str]]]) -> dict[tuple[str, str], set[str]]:
+
+    out: dict[tuple[str, str], set[str]] = {}
+    for tool, kinds in calls:
+        for name, kind in kinds.items():
+            out.setdefault((tool, name), set()).add(kind)
+    return out
+
+
+def is_lookup(name: str, description: str | None, typed: bool, kinds: Iterable[str]) -> bool:
+
+    kinds = set(kinds)
+    if typed:
+        return True
+    if kinds & set(SAID_KINDS):
+        return False
+    if "result" in kinds:
+        return True
+    return bool(_LOOKUP_TEXT.search(description or "") or _LOOKUP_NAME.search(name))
+
+
+def pack_reference_kinds(pack: AuthoredPack) -> dict[tuple[str, str], set[str]]:
+
+    calls = []
+    for key, doc in pack.flows.items():
+        if is_topup_key(key):
+            continue
+        bp = doc.blueprint
+        calls += [(c.tool, {n: r.kind for n, r in c.args.items()}) for c in [*bp.calls, *(c for t in bp.history for c in t.tool_calls)]]
+    return reference_kinds(calls)
+
+
+def ask_options(pack: AuthoredPack, rule: str) -> list[tuple[str, str, str, list[str]]]:
+
+    if "M" not in pack.apps:
+        return []
+    main, used = pack.apps["M"], pack_reference_kinds(pack)
+    fed = {(link.target_tool, link.target_param) for link in pack.links if lints._app(link.source_tool) != main.app_id}
+    out = []
+    for t in main.tools:
+        full = f"{main.app_id}.{t.name}"
+        rows = [p.name for p in t.params if p.required and is_lookup(p.name, p.description, bool(p.x_ref_collection), used.get((full, p.name), ()))]
+        for p in t.params:
+            temporal_ok = rule == "ask_other_app" and p.format in ("date", "date-time")
+            if t.kind != "write" or not p.required or p.name in rows or p.enum or p.type not in ASKABLE_TYPES or (p.format and not temporal_ok):
+                continue
+            if rule == "ask_other_app" and (full, p.name) not in fed:
+                continue
+            out.append((full, p.name, ask_class(p.name, p.type, p.format, p.description, p.minimum), rows))
+    return out
 
 
 def _session(state: CheckState, key: str) -> dict | None:

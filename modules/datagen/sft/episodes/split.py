@@ -183,5 +183,11 @@ def _merge_by_key(rows: list[dict], key: Any, what: str) -> list[dict]:
     return [out[k] for k in sorted(out)]
 
 
+def _trainer_source(meta: dict) -> str:
+
+    source = str(meta.get("source") or "unknown")
+    return "synthetic" if source.endswith("synth") else source
+
+
 def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()

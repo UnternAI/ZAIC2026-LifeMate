@@ -1,18 +1,23 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass
 from typing import Any
 
 from modules.datagen.contracts.native import GateResult
 from modules.datagen.checks.episode import GateCtx
 from modules.datagen.checks.episode import make_result
+from modules.datagen.checks.episode import tool_map
 from modules.datagen.checks.episode import unknown
 from modules.datagen.checks.episode.provenance import _text_has
+from modules.datagen.checks.episode.provenance import _year
 from modules.datagen.checks.episode.provenance import speech_texts
 from modules.datagen.checks.episode.textutil import contains_term
 from modules.datagen.checks.episode.textutil import leaves
 from modules.datagen.checks.episode.textutil import norm
+from modules.datagen.checks.episode.textutil import span_f1
+from modules.datagen.checks.episode.textutil import VI_MARKS
 
 
 _CODE_TOKEN = re.compile(r"\b[a-z]+_\d+\b|\b[a-z_]+\.[a-z_]{3,}\b")
@@ -75,7 +80,8 @@ def must_say_gate(case: Any, rollout: Any, ctx: GateCtx) -> GateResult:
     if not values:
         return unknown(ctx, name, "empty_applicable_set", must_say_gate)
     _, spoken = _texts(case, ctx)
-    reasons = [f"missing:{i}" for i, v in enumerate(values) if not _text_has(v, spoken)]
+    now_year = _year(getattr(case.public, "context", None) or {})
+    reasons = [f"missing:{i}" for i, v in enumerate(values) if not _text_has(v, spoken, now_year)]
     return make_result(
         ctx,
         name,
@@ -84,6 +90,110 @@ def must_say_gate(case: Any, rollout: Any, ctx: GateCtx) -> GateResult:
         {"case_id": case.case_id, "must_say": values, "spoken": spoken},
         must_say_gate,
     )
+
+
+GROUNDED_KINDS = ("utterance", "free_text")
+
+
+GROUNDING_F1 = 0.75
+
+
+_LETTER_WORD = re.compile(r"[^\W\d_]+")
+
+
+def is_vietnamese(text: str) -> bool:
+
+    ws = _LETTER_WORD.findall(norm(text))
+    if not ws:
+        return False
+    if any(c in _VI_ONLY for w in ws for c in w):
+        return True
+    return sum(any(c in VI_MARKS for c in w) for w in ws) / len(ws) >= 0.5
+
+
+def ungrounded_free_text(case: Any, ctx: GateCtx) -> list[dict]:
+
+    from modules.datagen.sources.asr.base import to_spoken
+
+    tools = tool_map(case.public.catalog)
+    spoken = speech_texts(case, "text", ctx)
+    texts = [t for t in spoken.values() if t] or [case.public.utterance.audio_text]
+    speech_vi = is_vietnamese(" ".join(texts))
+    out = []
+    for key, kind in case.gold.provenance.items():
+        if kind not in GROUNDED_KINDS:
+            continue
+        slot, _, arg = key.partition(".")
+        call = case.gold.calls[int(slot.removeprefix("call_"))]
+        value = (call.get("arguments") or {}).get(arg)
+        props = tools.get(call["name"], {}).get("parameters", {}).get("properties", {})
+        if props.get(arg, {}).get("x-match") != "fuzzy" or not isinstance(value, str):
+            continue
+        if is_vietnamese(value) != speech_vi:
+            continue
+        said = to_spoken(value)
+        best = max(max(span_f1(value, t), span_f1(said, t)) for t in texts)
+        if best <= GROUNDING_F1:
+            out.append(
+                {"arg": arg, "tool": call["name"], "value": value, "f1": round(best, 3)}
+            )
+    return out
+
+
+def parse_ungrounded_message(message: str) -> dict | None:
+
+    import ast
+
+    m = _UNGROUNDED_MESSAGE.match(message)
+    if m is None:
+        return None
+    try:
+        value = ast.literal_eval(m["value"])
+    except (ValueError, SyntaxError):
+        return None
+    return {"tool": m["tool"], "arg": m["arg"], "value": value, "f1": float(m["f1"])}
+
+
+def _user_texts(case: Any) -> list[str]:
+
+    texts = [case.public.utterance.audio_text] + [
+        t.get("audio_text", "") for t in case.public.history if t.get("role") == "user"
+    ]
+    return [unicodedata.normalize("NFC", t) for t in texts if t and t.strip()]
+
+
+def _phrase(value: str, flags: int = 0) -> re.Pattern:
+
+    words = r"\s+".join(map(re.escape, value.split()))
+    return re.compile(rf"(?<!\w){words}(?!\w)", flags)
+
+
+def literal_case_mismatches(case: Any) -> list[dict]:
+
+    tools = tool_map(case.public.catalog)
+    texts = _user_texts(case)
+    out = []
+    for key, kind in (case.gold.provenance or {}).items():
+        if kind not in GROUNDED_KINDS:
+            continue
+        slot, _, arg = key.partition(".")
+        call = case.gold.calls[int(slot.removeprefix("call_"))]
+        value = (call.get("arguments") or {}).get(arg)
+        props = tools.get(call["name"], {}).get("parameters", {}).get("properties", {})
+        if (
+            not isinstance(value, str)
+            or not value.strip()
+            or props.get(arg, {}).get("x-match") == "fuzzy"
+        ):
+            continue
+        value = unicodedata.normalize("NFC", value)
+        if any(_phrase(value).search(t) for t in texts):
+            continue
+        loose = _phrase(value, re.IGNORECASE)
+        said = next((m.group(0) for t in texts if (m := loose.search(t))), None)
+        if said is not None:
+            out.append({"arg": arg, "tool": call["name"], "value": value, "said": said})
+    return out
 
 
 def must_not_say_gate(case: Any, rollout: Any, ctx: GateCtx) -> GateResult:

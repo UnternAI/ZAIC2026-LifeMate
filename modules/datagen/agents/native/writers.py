@@ -68,6 +68,7 @@ class WriterCtx:
     case: str = "c2"
     sent: int = field(default=0)
     last_content: str | None = None
+    effort: str = "low"
 
     def next_key(self) -> str:
         k = f"{self.key}/{self.sent}"
@@ -161,16 +162,18 @@ async def run_author(
     *,
     max_rounds: int = 3,
     record: Callable[[AuthorRound], None] | None = None,
+    seed: AuthorRepairFeedback | None = None,
 ) -> AuthorResult:
 
     graph = build_author_graph(write, check, max_rounds=max_rounds, record=record)
     state = await graph.ainvoke(
         {
             "round": 0,
-            "feedback": AuthorRepairFeedback(),
+            "feedback": seed or AuthorRepairFeedback(),
             "out": None,
             "issues": [],
             "status": None,
+            **({"history": tuple(seed.history)} if seed is not None else {}),
         },
         config={"recursion_limit": 4 * max_rounds + 4},
     )

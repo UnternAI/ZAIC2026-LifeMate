@@ -22,12 +22,14 @@ from modules.datagen.runtime.profiles import (
     CapabilityVerifierID,
     EpisodeParameterPolicy,
     FreshnessClock,
+    QwenEpisodeParameterPolicy,
     JobParameterPolicy,
     Role,
     RoleModelProfile,
     RoleModelRegistry,
     TariffPolicy,
     TariffVerifierID,
+    STUDENT_ROLES,
 )
 
 if TYPE_CHECKING:
@@ -79,29 +81,6 @@ def reserve_native_request(ledger, packet, input_bound_factory):
         prepared_request=prepared,
     )
     return profile, prepared, receipt
-
-
-@dataclass(frozen=True)
-class NativeProfileBinding:
-
-
-    provider_name: str
-    role: Role
-    protocol: Literal["native_tool", "structured_json", "raw_text"]
-    thinking: Literal["enabled", "disabled", "not_applicable"]
-    effort: Literal["low", "high", "max"]
-    profile_id: str
-
-    def __post_init__(self):
-        object.__setattr__(self, "role", Role(self.role))
-        if (
-            not self.provider_name
-            or not self.profile_id
-            or self.protocol not in {"native_tool", "structured_json", "raw_text"}
-            or self.thinking not in {"enabled", "disabled", "not_applicable"}
-            or self.effort not in {"low", "high", "max"}
-        ):
-            raise ValueError("native profile route requires explicit supported values")
 
 
 @dataclass(frozen=True)

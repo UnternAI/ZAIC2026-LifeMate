@@ -66,6 +66,8 @@ def source_fingerprint():
                         *package.rglob("*.py"),
                         *(package / "agents/native/prompts").glob("*.md"),
                         *(package / "agents/prompts").rglob("*.md"),
+                        *(package / "agents/prompts").rglob("*.yaml"),
+                        *(package / "agents/prompts").rglob("*.yml"),
                     )
                 )
             }

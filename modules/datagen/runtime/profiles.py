@@ -183,6 +183,7 @@ class RoleModelProfile(ProfileIdentity):
     permitted_roles: Annotated[tuple[Role, ...], Field(min_length=1)]
     parameters: (
         GatewayJobParameterPolicy
+        | QwenEpisodeParameterPolicy
         | EpisodeParameterPolicy
         | JobParameterPolicy
         | ParameterPolicy
@@ -199,7 +200,7 @@ class RoleAssignment(Contract):
 
 
 class RoleModelRegistry(DigestContract):
-    schema_version: Literal["2", "native_teacher.v1"]
+    schema_version: Literal["2", "native_teacher.v1", "native_student.v1"]
     profiles: Annotated[tuple[RoleModelProfile, ...], Field(min_length=1)]
     assignments: Annotated[tuple[RoleAssignment, ...], Field(min_length=1)]
 
@@ -217,9 +218,26 @@ class RoleModelRegistry(DigestContract):
             )
         if self.schema_version == "native_teacher.v1" and (
             set(roles) & STUDENT_ROLES
-            or any(set(profile.permitted_roles) & STUDENT_ROLES for profile in self.profiles)
+            or any(
+                set(profile.permitted_roles) & STUDENT_ROLES
+                for profile in self.profiles
+            )
         ):
-            raise ValueError("native teacher registry cannot include student roles or profiles")
+            raise ValueError(
+                "native teacher registry cannot include student roles or profiles"
+            )
+        if self.schema_version == "native_student.v1" and (
+            not set(roles) <= STUDENT_ROLES
+            or any(
+                not set(profile.permitted_roles) <= STUDENT_ROLES
+                or type(profile.parameters) is not ParameterPolicy
+                or profile.adapter != Adapter.QWEN_COMPLETION
+                for profile in self.profiles
+            )
+        ):
+            raise ValueError(
+                "native student registry requires only student roles and Qwen completion profiles"
+            )
         for assignment in self.assignments:
             profile = profiles.get(assignment.profile_id)
             if profile is None or assignment.role not in profile.permitted_roles:
@@ -230,6 +248,8 @@ class RoleModelRegistry(DigestContract):
 
     def validate_native_teacher_plan(self, plan) -> None:
 
+        if self.schema_version == "native_student.v1":
+            return self._validate_native_student_plan(plan)
         if self.schema_version != "native_teacher.v1":
             return
         from modules.datagen.contracts.native_episode import NativeEpisodeRunPlan
@@ -239,8 +259,13 @@ class RoleModelRegistry(DigestContract):
         if plan.recipe.registry_hash != self.digest():
             raise ValueError("native teacher registry differs from its frozen plan")
         profiles = {profile.profile_id: profile for profile in self.profiles}
-        used = {(assignment.role, assignment.profile_id) for assignment in plan.profile_assignments}
-        defaults = {(assignment.role, assignment.profile_id) for assignment in self.assignments}
+        used = {
+            (assignment.role, assignment.profile_id)
+            for assignment in plan.profile_assignments
+        }
+        defaults = {
+            (assignment.role, assignment.profile_id) for assignment in self.assignments
+        }
         if (
             {profile_id for _, profile_id in used} != set(profiles)
             or {role for role, _ in used} != {role for role, _ in defaults}
@@ -249,11 +274,50 @@ class RoleModelRegistry(DigestContract):
                 role in STUDENT_ROLES
                 or profile_id not in profiles
                 or role not in profiles[profile_id].permitted_roles
-                or not isinstance(profiles[profile_id].parameters, EpisodeParameterPolicy)
+                or not isinstance(
+                    profiles[profile_id].parameters, EpisodeParameterPolicy
+                )
                 for role, profile_id in used
             )
         ):
-            raise ValueError("native teacher plan must use exactly its declared profiles and default teacher roles")
+            raise ValueError(
+                "native teacher plan must use exactly its declared profiles and default teacher roles"
+            )
+
+    def _validate_native_student_plan(self, plan) -> None:
+
+        from modules.datagen.contracts.native_episode import NativeEpisodeRunPlan
+
+        if not isinstance(plan, NativeEpisodeRunPlan):
+            raise ValueError("native student registry requires a NativeEpisodeRunPlan")
+        if plan.purpose != "diagnostic":
+            raise ValueError("native student registry requires diagnostic purpose")
+        if plan.recipe.registry_hash != self.digest():
+            raise ValueError("native student registry differs from its frozen plan")
+        profiles = {profile.profile_id: profile for profile in self.profiles}
+        used = {
+            (assignment.role, assignment.profile_id)
+            for assignment in plan.profile_assignments
+        }
+        defaults = {
+            (assignment.role, assignment.profile_id) for assignment in self.assignments
+        }
+        if (
+            {profile_id for _, profile_id in used} != set(profiles)
+            or {role for role, _ in used} != {role for role, _ in defaults}
+            or not defaults <= used
+            or any(
+                role not in STUDENT_ROLES
+                or profile_id not in profiles
+                or role not in profiles[profile_id].permitted_roles
+                or type(profiles[profile_id].parameters) is not ParameterPolicy
+                or profiles[profile_id].adapter != Adapter.QWEN_COMPLETION
+                for role, profile_id in used
+            )
+        ):
+            raise ValueError(
+                "native student plan must use exactly its declared profiles and default student roles"
+            )
 
     def for_role(self, role: Role | str) -> RoleModelProfile:
         role = Role(role)

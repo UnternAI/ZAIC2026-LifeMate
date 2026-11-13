@@ -59,6 +59,23 @@ def hint_ngrams(hints: tuple[str, ...]) -> frozenset:
     return frozenset(out)
 
 
+def known_hints() -> tuple[str, ...]:
+
+    import modules.datagen.agents.prompts.rules as rules
+
+    unused = set(getattr(rules, "UNUSED_HINTS", ()))
+    texts = [
+        v
+        for k, v in vars(rules).items()
+        if isinstance(v, str) and k.isupper() and len(v) > 80 and k not in unused
+    ]
+    return (
+        tuple(texts)
+        + HISTORICAL_ENGLISH_HINT_PROSE
+        + CLOSING_SENTENCES
+    )
+
+
 @dataclass(frozen=True)
 class HintLeakCheck:
     criterion_id: str
@@ -78,13 +95,19 @@ def _reasoning_tokens(reasoning: str, visible: str) -> list[str]:
     return [w for w in WORD.findall(text) if len(w) > 1]
 
 
+def _visible_tokens(visible: str) -> list[str]:
+
+    text = unicodedata.normalize("NFC", visible or "").lower()
+    return [w for w in WORD.findall(text) if len(w) > 1]
+
+
 def check_hint_leak(
     reasoning: str, visible: str = "", hints: tuple[str, ...] | None = None
 ) -> HintLeakCheck:
     hints = hints if hints is not None else known_hints()
     shared = (
         _ngrams(_reasoning_tokens(reasoning, visible)) & hint_ngrams(tuple(hints))
-    ) - _ngrams(_tokens(visible))
+    ) - _ngrams(_visible_tokens(visible))
     if shared:
         sample = sorted(shared)[:3]
         return HintLeakCheck(

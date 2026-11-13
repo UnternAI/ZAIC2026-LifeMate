@@ -15,6 +15,7 @@ import yaml
 from pydantic import BaseModel
 from pydantic import ConfigDict
 from pydantic import Field
+from pydantic import model_serializer
 from pydantic import model_validator
 
 from modules.datagen.contracts.native import Contract
@@ -86,13 +87,8 @@ class RoleCfg(_Cfg):
     frac: float | None = None
 
 
-class RolesCfg(_Cfg):
-    writer: WriterCfg
-    solver_ladder: tuple[LadderRungCfg, ...]
-    solver_max_tokens: int
-    rationale_mode: Literal["inline", "plan_then_call"]
-    critic: RoleCfg
-    audit: RoleCfg
+class PostSolveRepairCfg(_Cfg):
+    rounds: int = Field(default=1, ge=1, le=2, strict=True)
 
 
 class BudgetCfg(_Cfg):
@@ -168,12 +164,6 @@ class C5Cfg(_Cfg):
     only_greedy_fail: bool
 
 
-class C6Cfg(_Cfg):
-    asr_share: float
-    channel: Literal["noise", "cache", "tts"]
-    resolve: Literal["all", "utterance_values"]
-
-
 class CasesCfg(_Cfg):
     c1: C1Cfg
     c2: C2Cfg
@@ -181,24 +171,6 @@ class CasesCfg(_Cfg):
     c4: C4Cfg
     c5: C5Cfg
     c6: C6Cfg
-
-
-class GatesCfg(_Cfg):
-    extra_reads_allowed: int
-    reject_extra_write_args: bool
-    note_max_words: int
-    think_max_tokens: int
-    language_policy: Literal["vietnamese_with_technical_terms.v1"]
-    closing_top_max: float
-    closing_min_n: int
-    opening_top_max: float
-    neardup_train: float
-    neardup_accepted: float
-    neardup_rate_max: float
-    tvd_max: float
-    row_max_tokens: int
-    min_2read_frac_act_released: float
-    fuzzy_f1_min: float
 
 
 class RenderTrackCfg(_Cfg):
@@ -242,8 +214,13 @@ class Config(_Cfg):
         "intent_curriculum",
         "targeted_repair",
         "prepared_synthetic",
+        "authored_families",
     ] = "synthetic"
     c2_prepared_manifest: str | None = None
+
+
+    c2_authored_pack: str | None = None
+    c2_authored_select: str | None = None
     case_kinds: tuple[Literal["c1", "c2", "c3", "c4", "c5"], ...] | None = None
     run: RunCfg
     pins: PinsCfg
@@ -279,6 +256,7 @@ class Config(_Cfg):
             self.roles.critic.provider,
             self.roles.audit.provider,
             *(r.provider for r in self.roles.solver_ladder),
+            *([self.roles.reviewer.provider] if self.roles.reviewer else []),
         ]
         for name in dict.fromkeys([*used, *self.providers]):
             self.resolve_profile(name)
@@ -301,8 +279,28 @@ class Config(_Cfg):
     def resolve_profile(self, name: str) -> ProviderCfg:
         return self.providers[self.resolve_alias(name)]
 
+    @model_serializer(mode="wrap")
+    def _omit_unset_authored_pack(self, handler):
+
+        out = handler(self)
+        if isinstance(out, dict):
+            for key in ("c2_authored_pack", "c2_authored_select"):
+                if out.get(key) is None:
+                    out.pop(key, None)
+        return out
+
     def config_hash(self) -> str:
         value = self.model_dump(mode="json")
+        if self.c2_source == "authored_families":
+            from modules.datagen.sources.authored.pack import AuthoredPack
+
+
+            value = {
+                "configuration": value,
+                "authored_pack": AuthoredPack.load(
+                    self.c2_authored_pack, strict=False
+                ).identity(self.c2_authored_select),
+            }
         if self.c2_source == "prepared_synthetic":
             from modules.datagen.sources.prepared_synthetic import (
                 PreparedSyntheticSource,
@@ -385,3 +383,50 @@ class RecipeIdentity(Contract):
 
     def digest(self) -> str:
         return canonical_hash(self.model_dump(mode="json"))
+
+
+def recipe_identity(
+    cfg: Config, probe: dict[str, ProbeReport] | None = None
+) -> RecipeIdentity:
+
+    from common.env import data_root
+
+    from modules.datagen.runtime.dependencies import pins_hash
+
+    pkg = REPO / "modules" / "datagen"
+    tok = cfg.pins.tokenizer_dir
+    return RecipeIdentity(
+        config_hash=cfg.config_hash(),
+
+
+        code_hash=_tree_hash(
+            pkg,
+            "**/*.py",
+            "agents/**/*.md",
+            "agents/**/*.yaml",
+            "agents/**/*.yml",
+            "agents/**/*.json",
+        ),
+        vendor_pins_hash=pins_hash(),
+        tokenizer_hash=_file_sha(Path(tok) / "tokenizer.json") if tok else "unset",
+        zaic_tools_hash=_tree_hash(data_root() / "train" / "zaic_tools", "**/*.py"),
+        renderer_hash=cfg.pins.parity_receipt or "unset",
+        gate_hash=canonical_hash(
+            {
+                "cfg": cfg.gates.model_dump(mode="json"),
+                "code": _tree_hash(pkg, "checks/**/*.py"),
+            }
+        ),
+        exclusions_hash=canonical_hash(
+            {
+                "files": {
+                    rel: _file_sha(REPO / rel)
+                    for rel in (*cfg.splits.exclude_ids, *cfg.splits.exclude_apps)
+                },
+                "dev_synth_app_frac": cfg.splits.dev_synth_app_frac,
+            }
+        ),
+        denylist_hash=_file_sha(denylist_path(cfg)),
+        seed=cfg.run.seed,
+        served_models={name: r.served_model for name, r in (probe or {}).items()},
+    )

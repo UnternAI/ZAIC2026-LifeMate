@@ -32,6 +32,8 @@ class CurriculumSource(SynthApps):
     critic_for = staticmethod(critique_with_observations)
     spoken_literals = False
 
+    confirmed_duplicate = True
+
     def configure(self, ctx):
 
         prompt = ctx.prompts["teacher_solver"]

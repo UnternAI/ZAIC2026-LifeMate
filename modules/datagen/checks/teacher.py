@@ -22,6 +22,7 @@ import modules.datagen.checks.thinking.meta as M
 import modules.datagen.checks.thinking.step as S
 import modules.datagen.checks.thinking.temporal as T
 from modules.datagen.agents.prompts.rules import THINKING_HINTS_V8
+from modules.datagen.checks.thinking.hint_leak import CLOSING_SENTENCES
 
 from modules.datagen.agents.prompts.packs.visibility import (
     PACK_MARKER,
@@ -62,6 +63,9 @@ class TeacherSelectionReference(Contract):
     hidden_words: tuple[
         str, ...
     ] = ()
+
+
+    language_policy: Literal["vietnamese", "natural", "english"] = "vietnamese"
 
     prompt_attachment: PromptAttachment | None = (
         None
@@ -136,22 +140,6 @@ def validate_teacher_prompt(*, tools, messages, reference, live=False):
 def source_digest(raw: bytes) -> str:
 
     return canonical_hash(raw.replace(b"\r\n", b"\n"))
-
-
-def selection_checker_hash(references) -> str:
-
-    base = Path(__file__).resolve().parents[1]
-    code = {rel: source_digest((base / rel).resolve().read_bytes()) for rel in _SOURCES}
-    return canonical_hash(
-        {
-            "identity": CHECKER_ID,
-            "policy": POLICY,
-            "code": code,
-            "references": {
-                k: v.model_dump(mode="json") for k, v in sorted(references.items())
-            },
-        }
-    )
 
 
 @dataclass(frozen=True)

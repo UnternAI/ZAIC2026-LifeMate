@@ -54,6 +54,7 @@ class SolveCtx:
     before_send: BeforeSend | None = (
         None
     )
+    solver_rules: str | None = None
 
 
 async def blind_attempt(
@@ -82,6 +83,7 @@ async def blind_attempt(
         attempt_id,
         case=ctx.budget_case,
         before_send=ctx.before_send,
+        system_rules=ctx.solver_rules,
     )
     return await run_episode(
         public,

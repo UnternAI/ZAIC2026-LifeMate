@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import hashlib
+import itertools
+import re
 from dataclasses import dataclass
 from types import ModuleType
 from typing import Literal
@@ -142,29 +144,66 @@ def _lattice_contains(cols: list[list[tuple[str, ...]]], v: list[str]) -> bool:
     return False
 
 
-def survives(value: object, r: SpeechRender) -> str | None:
+_MAX_LATTICE_PATHS = 4096
+
+
+def _iso_date_hit(
+    value: str, r: SpeechRender, now_year: int | None
+) -> str | None:
+
+    from modules.datagen.checks.episode.textutil import _iso_date_patterns, norm
+
+    patterns = [re.compile(p) for p in _iso_date_patterns(value, now_year)]
+    if not patterns:
+        return None
+
+    def said(text: str) -> bool:
+        t = norm(text)
+        return any(p.search(t) for p in patterns)
+
+    if said(r.main):
+        return "main"
+    if r.alt_whisper and said(r.alt_whisper):
+        return "alt_whisper"
+    cols = _lattice(r)
+    paths = 1
+    for c in cols:
+        paths *= len(c)
+        if paths > _MAX_LATTICE_PATHS:
+            return None
+    for path in itertools.product(*cols):
+        if said(" ".join(" ".join(a) for a in path)):
+            return "diff"
+    return None
+
+
+def survives(
+    value: object, r: SpeechRender, *, now_year: int | None = None
+) -> str | None:
 
     us, tn, _ = speech_modules()
-    v = [tn.key(t) for t in tn.norm(str(value))]
-    if not v:
+    readings = []
+    for tokens in (tn.norm(str(value)), us.toks(to_spoken(str(value)))):
+        keyed = [tn.key(t) for t in tokens]
+        if keyed and keyed not in readings:
+            readings.append(keyed)
+    if not readings:
         return None
-    cols = _lattice(r)
     main = [tn.key(t) for t in us.toks(r.main)]
-    if any(main[i : i + len(v)] == v for i in range(len(main) - len(v) + 1)):
-        return "main"
     alt = [tn.key(t) for t in us.toks(r.alt_whisper)] if r.alt_whisper else []
-    if any(alt[i : i + len(v)] == v for i in range(len(alt) - len(v) + 1)):
-        return "alt_whisper"
-    return (
-        "diff"
-        if _lattice_contains(
-            [[tuple(tn.key(t) for t in a) for a in c] for c in cols], v
-        )
-        else None
-    )
+    for where, hyp in (("main", main), ("alt_whisper", alt)):
+        for v in readings:
+            if any(hyp[i : i + len(v)] == v for i in range(len(hyp) - len(v) + 1)):
+                return where
+    cols = [[tuple(tn.key(t) for t in a) for a in c] for c in _lattice(r)]
+    if any(_lattice_contains(cols, v) for v in readings):
+        return "diff"
+    return _iso_date_hit(str(value), r, now_year)
 
 
-def value_survival(values: Sequence[str], r: SpeechRender) -> GateResult:
+def value_survival(
+    values: Sequence[str], r: SpeechRender, *, now_year: int | None = None
+) -> GateResult:
 
     vals = [str(v) for v in values]
     base = dict(
@@ -177,7 +216,7 @@ def value_survival(values: Sequence[str], r: SpeechRender) -> GateResult:
         return GateResult(
             status="unknown", reason_codes=("no_values",), evidence_refs=(), **base
         )
-    where = [survives(v, r) for v in vals]
+    where = [survives(v, r, now_year=now_year) for v in vals]
     if all(where):
         return GateResult(
             status="pass",

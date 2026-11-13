@@ -1,0 +1,340 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from dataclasses import dataclass
+from dataclasses import field
+from pathlib import Path
+from typing import Literal
+
+from pydantic import Field
+from pydantic import ValidationError
+
+from modules.datagen.agents.native.writers import DomainCard
+from modules.datagen.contracts.episodes.gen import AppSpecGen
+from modules.datagen.contracts.episodes.gen import BlueprintGen
+from modules.datagen.contracts.episodes.gen import RequestGen
+from modules.datagen.contracts.episodes.gen import WorldGen
+from modules.datagen.contracts.native import Contract
+from modules.datagen.contracts.native import canonical_bytes
+from modules.datagen.contracts.native import canonical_hash
+from modules.datagen.runtime.paths import REPO
+from modules.datagen.sources.asr.authored import AsrHypsGen
+from modules.datagen.sources.curriculum.cells import Cell
+from modules.datagen.sources.prepared_synthetic import MAX_ASSET_BYTES
+from modules.datagen.sources.prepared_synthetic import PreparedAsset
+from modules.datagen.sources.prepared_synthetic import _json
+from modules.datagen.sources.prepared_synthetic import _safe_path
+from modules.datagen.world.appspec import StyleKnobs
+
+Role = Literal["M", "P1", "P2", "H"]
+Stage = Literal["apps", "flows", "scenarios", "asr"]
+TwinRole = Literal["v", "t"]
+
+WORLDS = (0, 1)
+MANIFEST = "manifest.json"
+SLOT_RE = re.compile(r"^w([01])\.b(\d)$")
+_FAMILY_ID = r"^[a-z][a-z0-9_]{2,40}$"
+
+
+class PackError(ValueError):
+    ...
+
+
+class PackIssue(Contract):
+
+
+    path: str
+    code: str
+    message: str
+
+
+class AppEntry(Contract):
+    role: Role
+    kind: DomainCard
+    style: StyleKnobs
+
+
+class FamilyDoc(Contract):
+    record_type: Literal["authored_family.v1"] = "authored_family.v1"
+    family_id: str = Field(pattern=_FAMILY_ID)
+    cluster: str
+    tier: Literal["near", "guess", "adjacent"]
+    table: Literal["A", "B"]
+    dev_synth: bool
+    apps: tuple[AppEntry, ...]
+    traps: tuple[str, ...] = ()
+
+
+class LinkDoc(Contract):
+
+
+    source_tool: str
+    source_path: str
+    target_tool: str
+    target_param: str
+    kind: Literal["id", "text", "number", "datetime", "phone"]
+
+
+class CellDoc(Contract):
+
+
+    behaviour: Literal["act", "read_only", "ask", "empty"]
+    reads_before_write: int = Field(ge=0)
+    writes: int = Field(ge=0)
+    provenance: tuple[str, ...] = ()
+    phenomena: tuple[str, ...] = ()
+    history: Literal["none", "prior_task", "answer_question", "self_correction"]
+    multi_app: bool
+    ask_kind: Literal["missing_value", "ambiguous_ref"] | None = None
+    empty_kind: Literal["no_capability", "out_of_scope"] | None = None
+
+    def to_cell(self) -> Cell:
+        return Cell(
+            behaviour=self.behaviour,
+            reads_before_write=self.reads_before_write,
+            writes=self.writes,
+            provenance=frozenset(self.provenance),
+            phenomena=frozenset(self.phenomena),
+            history=self.history,
+            multi_app=self.multi_app,
+            ask_kind=self.ask_kind,
+            empty_kind=self.empty_kind,
+        )
+
+
+class FlowDoc(Contract):
+
+
+    flow: str
+    main_role: Role = "M"
+    cell: CellDoc
+    twin: bool = False
+    blueprint: BlueprintGen
+
+
+class ScenarioDoc(Contract):
+
+
+    style: Literal["spoken", "written"]
+    requests: dict[TwinRole, RequestGen]
+
+
+class AsrRoleDoc(Contract):
+    variants: tuple[AsrHypsGen, ...]
+    history: tuple[AsrHypsGen, ...]
+
+
+class AsrDoc(Contract):
+    hyps: dict[TwinRole, AsrRoleDoc]
+
+
+class PackManifest(Contract):
+    record_type: Literal["authored_family_pack.v1"] = "authored_family_pack.v1"
+    family_id: str = Field(pattern=_FAMILY_ID)
+    stage: Stage
+    files: tuple[PreparedAsset, ...]
+
+
+def parse_slot(key: str) -> tuple[int, int]:
+    m = SLOT_RE.match(key)
+    if not m:
+        raise PackError(f"slot {key!r} is not of the form w<0|1>.b<digit>")
+    return int(m.group(1)), int(m.group(2))
+
+
+def _sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def one_of_alternatives(spec: AppSpecGen) -> AppSpecGen:
+
+    tools = []
+    for tool in spec.tools:
+        labels = [p.one_of_group for p in tool.params if p.one_of_group]
+        params = tuple(
+            p.model_copy(update={"one_of_group": f"{p.one_of_group}:{p.name}"})
+            if p.one_of_group and labels.count(p.one_of_group) > 1
+            else p
+            for p in tool.params
+        )
+        tools.append(tool.model_copy(update={"params": params}))
+    return spec.model_copy(update={"tools": tuple(tools)})
+
+
+@dataclass
+class AuthoredPack:
+
+
+    root: Path
+    family: FamilyDoc | None = None
+    apps: dict[str, AppSpecGen] = field(default_factory=dict)
+    links: tuple[LinkDoc, ...] = ()
+    worlds: dict[int, WorldGen] = field(default_factory=dict)
+    flows: dict[str, FlowDoc] = field(default_factory=dict)
+    scenarios: dict[str, ScenarioDoc] = field(default_factory=dict)
+    asr: dict[str, AsrDoc] = field(default_factory=dict)
+    digests: dict[str, str] = field(default_factory=dict)
+    manifest: PackManifest | None = None
+    issues: list[PackIssue] = field(default_factory=list)
+
+
+    @staticmethod
+    def resolve_root(path: str | Path) -> Path:
+        p = Path(path)
+        if not p.is_absolute():
+            p = REPO / p
+        return p.parent if p.name == MANIFEST else p
+
+    @classmethod
+    def load(cls, path: str | Path, *, strict: bool = True) -> AuthoredPack:
+        root = cls.resolve_root(path)
+        if not root.is_dir():
+            raise PackError(f"pack directory not found: {root}")
+        pack = cls(root=root)
+        for rel in pack._listing():
+            pack._read(rel)
+        pack._structure()
+        pack._read_manifest(strict)
+        if strict and pack.issues:
+            first = pack.issues[0]
+            raise PackError(
+                f"{len(pack.issues)} pack issue(s); first: {first.path or '<pack>'}: {first.code}: {first.message}"
+            )
+        return pack
+
+    def _issue(self, path: str, code: str, message: str) -> None:
+        self.issues.append(PackIssue(path=path, code=code, message=message))
+
+    def _listing(self) -> list[str]:
+
+        out = []
+        for p in sorted(self.root.rglob("*")):
+            rel = p.relative_to(self.root).as_posix()
+            if p.is_dir() or rel == MANIFEST:
+                continue
+            out.append(rel)
+        return out
+
+
+    def _read_manifest(self, strict: bool) -> None:
+        path = self.root / MANIFEST
+        if not path.is_file():
+            if strict:
+                self._issue(MANIFEST, "missing", "the pack is not sealed")
+            return
+        try:
+            self.manifest = PackManifest.model_validate(_json(path.read_bytes()))
+        except (ValueError, ValidationError, TypeError) as e:
+            self._issue(MANIFEST, "invalid", _short(e))
+            return
+        if not strict:
+            return
+        pinned = {a.path: a for a in self.manifest.files}
+        for rel in sorted(set(pinned) | set(self.digests)):
+            if rel not in self.digests:
+                self._issue(rel, "pinned_file_missing", "listed in the manifest, not on disk")
+            elif rel not in pinned:
+                self._issue(rel, "unpinned_file", "on disk, not in the manifest")
+            elif pinned[rel].sha256 != self.digests[rel]:
+                self._issue(rel, "sha256_mismatch", "file changed after the pack was sealed")
+        if self.family and self.manifest.family_id != self.family.family_id:
+            self._issue(MANIFEST, "family_id", "manifest names another family")
+        if STAGES.index(self.manifest.stage) > STAGES.index(self.stage() or "apps"):
+            self._issue(MANIFEST, "stage", f"manifest says {self.manifest.stage}, pack is at {self.stage()}")
+
+
+    def stage(self) -> Stage | None:
+
+        if (
+            self.family is None
+            or set(self.apps) != set(ROLES)
+            or set(self.worlds) != set(WORLDS)
+            or "links.json" not in self.digests
+        ):
+            return None
+        if not self.flows:
+            return "apps"
+        if set(self.scenarios) != set(self.flows):
+            return "flows"
+        if set(self.asr) != set(self.scenarios):
+            return "scenarios"
+        return "asr"
+
+    def app_ids(self) -> dict[str, str]:
+
+        return {role: spec.app_id for role, spec in self.apps.items()}
+
+    def slot_keys(self, select: str | None = None) -> list[str]:
+
+        keys = sorted(self.flows, key=parse_slot)
+        if not select:
+            return keys
+        tokens = [t.strip() for t in select.split(",") if t.strip()]
+        for t in tokens:
+            if t not in ("w0", "w1"):
+                parse_slot(t)
+        out = [k for k in keys if k in tokens or k.split(".")[0] in tokens]
+        if not out:
+            raise PackError(f"selector {select!r} matches no slot of the pack")
+        return out
+
+    def refs(self, select: str | None = None) -> list[str]:
+
+        if self.family is None:
+            raise PackError("pack has no family.json")
+        return [f"{self.family.family_id}.{k}" for k in self.slot_keys(select)]
+
+    def identity(self, select: str | None = None) -> dict:
+
+        return {
+            "source": "authored_families",
+            "family": self.family.family_id if self.family else None,
+            "files": len(self.digests),
+            "files_sha256": canonical_hash(sorted(self.digests.items())),
+            "select": select or None,
+        }
+
+
+    def seal(self) -> PackManifest:
+
+        stage = self.stage()
+        if self.issues or self.family is None or stage is None:
+            raise PackError("only a pack without issues, complete at some stage, can be sealed")
+        manifest = PackManifest(
+            family_id=self.family.family_id,
+            stage=stage,
+            files=tuple(
+                PreparedAsset(
+                    path=rel, sha256=sha, bytes=(self.root / rel).stat().st_size
+                )
+                for rel, sha in sorted(self.digests.items())
+            ),
+        )
+        (self.root / MANIFEST).write_bytes(
+            canonical_bytes(manifest.model_dump(mode="json")) + b"\n"
+        )
+        self.manifest = manifest
+        return manifest
+
+
+def _short(e: Exception) -> str:
+
+    if isinstance(e, ValidationError):
+        parts = [
+            f"{'.'.join(str(x) for x in err['loc'])}: {err['msg']}"
+            for err in e.errors()[:3]
+        ]
+        more = len(e.errors()) - len(parts)
+        return "; ".join(parts) + (f"; +{more} more" if more > 0 else "")
+    return str(e)[:300]
+
+
+def dump(doc: Contract | list | tuple) -> str:
+
+    if isinstance(doc, (list, tuple)):
+        value = [d.model_dump(mode="json", by_alias=True) for d in doc]
+    else:
+        value = doc.model_dump(mode="json", by_alias=True)
+    return json.dumps(value, ensure_ascii=False, indent=2) + "\n"

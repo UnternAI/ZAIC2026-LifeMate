@@ -52,7 +52,7 @@ def cli() -> tuple[str | None, dict]:
     ap.add_argument("--dev-frac", type=float, help="without --eval-data: hold out this fraction of rows as whole "
                     "sessions (every step and variant of an id) for dev, e.g. 0.05")
     ap.add_argument("--dev-seed", type=int, help="seed of the session split (default 3407)")
-    ap.add_argument("--eval-every-frac", type=float, help="evaluate and save every this fraction of the steps")
+    ap.add_argument("--eval-every-frac", help="evaluate and save every this fraction of the steps, or 'epoch'")
     ap.add_argument("--eval-max-rows", type=int)
     ap.add_argument("--save-total-limit", type=int)
     ap.add_argument("--resume", choices=["no", "auto"])
@@ -173,8 +173,11 @@ def main():
     per_update = cfg["batch_size"] * cfg["grad_accum"] * world
     per_epoch = len(sampler) if sampler is not None else len(train)
     total = cfg["max_steps"] if cfg["max_steps"] > 0 else int(per_epoch / per_update * cfg["epochs"])
-    every = max(1, int(total * cfg["eval_every_frac"])) if (cfg["eval_every_frac"] and evals) else None
-    log(f"[run] world={world} rows per update={per_update} total steps~{total} eval/save every {every}")
+    by_epoch = cfg["eval_every_frac"] == "epoch"
+    every = (max(1, int(total * cfg["eval_every_frac"])) if (cfg["eval_every_frac"] and evals and not by_epoch)
+             else None)
+    log(f"[run] world={world} rows per update={per_update} total steps~{total} eval/save every "
+        f"{'epoch' if by_epoch else every}")
 
     targs = dict(
         output_dir=str(out / "checkpoints"), per_device_train_batch_size=cfg["batch_size"],
@@ -188,14 +191,16 @@ def main():
     select = cfg["select_by"] != "last"
     if select and not evals:
         raise SystemExit(f"--select-by {cfg['select_by']} needs dev rows: pass --eval-data or --dev-frac")
-    if select and not every:
+    if select and not (every or by_epoch):
         raise SystemExit("--select-by needs --eval-every-frac (evaluate and save on the same steps)")
-    if every and not select:
-        targs.update(eval_strategy="steps", eval_steps=every, save_strategy="steps", save_steps=every,
-                     save_total_limit=cfg["save_total_limit"])
-    elif every:
-        targs.update(eval_strategy="steps", eval_steps=every, save_strategy="steps", save_steps=every,
-                     save_total_limit=cfg["save_total_limit"], load_best_model_at_end=True,
+    sched = (dict(eval_strategy="epoch", save_strategy="epoch") if by_epoch else
+             dict(eval_strategy="steps", eval_steps=every, save_strategy="steps", save_steps=every))
+    if by_epoch and not evals:
+        sched = dict(eval_strategy="no", save_strategy="epoch")
+    if (every or by_epoch) and not select:
+        targs.update(**sched, save_total_limit=cfg["save_total_limit"])
+    elif every or by_epoch:
+        targs.update(**sched, save_total_limit=cfg["save_total_limit"], load_best_model_at_end=True,
                      metric_for_best_model=cfg["select_by"],
                      greater_is_better=C.select_greater_is_better(cfg["select_by"]))
         log(f"[run] keep the checkpoint with the {'highest' if C.select_greater_is_better(cfg['select_by']) else 'lowest'}"
@@ -232,7 +237,7 @@ def main():
     if not trainer.is_world_process_zero():
         return
 
-    best_dir = out / ("lora_best" if (every and select) else "lora")
+    best_dir = out / ("lora_best" if ((every or by_epoch) and select) else "lora")
     model.save_pretrained(str(best_dir))
     processor.save_pretrained(str(best_dir))
     best = {"best_checkpoint": trainer.state.best_model_checkpoint, "best_metric": trainer.state.best_metric,
@@ -251,7 +256,8 @@ def main():
               "rows": len(train), "eval_rows": len(evals) if evals is not None else 0, "tokens": tc,
               "total_steps": total, "world": world}
     (out / "train_args.json").write_text(json.dumps(record, indent=1, default=str), encoding="utf-8")
-    log(f"[done] LoRA -> {best_dir}" + (f" | last -> {out / 'lora_last'}" if (every and select) else ""))
+    log(f"[done] LoRA -> {best_dir}" + (f" | last -> {out / 'lora_last'}" if ((every or by_epoch) and select) else "")
+        + f" | checkpoints -> {out / 'checkpoints'}")
 
 
 if __name__ == "__main__":

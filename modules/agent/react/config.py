@@ -1,4 +1,4 @@
-"""Engine limits and decoding knobs. Contract-specific settings extend this class (see modules.agent.v75.contract)."""
+"""Engine limits and decoding knobs. Contract-specific settings extend this class (see modules.agent.v9.contract)."""
 from __future__ import annotations
 
 import os
@@ -26,9 +26,11 @@ class ReactConfig:
     def max_new_tokens(self) -> int:
         return self.think_budget + self.action_budget if self.think_budget else self.action_budget
 
-    def apply_env(self, prefix: str = "V75_") -> "ReactConfig":
+    def apply_env(self, prefix: str = "V9_") -> "ReactConfig":
         """Override limits from `<prefix><FIELD>` environment variables (unset = keep)."""
-        e = os.environ.get
+        from modules.agent.v9.env import get_env
+
+        e = get_env if prefix in ("V9_", "V75_") else os.environ.get
         if e(prefix + "LOOP_DETECT") is not None:
             v = e(prefix + "LOOP_DETECT", "")
             self.loop_detect = None if v in ("", "off") else tuple(int(x) for x in v.split(","))

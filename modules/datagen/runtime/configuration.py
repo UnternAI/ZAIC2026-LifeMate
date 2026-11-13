@@ -176,7 +176,7 @@ class CasesCfg(_Cfg):
 class RenderTrackCfg(_Cfg):
 
 
-    rules: Literal["v2", "v2us", "v2_en2", "v2us_en2", "v2us_en2_aod2"]
+    rules: Literal["v2", "v2us", "v2_en2", "v2us_en2", "v2us_en2_aod2", "v2_en2_onecall_v1"]
     spoken: bool
     app_block: bool
     speech_tool: bool

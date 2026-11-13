@@ -33,6 +33,7 @@ _LOOKUP_NAME = re.compile(r"(^|_)(id|code|ref|ma)(_|$)", re.I)
 
 VOICE_ABSOLUTE = ("year_said_pct", "written_punct_pct")
 SAME_ENDING_MAX = 0.5
+SAME_ENDING_FROM = 3
 
 
 def write_args_band(tool: Any, own: bool = False) -> tuple[int, int, int]:
@@ -60,6 +61,25 @@ def is_lookup(name: str, description: str | None, typed: bool, kinds: Iterable[s
     if "result" in kinds:
         return True
     return bool(_LOOKUP_TEXT.search(description or "") or _LOOKUP_NAME.search(name))
+
+
+def feeding_reads(edges: Iterable[tuple[str, str, str]], main: str | None, tool: str, rows: Sequence[str]) -> list[str]:
+
+    fed: dict[str, set[str]] = {}
+    for source, target, param in edges:
+        if target == tool and param in rows and main and source.startswith(main + "."):
+            fed.setdefault(source, set()).add(param)
+    return sorted(s for s, got in fed.items() if got >= set(rows))
+
+
+def _row_count(result: Any) -> int:
+
+    if isinstance(result, dict):
+        lists = [v for v in result.values() if isinstance(v, list)]
+        if lists:
+            return len(lists[0])
+        return 1 if any(isinstance(v, dict) for v in result.values()) or "id" in result else 0
+    return len(result) if isinstance(result, list) else 0
 
 
 def pack_reference_kinds(pack: AuthoredPack) -> dict[tuple[str, str], set[str]]:
@@ -103,6 +123,29 @@ def _session(state: CheckState, key: str) -> dict | None:
 def _asked(state: CheckState, key: str | None) -> tuple[str, str] | None:
     s = _session(state, key) if key else None
     return (s["ask"]["tool"], s["ask"]["param"]) if s and s.get("ask") else None
+
+
+def target_of(state: CheckState, key: str) -> tuple[str, str] | None:
+
+    pack = state.pack
+    paired = tables.TOPUP_DERIVED_PAIRS.get(pack.family.topup or "", {}).get(key)
+    if paired in pack.flows:
+        return _asked(state, paired)
+    doc, plan = pack.flows.get(key), tables.plan_for(pack.family.table, key, pack.family.wave, pack.family.topup)
+    if doc is None or plan is None or "M" not in pack.apps:
+        return None
+    tools, main, calls = lints._tools(pack.apps.values()), pack.apps["M"].app_id, doc.blueprint.calls
+    last = next((i for i in reversed(range(len(calls))) if calls[i].tool in tools and tools[calls[i].tool].kind == "write" and lints._app(calls[i].tool) == main), None)
+    if last is None:
+        return None
+
+    def derived(ref: Any) -> bool:
+        if "from_turn" in plan.rules:
+            return ref.kind == "history"
+        return ref.kind == "result" and ref.step is not None and 0 <= ref.step < last and lints._app(calls[ref.step].tool) != main
+
+    names = [n for n, r in calls[last].args.items() if derived(r)]
+    return (calls[last].tool, names[0]) if len(names) == 1 else None
 
 
 def _results(session: dict | None) -> tuple[list, list] | None:
@@ -167,6 +210,52 @@ def _note(state: CheckState, key: str, text: str, **facts: Any) -> None:
         res.report.setdefault("topup", {}).update(facts)
 
 
+def turn_string_proof(state: CheckState, key: str, texts: Sequence[str], profile: Any = None) -> bool:
+
+    from modules.datagen.checks.episode.textutil import contains_term
+    from modules.datagen.checks.episode.textutil import leaves
+
+    pack = state.pack
+    doc, session = pack.flows[key], _session(state, key)
+    target = target_of(state, key)
+    arg = lints._derived_argument(doc, pack.apps, target)
+    if arg is None or session is None:
+        return False
+    i, ref, param = arg
+    value, turns, roles = ref.literal, session.get("history", ()), [t.role for t in doc.blueprint.history]
+    if ref.kind != "history" or not isinstance(value, str) or param.type != "string" or param.format or param.enum:
+        return False
+    at = [j for j, t in enumerate(texts) if j < len(roles) and roles[j] == "user" and contains_term(t, value)]
+    if len(at) != 1 or at[0] + 1 >= len(turns):
+        return False
+    calls = turns[at[0] + 1].get("calls", ())
+    if not any(isinstance(leaf, str) and norm(leaf) == norm(value) for c in calls for _, leaf in leaves([c.get("arguments"), c.get("result")])):
+        return False
+    history, own = _results(session)
+    others = [(c.get("arguments") or {}).get(param.name) for t in turns for c in t.get("calls", ())]
+    others += lints._field_values([*history, *own[:i]], param.name)
+    if profile is not None:
+        others += lints._profile_candidates(profile, param, param.name)
+    return all(o is None or norm(o) == norm(value) for o in others)
+
+
+def turn_number_proof(state: CheckState, key: str) -> bool:
+
+    pack = state.pack
+    doc, session = pack.flows[key], _session(state, key)
+    target = target_of(state, key)
+    arg = lints._derived_argument(doc, pack.apps, target)
+    if arg is None or session is None:
+        return False
+    i, ref, param = arg
+    if ref.kind != "history" or param.type not in ("integer", "number") or isinstance(ref.literal, bool) or not isinstance(ref.literal, (int, float)):
+        return False
+    history, own = _results(session)
+    others = lints._field_values([*history, *own[:i]], param.name)
+    same = all(isinstance(v, (int, float)) and not isinstance(v, bool) and float(v) == float(ref.literal) for v in others)
+    return same and lints._history_unique([t.text_en for t in doc.blueprint.history], param, ref.literal)
+
+
 def pack_voice(pack: AuthoredPack) -> dict:
 
     requests: list[str] = []
@@ -196,6 +285,6 @@ def voice_breaches(profile: dict, duplicates: Sequence[str], *, pooled: bool) ->
             continue
         if (side == "max" and got > limit) or (side == "min" and got < limit):
             out.append(f"{name} {got:g} ({'at most' if side == 'max' else 'at least'} {limit:g})")
-    if not pooled and profile["top_ending_pct"] > 100 * SAME_ENDING_MAX:
+    if not pooled and profile["requests"] >= SAME_ENDING_FROM and profile["top_ending_pct"] > 100 * SAME_ENDING_MAX:
         out.append(f"{profile['top_ending_pct']:g} % of the requests end on {profile['top_ending']!r} (at most half)")
     return out

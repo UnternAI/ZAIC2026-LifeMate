@@ -56,7 +56,7 @@ from modules.datagen.sources.curriculum.sampler import Sampler
 from modules.datagen.sources.curriculum.sampler import load_cell_stats
 from modules.datagen.agents.native.writers import DomainCard
 from modules.datagen.agents.native.writers import WriterCtx
-from modules.datagen.agents.native.writers import run_author
+from modules.datagen.agents.native.writers import run_author_escalating
 from modules.datagen.agents.native.writers import write_appspec
 from modules.datagen.agents.native.writers import write_blueprint
 from modules.datagen.agents.native.writers import write_requests

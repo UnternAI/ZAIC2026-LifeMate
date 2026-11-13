@@ -166,7 +166,11 @@ def _cited(
         return True
     if kind == "calc":
         expr = locator.removeprefix("calc:")
-        return norm(expr) in norm(note) or contains_term(note, calcmod.canonical(value))
+        if norm(expr) in norm(note) or contains_term(note, calcmod.canonical(value)):
+            return True
+
+
+        return not (isinstance(value, str) and _ISO.fullmatch(value)) and _text_has(value, note, now_year)
     if isinstance(value, str) and (m := _ISO.fullmatch(value)):
         t = m.group(2)
         return value in note or (

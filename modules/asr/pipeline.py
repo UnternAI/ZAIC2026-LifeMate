@@ -8,7 +8,10 @@ from pathlib import Path
 from .audio import load_audio, safe_path
 from .gip import GipConfig, GipDecoder
 from .whisper import WhisperDecoder
-from .user_speech import build, coverage_ok, render
+from .user_speech import build, coverage_ok, is_agreed, render, render_agree_or_dual
+
+
+SPEECH_FORMATS = ("diff_v1", "agree_or_dual_v1")
 
 
 def inference_item(sample):
@@ -31,13 +34,20 @@ def inference_item(sample):
                 context={"user_profile": deepcopy(context.get("user_profile", {}))})
 
 
-def fuse_turn(session_id, audio, gip, whisper, *, history=False, rule_safety=False):
+def fuse_turn(session_id, audio, gip, whisper, *, history=False, rule_safety=False, speech_format="diff_v1"):
+    if speech_format not in SPEECH_FORMATS:
+        raise ValueError(f"speech_format must be one of {SPEECH_FORMATS}")
+    if rule_safety and speech_format != "diff_v1":
+        raise ValueError("rule_safety supports only the diff_v1 speech format")
     if rule_safety and not isinstance(gip.get('raw_selected'), str):
         raise ValueError('Safe ASR fusion requires explicit selected raw decoder text')
     main = gip['raw_selected'] if rule_safety else gip['text']
     block = build({"main": main, "alt_whisper": whisper}, safe=rule_safety)
     if not coverage_ok(block):
         raise ValueError(f"ASR alignment coverage failed for {session_id}")
+    if speech_format == "agree_or_dual_v1":
+        return dict(id=session_id, audio=audio, text=main, hypotheses=block["raw"], slots=block["slots"],
+                    agreed=is_agreed(block), user_speech=render_agree_or_dual(block, history=history))
     return dict(id=session_id, audio=audio, text=main, hypotheses=block["raw"],
                 slots=block["slots"], user_speech=render(block, history=history))
 
@@ -47,10 +57,15 @@ class ASRPipeline:
 
     def __init__(self, gip_model=None, whisper_model=None, *, gip_config=None, whisper_batch_size=32,
                  gip_decoder=None, whisper_decoder=None, rule_safety=False,
-                 whisper_prompt=False, hotword_ner=None, hotword_selector=None):
+                 whisper_prompt=False, hotword_ner=None, hotword_selector=None, speech_format="diff_v1"):
         if type(rule_safety) is not bool:
             raise ValueError("rule_safety must be a bool")
+        if speech_format not in SPEECH_FORMATS:
+            raise ValueError(f"speech_format must be one of {SPEECH_FORMATS}")
+        if rule_safety and speech_format != "diff_v1":
+            raise ValueError("rule_safety supports only the diff_v1 speech format")
         self.rule_safety = rule_safety
+        self.speech_format = speech_format
         self.gip_config = gip_config or GipConfig()
         if type(whisper_prompt) is not bool:
             raise ValueError("whisper_prompt must be a bool")
@@ -102,7 +117,8 @@ class ASRPipeline:
             whisper = self.whisper.transcribe(waves)
         if len(gip) != len(audios) or len(whisper) != len(audios):
             raise ValueError("Incomplete ASR output; no partial session returned")
-        return [fuse_turn(item["id"], au, g, w, history=i < len(audios)-1, rule_safety=self.rule_safety)
+        return [fuse_turn(item["id"], au, g, w, history=i < len(audios)-1, rule_safety=self.rule_safety,
+                          speech_format=self.speech_format)
                 for i, (au, g, w) in enumerate(zip(audios, gip, whisper))]
 
     def settings(self):
@@ -115,6 +131,8 @@ class ASRPipeline:
             result['ner'] = getattr(self.hotword_ner, '__name__', None)
         if self.hotword_selector is not None:
             result['selector'] = self.hotword_selector.settings()
+        if self.speech_format != "diff_v1":
+            result['speech_format'] = self.speech_format
         return result
 
     def for_agent(self, audio_root):
@@ -152,7 +170,7 @@ class ASRPipeline:
 
 
 def transcriber_for_split(split: str, *, rule_safety=False, hotword_selector=None,
-                          hotword_method="underthesea"):
+                          hotword_method="underthesea", speech_format=None):
     """Bind local checkpoints and the user-selected hotwords to a mounted split."""
     from common.env import REPO_ROOT, data_root
     from .model_hotwords import configured_hotword_selector
@@ -161,7 +179,8 @@ def transcriber_for_split(split: str, *, rule_safety=False, hotword_selector=Non
     weights = REPO_ROOT / "weights"
     gip = os.environ.get("ASR_GIP_DIR") or weights / "gipformer_v3_a7"
     whisper = os.environ.get("ASR_WHISPER_DIR") or weights / "whisper_ft_all_v2_20261106"
-    options = dict(rule_safety=rule_safety)
+    speech_format = speech_format or os.environ.get("ASR_SPEECH_FORMAT") or "diff_v1"
+    options = dict(rule_safety=rule_safety, speech_format=speech_format)
     if hotword_selector is not None:
         options.update(gip_config=GipConfig(hotword_policy="model"), hotword_selector=hotword_selector)
     return ASRPipeline(gip, whisper, **options).for_agent(data_root() / split)

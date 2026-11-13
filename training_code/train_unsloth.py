@@ -35,6 +35,12 @@ def cli() -> tuple[str | None, dict]:
     ap.add_argument("--action-weight", type=float, help="loss weight of tokens after </think> (thinking stays 1)")
     ap.add_argument("--behaviour-target", help="e.g. call=0.70,stop=0.22,ask=0.05,no_call=0.03")
     ap.add_argument("--source-weights", help="e.g. synthetic=0.5")
+    ap.add_argument("--sampler", choices=list(C.SAMPLERS), help="random | weighted | stratified")
+    ap.add_argument("--source-share", help="stratified: fixed shares, e.g. train_asr=0.45,hammer=0.25,...")
+    ap.add_argument("--source-max-share", help="stratified: caps on natural shares, e.g. synthetic=0.15")
+    ap.add_argument("--samples-per-epoch", type=int, help="stratified: rows drawn per epoch (default: number of rows)")
+    ap.add_argument("--max-repeat", type=float, help="stratified: max draws of one row per epoch (>= 1)")
+    ap.add_argument("--group-cap", type=int, help="stratified: max draws of one (session, step) group per epoch")
     ap.add_argument("--loss-mode", choices=list(C.LOSS_MODES),
                     help="token_pool = stock loss (optionally --action-weight); per_part = one mean per part per row")
     ap.add_argument("--loss-weights", help="per_part shares, e.g. think=0.35,decide=0.15,name=0.15,args=0.3")
@@ -116,17 +122,31 @@ def main():
     log(f"[lora] target {cfg['target']}: {lora}")
 
     train, evals = load_data(cfg, tok, log)
-    sampling = bool(cfg["behaviour_target"] or cfg["source_weights"])
-    row_w, mix = C.row_weights(train, cfg["behaviour_target"], cfg["source_weights"],
-                               cfg["min_row_weight"], cfg["max_row_weight"])
-    log(f"[data] behaviour mix {json.dumps(mix)}")
+    sampler, row_w, mix = None, None, None
+    if cfg["sampler"] == "stratified":
+        from training_code.sft_sampler import StratifiedSampler
+        sampler = StratifiedSampler(
+            train.meta, behaviour_target=cfg["behaviour_target"], source_share=cfg["source_share"],
+            source_max_share=cfg["source_max_share"], source_groups=cfg["source_groups"], by_step=cfg["sampler_by_step"],
+            samples_per_epoch=cfg["samples_per_epoch"], max_repeat=cfg["max_repeat"], group_cap=cfg["group_cap"],
+            seed=cfg["seed"], strict=cfg["sampler_strict"])
+        mix = sampler.report
+        first = sampler.epoch_indices(0)
+        log(f"[sampler] plan {json.dumps(mix)}")
+        log(f"[sampler] epoch 0: {json.dumps(sampler.last_stats)}")
+        del first
+    elif cfg["sampler"] == "weighted":
+        row_w, mix = C.row_weights(train, cfg["behaviour_target"], cfg["source_weights"],
+                                   cfg["min_row_weight"], cfg["max_row_weight"])
+        log(f"[sampler] weighted, with replacement: {json.dumps(mix)}")
     tc = train.token_counts()
     n_sup = tc["thinking"] + tc["action"]
     log(f"[data] {tc['input'] / 1e6:.1f}M input tokens, {n_sup / 1e3:.0f}k supervised, "
         f"action share {tc['action'] / max(1, n_sup):.1%} of supervised tokens")
 
     per_update = cfg["batch_size"] * cfg["grad_accum"] * world
-    total = cfg["max_steps"] if cfg["max_steps"] > 0 else int(len(train) / per_update * cfg["epochs"])
+    per_epoch = len(sampler) if sampler is not None else len(train)
+    total = cfg["max_steps"] if cfg["max_steps"] > 0 else int(per_epoch / per_update * cfg["epochs"])
     every = max(1, int(total * cfg["eval_every_frac"])) if (cfg["eval_every_frac"] and evals) else None
     log(f"[run] world={world} rows per update={per_update} total steps~{total} eval/save every {every}")
 
@@ -168,8 +188,7 @@ def main():
     trainer.configure_loss(cfg["loss_mode"], cfg["loss_weights"], mean_args, cfg["arg_key_weight"], cfg["max_arg_factor"])
     log(f"[loss] mode {cfg['loss_mode']}" + (f", weights {cfg['loss_weights']}, mean args per call {mean_args:.2f}"
                                                if cfg["loss_mode"] == "per_part" else f", action_weight {cfg['action_weight']}"))
-    if sampling:
-        trainer.row_w = row_w
+    trainer.epoch_sampler, trainer.row_w = sampler, row_w
 
     resume = None
     if cfg["resume"] == "auto" and (out / "checkpoints").is_dir():

@@ -212,3 +212,72 @@ class StratifiedSampler:
         if not self._explicit:
             self.epoch += 1
         return iter(idx)
+
+
+class ReplaySampler:
+
+
+    def __init__(self, meta, *, replay_share: float = 0.4, seed: int = 3407, by=("source", "behaviour")):
+        if not 0 < replay_share < 1:
+            raise ValueError("replay_share must be in (0, 1)")
+        self.meta, self.seed, self.share = meta, int(seed), float(replay_share)
+        self.new = np.array([i for i, m in enumerate(meta) if m.get("pool") != "replay"], dtype=np.int64)
+        self.old = np.array([i for i, m in enumerate(meta) if m.get("pool") == "replay"], dtype=np.int64)
+        if not len(self.new) or not len(self.old):
+            raise ValueError(f"replay sampler needs both pools: {len(self.new)} new rows, {len(self.old)} replay rows")
+        self.q = max(1, round(len(self.new) * self.share / (1 - self.share)))
+        strata = defaultdict(list)
+        for i in self.old:
+            strata[tuple(str(meta[i].get(k, "unknown")) for k in by)].append(int(i))
+        self.strata = {k: np.array(v, dtype=np.int64) for k, v in sorted(strata.items())}
+        self.epoch, self._explicit, self._cycles, self.last_stats = 0, False, {}, {}
+        self.report = {"new_rows": len(self.new), "replay_pool": len(self.old), "replay_per_epoch": self.q,
+                       "samples_per_epoch": len(self), "replay_share": round(self.q / len(self), 4),
+                       "epochs_to_replay_the_pool": round(len(self.old) / self.q, 2), "replay_strata": len(self.strata)}
+
+    def __len__(self):
+        return len(self.new) + self.q
+
+    def set_epoch(self, epoch: int):
+        self.epoch, self._explicit = int(epoch), True
+
+    def _cycle(self, c: int):
+        """The whole old pool in the order of cycle ``c``: strata interleaved, each stratum in a fresh random order."""
+        if c not in self._cycles:
+            rng = np.random.default_rng([self.seed, 1, c])
+            order = {k: rows[rng.permutation(len(rows))] for k, rows in self.strata.items()}
+            pos = {k: 0 for k in order}
+            out = np.empty(len(self.old), dtype=np.int64)
+            for t, k in enumerate(interleave({k: len(v) for k, v in order.items()}, rng)):
+                out[t] = order[k][pos[k]]; pos[k] += 1
+            self._cycles = {c: out, **{k: v for k, v in list(self._cycles.items())[-1:]}}
+        return self._cycles[c]
+
+    def replay_indices(self, epoch: int) -> list:
+        a, n, out = epoch * self.q, len(self.old), []
+        b = a + self.q
+        while a < b:
+            c, off = divmod(a, n)
+            take = min(b - a, n - off)
+            out.extend(int(i) for i in self._cycle(c)[off:off + take])
+            a += take
+        return out
+
+    def epoch_indices(self, epoch: int) -> list:
+        rng = np.random.default_rng([self.seed, 0, epoch])
+        picks = {"new": [int(i) for i in self.new[rng.permutation(len(self.new))]], "replay": self.replay_indices(epoch)}
+        out, pos = [], {"new": 0, "replay": 0}
+        for k in interleave({k: len(v) for k, v in picks.items()}, rng):
+            out.append(picks[k][pos[k]]); pos[k] += 1
+        beh = Counter(str(self.meta[i].get("behaviour")) for i in picks["replay"])
+        self.last_stats = {"epoch": epoch, "rows": len(out), "new": len(picks["new"]), "replay": len(picks["replay"]),
+                           "replay_cycle": (epoch * self.q) // len(self.old),
+                           "replay_pool_seen": round(min(1.0, (epoch + 1) * self.q / len(self.old)), 3),
+                           "replay_behaviour": dict(sorted(beh.items()))}
+        return out
+
+    def __iter__(self):
+        idx = self.epoch_indices(self.epoch)
+        if not self._explicit:
+            self.epoch += 1
+        return iter(idx)

@@ -62,9 +62,13 @@ DEFAULTS = {
 
 
     "stop_after_epoch": None, "save_every_frac": None, "init_adapter": None, "force_resume": False,
+
+
+    "replay_data": None, "replay_share": 0.4, "exclude_ids": None,
 }
 LIST_OR_DICT = {"behaviour_target", "source_weights", "loss_weights", "source_share", "source_max_share"}
-SAMPLERS = ("random", "weighted", "stratified")
+SAMPLERS = ("random", "weighted", "stratified", "replay")
+POOLS = ("new", "replay")
 LOSS_MODES = ("token_pool", "per_part")
 
 PART_WEIGHTS = {"think": 0.35, "decide": 0.15, "name": 0.15, "args": 0.30, "cont": 0.10, "end": 0.05, "syntax": 0.05,
@@ -131,6 +135,16 @@ def load_config(yaml_path: str | None, cli: dict) -> dict:
     cfg["force_resume"] = str(cfg["force_resume"]).lower() in ("1", "true", "yes", "on")
     if cfg["sampler"] not in SAMPLERS:
         raise ValueError(f"sampler must be one of {SAMPLERS}")
+    if cfg["replay_data"] and cfg["sampler"] == "random":
+        cfg["sampler"] = "replay"
+    if (cfg["sampler"] == "replay") != bool(cfg["replay_data"]):
+        raise ValueError("sampler replay and replay_data go together (data = new rows, replay_data = old rows); "
+                         "replay_data cannot be combined with the weighted / stratified samplers")
+    cfg["replay_share"] = float(cfg["replay_share"])
+    if not 0 < cfg["replay_share"] < 1:
+        raise ValueError("replay_share must be in (0, 1)")
+    ex = cfg["exclude_ids"]
+    cfg["exclude_ids"] = [x.strip() for x in (ex.split(",") if isinstance(ex, str) else ex or []) if str(x).strip()]
     if cfg["sampler"] == "weighted" and not (cfg["behaviour_target"] or cfg["source_weights"]):
         raise ValueError("sampler weighted needs behaviour_target or source_weights")
     if cfg["sampler"] != "stratified" and (cfg["source_share"] or cfg["source_max_share"]):
@@ -291,7 +305,24 @@ class RowStore:
 
     def __getitem__(self, i):
         a, b = self.offsets[i], self.offsets[i + 1]
-        return {"input_ids": self.ids[a:b], "kinds": self.kinds[a:b], "args": self.args[a:b]}
+        item = {"input_ids": self.ids[a:b], "kinds": self.kinds[a:b], "args": self.args[a:b]}
+        pool = self.meta[i].get("pool")
+        if pool is not None:
+            item["pool"] = POOLS.index(pool)
+        return item
+
+    @classmethod
+    def concat(cls, stores, pools=None):
+        """One store holding the rows of ``stores`` in order; ``pools`` names the pool of each store's rows."""
+        import numpy as np
+        ids = np.concatenate([s.ids for s in stores])
+        offs, base, meta = [np.zeros(1, dtype=np.int64)], 0, []
+        for j, s in enumerate(stores):
+            offs.append(np.asarray(s.offsets[1:], dtype=np.int64) + base)
+            base += int(s.offsets[-1])
+            meta += [{**m, "pool": pools[j]} if pools else dict(m) for m in s.meta]
+        return cls(ids, np.concatenate([s.kinds for s in stores]), np.concatenate([s.args for s in stores]),
+                   np.concatenate(offs), meta)
 
     def subset(self, idx):
         import numpy as np
@@ -398,15 +429,18 @@ FINGERPRINT_HARD = ("data_sha256", "eval_sha256", "rows", "rows_per_update", "ep
                     "max_len", "action_weight", "arg_key_weight", "max_arg_factor", "min_row_weight",
                     "max_row_weight", "max_repeat", "group_cap", "source_groups", "sampler_by_step",
                     "sampler_strict", "lora_dropout", "use_rslora", "load_4bit", "max_grad_norm", "strict_args",
-                    "weighted_draw_version")
+                    "weighted_draw_version",
+
+                    "replay_share", "replay_sha256", "exclude_ids_sha256", "rows_new", "rows_replay")
 FINGERPRINT_SOFT = ("world", "grad_accum", "batch_size", "eval_every_frac", "save_every_frac", "save_total_limit",
                     "stop_after_epoch", "eval_max_rows", "select_by")
 
 
-def run_fingerprint(cfg: dict, *, world: int, rows: int, data_sha: str, eval_sha, init_sha) -> dict:
+def run_fingerprint(cfg: dict, *, world: int, rows: int, data_sha: str, eval_sha, init_sha, extra=None) -> dict:
+
     fp = {k: cfg.get(k) for k in FINGERPRINT_HARD + FINGERPRINT_SOFT if k in cfg}
     fp.update(world=world, rows=rows, rows_per_update=cfg["batch_size"] * cfg["grad_accum"] * world,
-              data_sha256=data_sha, eval_sha256=eval_sha, init_adapter_sha256=init_sha)
+              data_sha256=data_sha, eval_sha256=eval_sha, init_adapter_sha256=init_sha, **(extra or {}))
     if cfg.get("sampler") == "weighted":
 
 
@@ -483,6 +517,45 @@ def load_init_adapter(model, adapter_dir, target_modules, r: int, alpha: int, lo
     return rep
 
 
+SESSION = re.compile(r"^((?:train|public|holdout)_\d+)")
+
+
+def lineage(row) -> set:
+    out = {str(row.get("id"))}
+    for v in (row.get("id"), row.get("key"), row.get("source_id"), row.get("session")):
+        m = SESSION.match(str(v or ""))
+        if m:
+            out.add(m.group(1))
+    return out
+
+
+def read_ids(path) -> set:
+
+    ids = set()
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            t = line.strip()
+            if not t or t.startswith("#"):
+                continue
+            if t.startswith("{"):
+                ids |= lineage(json.loads(t))
+            else:
+                ids.add(t)
+    return ids
+
+
+def drop_lineage(store, banned: set, what: str, log=print):
+
+    keep = [i for i, m in enumerate(store.meta) if not lineage(m) & banned]
+    if len(keep) < len(store):
+        gone = sorted({str(m.get("id")) for m in store.meta if lineage(m) & banned})
+        log(f"[data] {what}: dropped {len(store) - len(keep)} rows of {len(gone)} excluded sessions (e.g. {gone[:4]})")
+        if not keep:
+            raise SystemExit(f"{what}: every row belongs to an excluded session")
+        return store.subset(keep)
+    return store
+
+
 def file_sha256(path) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -552,9 +625,12 @@ class Collator:
             return torch.tensor([[int(x) for x in b[key]] + [value] * (n - len(b[key])) for b in batch])
         ids, kinds = pad("input_ids", self.pad_id), pad("kinds", K_PROMPT)
         w = torch.where(kinds == K_THINK, 1.0, float(self.action_weight)) * (kinds != K_PROMPT)
-        return {"input_ids": ids, "labels": torch.where(kinds != K_PROMPT, ids, -100),
-                "attention_mask": torch.tensor([[1] * len(b["input_ids"]) + [0] * (n - len(b["input_ids"])) for b in batch]),
-                "loss_weights": w.float(), "kinds": kinds, "arg_ids": pad("args", 0)}
+        out = {"input_ids": ids, "labels": torch.where(kinds != K_PROMPT, ids, -100),
+               "attention_mask": torch.tensor([[1] * len(b["input_ids"]) + [0] * (n - len(b["input_ids"])) for b in batch]),
+               "loss_weights": w.float(), "kinds": kinds, "arg_ids": pad("args", 0)}
+        if all("pool" in b for b in batch):
+            out["pool"] = torch.tensor([int(b["pool"]) for b in batch])
+        return out
 
 
 def token_nll(logits, labels, chunk: int = 2048, with_hits: bool = False):
@@ -612,14 +688,19 @@ def row_parts(nll, kinds, args, mean_args: float, key_weight: float = 0.3, max_a
 
 
 def per_part_loss(nll, kinds, args, weights: dict, mean_args: float, key_weight: float = 0.3,
-                  max_arg_factor: float = 3.0):
-    """per_part: mean over rows of sum_p weights[p] x part_p. Returns (loss, {part: (sum over rows, rows having it)})."""
+                  max_arg_factor: float = 3.0, row_losses: list | None = None):
+    """per_part: mean over rows of sum_p weights[p] x part_p. Returns (loss, {part: (sum over rows, rows having it)}).
+    ``row_losses`` (a list) receives the loss of every row, in order."""
     total, stats = nll.new_zeros(()), {}
     for b in range(nll.size(0)):
+        row = nll.new_zeros(())
         for name, v in row_parts(nll[b], kinds[b], args[b], mean_args, key_weight, max_arg_factor).items():
-            total = total + weights[name] * v
+            row = row + weights[name] * v
             s0, n0 = stats.get(name, (0.0, 0))
             stats[name] = (s0 + float(v.detach()), n0 + 1)
+        total = total + row
+        if row_losses is not None:
+            row_losses.append(float(row.detach()))
     return total / nll.size(0), stats
 
 
@@ -666,20 +747,24 @@ def make_trainer_class(base):
 
 
             self.model_accepts_loss_kwargs = mode == "token_pool"
-            self._parts = {}
+            self._parts, self._pools = {}, {}
 
         def compute_loss(self, model, inputs, return_outputs=False, num_items_in_batch=None):
             w, kinds, args = inputs.pop("loss_weights"), inputs.pop("kinds"), inputs.pop("arg_ids")
-            labels = inputs.pop("labels")
+            labels, pool = inputs.pop("labels"), inputs.pop("pool", None)
             out = model(**inputs)
             if self.loss_mode == "per_part":
                 nll = token_nll(out.logits, labels)
+                rows = [] if (pool is not None and model.training) else None
                 loss, stats = per_part_loss(nll, kinds[:, 1:], args[:, 1:], self.part_weights, self.mean_args,
-                                            self.key_weight, self.max_arg_factor)
+                                            self.key_weight, self.max_arg_factor, row_losses=rows)
                 if model.training:
                     for k, (s, n) in stats.items():
                         s0, n0 = self._parts.get(k, (0.0, 0))
                         self._parts[k] = (s0 + s, n0 + n)
+                    for p, v in zip(pool.tolist() if rows is not None else [], rows or []):
+                        s0, n0 = self._pools.get(POOLS[p], (0.0, 0))
+                        self._pools[POOLS[p]] = (s0 + v, n0 + 1)
             else:
                 loss = weighted_loss(out.logits, labels, w, num_items_in_batch)
                 if (num_items_in_batch is not None and getattr(self.args, "average_tokens_across_devices", False)
@@ -688,10 +773,13 @@ def make_trainer_class(base):
             return (loss, out) if return_outputs else loss
 
         def log(self, logs, *args, **kwargs):
-            parts = getattr(self, "_parts", None)
+            parts, pools = getattr(self, "_parts", None), getattr(self, "_pools", None)
             if parts and "loss" in logs:
                 logs = {**logs, **{f"part_{k}": round(s / max(1, n), 4) for k, (s, n) in parts.items()}}
                 self._parts = {}
+            if pools and "loss" in logs:
+                logs = {**logs, **{f"loss_{k}": round(s / max(1, n), 4) for k, (s, n) in pools.items()}}
+                self._pools = {}
             return super().log(logs, *args, **kwargs)
 
         def _get_train_sampler(self, *args, **kwargs):
@@ -704,6 +792,13 @@ def make_trainer_class(base):
             return EpochWeightedSampler(self.row_w, len(self.train_dataset), self.args.seed)
 
         def evaluate(self, eval_dataset=None, ignore_keys=None, metric_key_prefix="eval"):
+            sets = self.eval_dataset if eval_dataset is None else eval_dataset
+            if isinstance(sets, dict):
+                out = {}
+                for name, ds in sets.items():
+                    out.update(self.evaluate(eval_dataset=name if eval_dataset is None else ds, ignore_keys=ignore_keys,
+                                             metric_key_prefix=f"{metric_key_prefix}_{name}"))
+                return out
             dl = self.get_eval_dataloader(eval_dataset)
             model = self.model
             was_training = model.training
@@ -716,7 +811,7 @@ def make_trainer_class(base):
                 for batch in dl:
                     batch = self._prepare_inputs(batch)
                     labels, kinds, args = batch.pop("labels"), batch.pop("kinds")[:, 1:], batch.pop("arg_ids")[:, 1:]
-                    batch.pop("loss_weights", None)
+                    batch.pop("loss_weights", None); batch.pop("pool", None)
                     nll, hits = token_nll(model(**batch).logits, labels, with_hits=True)
                     t, a = kinds == K_THINK, kinds > K_THINK
                     sums[:4] += torch.stack([(nll * t).sum(), t.sum(), (nll * a).sum(), a.sum()]).double()

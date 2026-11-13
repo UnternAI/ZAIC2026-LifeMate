@@ -129,6 +129,14 @@ def candidates(apps: dict[str, dict]) -> dict:
 
     return {
         "chain": chain_pairs(apps["M"]),
+        "missing_value": [
+            {"tool": t["name"], "param": p["name"], "format": p.get("format"),
+             "type": p["type"], "required_before": [q["name"] for q in t["params"][:i] if q.get("required")]}
+            for t in _writes(apps["M"]) for i, p in enumerate(t["params"])
+            if p.get("required") and not p.get("x_ref_collection")
+            and p.get("format") not in TEMPORAL and not p.get("enum")
+            and p["type"] in ("string", "integer", "number")
+        ],
         "calc": {role: temporal_params(apps[role]) for role in ROLES},
         "ask_datetime": askable_params(apps["M"]),
         "composed_text": fuzzy_params(apps["H"]),
@@ -156,6 +164,14 @@ def slot_entry(plan, cand: dict) -> dict:
         mine["ask_datetime"] = cand["ask_datetime"]
         if not cand["ask_datetime"]:
             missing.append("no write of the main app has a required date or date-time parameter")
+    if plan.flow in ("A7", "D7"):
+        mine["missing_value"] = cand["missing_value"]
+        if not mine["missing_value"]:
+            missing.append("no required non-id, non-enum, non-temporal value parameter in the main app")
+    if plan.flow == "D6":
+        mine["ask_datetime"] = cand["ask_datetime"]
+        if not mine["ask_datetime"]:
+            missing.append("no required date or date-time parameter for the paired ask")
     if "composed_text" in plan.rules:
         mine["composed_text"] = cand["composed_text"]
         if not cand["composed_text"]:
@@ -175,6 +191,18 @@ def slot_entry(plan, cand: dict) -> dict:
         "skip": bool(missing),
         "skip_reason": "; ".join(missing) or None,
     }
+
+
+def bind_pairs(wave: str, slots: dict) -> None:
+
+    from modules.datagen.sources.authored.tables import WAVE_DERIVED_PAIRS
+
+    for derived, ask in WAVE_DERIVED_PAIRS.get(wave, {}).items():
+        slots[derived]["paired_ask"] = ask
+        slots[ask]["derived_counterpart"] = derived
+        for source, target in ((ask, derived), (derived, ask)):
+            if slots[source]["skip"] and not slots[target]["skip"]:
+                slots[target].update(skip=True, skip_reason=f"paired slot {source} skipped: {slots[source]['skip_reason']}")
 
 
 def set_wave(pack: Path, wave: str, skip: list[str]) -> None:
@@ -200,6 +228,8 @@ def plan_family(root: Path, family: str, wave: str, seed: int, copy: bool) -> di
         raise SystemExit(f"{family}: no pack version under {root / 'packs' / family}")
     newest = found[-1]
     declared = _load(root / "packs" / family / f"v{newest}" / "family.json").get("wave")
+    if declared and declared != wave:
+        raise SystemExit(f"{family}: v{newest} already declares {declared}; preserve it and use a separate set root for {wave}")
 
     n = newest - 1 if declared else newest
     base, pack = root / "packs" / family / f"v{n}", root / "packs" / family / f"v{n + 1}"
@@ -212,14 +242,16 @@ def plan_family(root: Path, family: str, wave: str, seed: int, copy: bool) -> di
     apps = {role: _load(base / "apps" / f"{role}.json") for role in ROLES}
     cand = candidates(apps)
     slots = {p.key: slot_entry(p, cand) for p in WAVE_TABLES[wave]}
+    bind_pairs(wave, slots)
     skip = sorted(k for k, s in slots.items() if s["skip"])
     if copy:
         if not pack.exists():
             shutil.copytree(base, pack, ignore=shutil.ignore_patterns("manifest.json", "asr"))
         kept = [k for k in _load(pack / "family.json").get("wave_skip") or () if k not in skip]
-        set_wave(pack, wave, [*skip, *kept])
         for k in kept:
             slots[k] |= {"skip": True, "skip_reason": slots[k]["skip_reason"] or "recorded with `skip`"}
+        bind_pairs(wave, slots)
+        set_wave(pack, wave, sorted(k for k, s in slots.items() if s["skip"]))
     taken = {str(_load(base / "worlds" / f"w{w}.json")["current_time"])[:10] for w in (0, 1)}
     times = suggest_times(family, seed, taken)
     plan = {
@@ -263,11 +295,20 @@ def skip(args) -> dict:
     if args.slot not in plan["slots"]:
         raise SystemExit(f"{args.slot} is not a slot of the wave {plan['wave']}")
     pack = Path(plan["pack"])
+    from modules.datagen.sources.authored.tables import WAVE_DERIVED_PAIRS
+
+    affected = {args.slot}
+    for derived, ask in WAVE_DERIVED_PAIRS.get(plan["wave"], {}).items():
+        if args.slot in (derived, ask):
+            affected.update((derived, ask))
     current = set(_load(pack / "family.json").get("wave_skip") or ())
-    current = current - {args.slot} if args.undo else current | {args.slot}
+    current = current - affected if args.undo else current | affected
     set_wave(pack, plan["wave"], sorted(current))
-    entry = plan["slots"][args.slot]
-    entry["skip"], entry["skip_reason"] = (False, None) if args.undo else (True, args.reason or entry.get("skip_reason") or "left out by the station")
+    for key in affected:
+        entry = plan["slots"][key]
+        entry["skip"], entry["skip_reason"] = (False, None) if args.undo else (
+            True, args.reason or entry.get("skip_reason") or f"left out with paired slot {args.slot}"
+        )
     plan["write"] = [f"worlds/w{w}.json" for w in (2, 3)] + [f"{folder}/{k}.json" for folder in SLOT_FOLDERS for k, s in plan["slots"].items() if not s["skip"]]
     _dump(plan_path, plan)
     return {"family": args.family, "wave_skip": sorted(current)}

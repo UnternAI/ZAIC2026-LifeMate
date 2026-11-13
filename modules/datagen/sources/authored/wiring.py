@@ -46,6 +46,12 @@ def _asked(res) -> tuple[str, str] | None:
     return None
 
 
+def _paired_asked(state: CheckState, key: str) -> tuple[str, str] | None:
+
+    paired = tables.WAVE_DERIVED_PAIRS["W2"].get(key)
+    return _asked(state.slots.get(paired)) if paired else None
+
+
 def _slot_plan(pack, key: str):
 
     try:

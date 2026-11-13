@@ -152,6 +152,14 @@ assert RULES_V2US_EN2_AOD2.startswith(_EN_HEAD_AOD2) and "evidence" not in RULES
 assert RULES_V2US_EN2_AOD2.count(_RULE3_AOD2) == 1
 
 
+_RULE3_TEXT_ONECALL_V1 = (
+    _RULE3 + " Make at most ONE tool call per decision (per assistant response): never group calls in one response, "
+    "even independent ones; after its result, make the next required call, until every task is done."
+)
+assert RULES_V2_EN2.count(_RULE3) == 1
+RULES_V2_EN2_ONECALL_V1 = RULES_V2_EN2.replace(_RULE3, _RULE3_TEXT_ONECALL_V1)
+
+
 DUAL_SPEECH_NOTE = ("Yêu cầu của người dùng được nhận dạng từ giọng nói và đặt trong khối <user_speech>. Khi hai hệ nhận dạng "
                     "nghe giống nhau từng từ, khối chỉ có một bản. Khi chúng khác nhau, khối có hai bản: `gipformer:` và "
                     "`whisper:`; không bản nào mặc định đúng, hãy chọn cách hiểu hợp với ngữ cảnh (danh bạ, ứng dụng, kết quả "
@@ -161,7 +169,8 @@ RULES_V2US_DUAL = RULES_V2.replace(_V2_HEAD, DUAL_SPEECH_NOTE)
 
 RULES_BY_NAME = {"v1": RULES, "v2": RULES_V2, "v3": RULES_V3, "v2us": RULES_V2US, "v2us_dual": RULES_V2US_DUAL, "v2us_en": RULES_V2US_EN,
                  "v2_en": RULES_V2_EN, "v2us_en2": RULES_V2US_EN2, "v2_en2": RULES_V2_EN2,
-                 "v2us_en2_aod": RULES_V2US_EN2_AOD, "v2us_en2_aod2": RULES_V2US_EN2_AOD2}
+                 "v2us_en2_aod": RULES_V2US_EN2_AOD, "v2us_en2_aod2": RULES_V2US_EN2_AOD2,
+                 "v2_en2_onecall_v1": RULES_V2_EN2_ONECALL_V1}
 
 ENGLISH_RULES = {
     "en": ((RULES_V2US, RULES_V2US_EN, "v2us_en"), (RULES_V2, RULES_V2_EN, "v2_en")),

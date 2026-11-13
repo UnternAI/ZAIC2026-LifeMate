@@ -208,6 +208,28 @@ def render(b: dict, history: bool = False, flags: dict | None = None, check: dic
     return '\n'.join(lines)
 
 
+def is_agreed(b: dict) -> bool:
+
+    if 'mode' in b or 'source_hashes' in b:
+        raise ValueError('agree_or_dual_v1 requires the normalized (non rule-safety) block')
+    if b['sources'] != ['main', 'alt_whisper']:
+        raise ValueError('agree_or_dual_v1 requires exactly the Gipformer and Whisper hypotheses')
+    return not b['slots']
+
+
+def render_agree_or_dual(b: dict, history: bool = False) -> str:
+    """Agreed turn: one ensemble transcript (Gipformer surface form, same content as
+    Whisper). Disagreement: both raw transcripts, labelled by model, no diff and no
+    preferred source. History turns use the same rule."""
+    head = '<user_speech turn="history">' if history else '<user_speech>'
+    if is_agreed(b):
+        lines = [head, b['raw']['main']]
+    else:
+        lines = [head, f"gipformer: {b['raw']['main']}", f"whisper: {b['raw']['alt_whisper']}"]
+    lines.append('</user_speech>')
+    return '\n'.join(lines)
+
+
 def render_json(b: dict) -> dict:
     d = {s: b['raw'][s] for s in b['sources']} if b['slots'] else {'main': b['raw']['main']}
     d['diff'] = [{'id': sl['id'], 'options': [sl['options'][s] for s in b['sources']]} for sl in b['slots']]

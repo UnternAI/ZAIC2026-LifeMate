@@ -424,6 +424,11 @@ class SynthApps:
         return ctx.asr["noise"] if "noise" in ctx.asr else None
 
 
+    async def repair_case(self, slot, case, tickets, ctx, *, round_index):
+        from modules.datagen.sources.synthetic.repair import repair_request
+
+        return await repair_request(self, slot, case, tickets, ctx, round_index=round_index)
+
     async def author(self, slot: PlanRow, ctx: RunCtx) -> list[CaseSpec] | Rejection:
         fid, w, _ = slot.source_ref.split(".")
         fam = await self._family(ctx, self.family_plans(ctx)[fid])

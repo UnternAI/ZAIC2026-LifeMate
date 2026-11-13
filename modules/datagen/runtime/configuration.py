@@ -87,6 +87,10 @@ class RoleCfg(_Cfg):
     frac: float | None = None
 
 
+class PostSolveRepairCfg(_Cfg):
+    rounds: int = Field(default=1, ge=1, le=2, strict=True)
+
+
 class BudgetCfg(_Cfg):
     usd_cap: Decimal
     per_case_usd: dict[str, Decimal]

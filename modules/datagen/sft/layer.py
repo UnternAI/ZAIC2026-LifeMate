@@ -131,3 +131,8 @@ def _answer_of(attempt: dict) -> str:
         "message"
     ) or {}
     return (msg.get("content") or "").strip()
+
+
+def shortest_first(passing: list[tuple]) -> list[tuple]:
+
+    return sorted(passing, key=lambda p: len(p[1]))

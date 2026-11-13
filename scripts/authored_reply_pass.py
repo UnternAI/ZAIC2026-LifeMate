@@ -157,6 +157,9 @@ def collect_run(run_path: Path, admit: str) -> tuple[list[dict], Counter]:
 
 def allowed_rows(paths: list[str]) -> set[str]:
 
+    missing = [str(p) for p in paths if not Path(p).is_file()]
+    if missing:
+        raise SystemExit(f"--only-rows: no such file {missing} (paths are read from the engine tree's folder: give absolute paths)")
     return {str(row.get("key") or row["id"]) for path in paths for row in read_jsonl(Path(path))}
 
 

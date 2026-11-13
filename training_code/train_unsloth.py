@@ -40,17 +40,44 @@ def cli() -> tuple[str | None, dict]:
     ap.add_argument("--save-total-limit", type=int)
     ap.add_argument("--resume", choices=["no", "auto"])
     ap.add_argument("--no-merge", action="store_true", default=None, help="only save LoRA, no merged 16-bit copy")
+    ap.add_argument("--token-cache", help="directory for tokenized data, keyed by sha256 of the data")
+    ap.add_argument("--prepare-only", action="store_true",
+                    help="tokenize --data / --eval-data into --token-cache with the base tokenizer, then exit (no GPU)")
     a = vars(ap.parse_args())
-    return a.pop("config"), {k: (str(v) if isinstance(v, Path) else v) for k, v in a.items()}
+    prepare = a.pop("prepare_only")
+    return a.pop("config"), {k: (str(v) if isinstance(v, Path) else v) for k, v in a.items()}, prepare
+
+
+def load_data(cfg, tok, log):
+
+    batch = lambda texts: tok(texts, add_special_tokens=False)["input_ids"]
+    think_end = tok("</think>", add_special_tokens=False)["input_ids"]
+    key = f"{cfg['model']}@{cfg['revision']}"
+    train = C.build_store(cfg["data"], batch, think_end, cfg["max_len"], cfg["token_cache"], key, log)
+    evals = None
+    if cfg["eval_data"]:
+        evals = C.build_store(cfg["eval_data"], batch, think_end, cfg["max_len"], cfg["token_cache"], key, log)
+        if cfg["eval_max_rows"] and len(evals) > cfg["eval_max_rows"]:
+            import random
+            evals = evals.subset(sorted(random.Random(cfg["seed"]).sample(range(len(evals)), cfg["eval_max_rows"])))
+            log(f"[data] dev subsampled to {len(evals)} rows (seed {cfg['seed']})")
+    return train, evals
 
 
 def main():
-    config_path, cli_args = cli()
+    config_path, cli_args, prepare_only = cli()
     cfg = C.load_config(config_path, cli_args)
     if not cfg["data"]:
         sys.exit("--data (or data: in the YAML) is required")
     out = Path(cfg["out"])
     out.mkdir(parents=True, exist_ok=True)
+    if cfg["token_cache"] is None:
+        cfg["token_cache"] = str(out / "token_cache")
+    if prepare_only:
+        from transformers import AutoTokenizer
+        tok = AutoTokenizer.from_pretrained(cfg["model"], revision=cfg["revision"])
+        load_data(cfg, getattr(tok, "tokenizer", tok), lambda m: print(m, flush=True))
+        return
 
     os.environ.setdefault("UNSLOTH_RETURN_LOGITS", "1")
 
@@ -83,24 +110,15 @@ def main():
     lora = C.check_lora_pairs([n for n, _ in model.named_parameters()], cfg["target"])
     log(f"[lora] target {cfg['target']}: {lora}")
 
-    encode = lambda text: tok(text, add_special_tokens=False)["input_ids"]
-    think_end = encode("</think>")
-    train = C.load_rows(cfg["data"], encode, think_end, cfg["action_weight"], cfg["max_len"], log)
-    evals = None
-    if cfg["eval_data"]:
-        evals = C.load_rows(cfg["eval_data"], encode, think_end, 1.0, cfg["max_len"], log)
-        if cfg["eval_max_rows"] and len(evals) > cfg["eval_max_rows"]:
-            import random
-            evals = random.Random(cfg["seed"]).sample(evals, cfg["eval_max_rows"])
-            log(f"[data] dev subsampled to {len(evals)} rows (seed {cfg['seed']})")
+    train, evals = load_data(cfg, tok, log)
     sampling = bool(cfg["behaviour_target"] or cfg["source_weights"])
     row_w, mix = C.row_weights(train, cfg["behaviour_target"], cfg["source_weights"],
                                cfg["min_row_weight"], cfg["max_row_weight"])
     log(f"[data] behaviour mix {json.dumps(mix)}")
-    n_sup = sum(sum(x != -100 for x in r["labels"]) for r in train)
-    n_act = sum(sum(r["action_mask"]) for r in train)
-    log(f"[data] {sum(len(r['input_ids']) for r in train) / 1e6:.1f}M input tokens, {n_sup / 1e3:.0f}k supervised, "
-        f"action share {n_act / max(1, n_sup):.1%} of supervised tokens")
+    tc = train.token_counts()
+    n_sup = tc["thinking"] + tc["action"]
+    log(f"[data] {tc['input'] / 1e6:.1f}M input tokens, {n_sup / 1e3:.0f}k supervised, "
+        f"action share {tc['action'] / max(1, n_sup):.1%} of supervised tokens")
 
     per_update = cfg["batch_size"] * cfg["grad_accum"] * world
     total = cfg["max_steps"] if cfg["max_steps"] > 0 else int(len(train) / per_update * cfg["epochs"])
@@ -134,7 +152,8 @@ def main():
 
     Trainer_ = C.make_trainer_class(Trainer)
     trainer = Trainer_(model=model, args=args, train_dataset=train, eval_dataset=evals,
-                       data_collator=C.Collator(tok.pad_token_id if tok.pad_token_id is not None else tok.eos_token_id),
+                       data_collator=C.Collator(tok.pad_token_id if tok.pad_token_id is not None else tok.eos_token_id,
+                                                cfg["action_weight"]),
                        callbacks=C.make_callbacks(TrainerCallback, out, is_main, log))
     trainer.model_accepts_loss_kwargs = True
     if sampling:
@@ -165,7 +184,8 @@ def main():
     record = {"config": cfg, "config_file": config_path, "lora": lora, "behaviour_mix": mix,
               "data_sha256": C.file_sha256(cfg["data"]),
               "eval_sha256": C.file_sha256(cfg["eval_data"]) if cfg["eval_data"] else None,
-              "rows": len(train), "eval_rows": len(evals or []), "total_steps": total, "world": world}
+              "rows": len(train), "eval_rows": len(evals) if evals is not None else 0, "tokens": tc,
+              "total_steps": total, "world": world}
     (out / "train_args.json").write_text(json.dumps(record, indent=1, default=str), encoding="utf-8")
     log(f"[done] LoRA -> {best_dir}" + (f" | last -> {out / 'lora_last'}" if every else ""))
 

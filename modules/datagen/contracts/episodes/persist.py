@@ -16,7 +16,7 @@ from modules.datagen.contracts.episodes.work import Track
 
 Source = Literal["c1_blind", "c2_synth", "c3_rename", "c4_recover", "c5_rft"]
 StepKind = Literal["call", "ask", "stop", "no_call"]
-ThinkingSource = Literal["teacher_inline", "teacher_plan", "student"]
+ThinkingSource = Literal["teacher_inline", "teacher_plan", "teacher_native", "student"]
 
 
 def to_jsonl(model: BaseModel) -> str:

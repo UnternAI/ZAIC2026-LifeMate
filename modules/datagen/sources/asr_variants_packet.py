@@ -8,7 +8,7 @@ import json
 import re
 from pathlib import Path
 
-from modules.agent.v75 import prompt as AP
+from modules.agent.v9 import prompt as AP
 from modules.datagen.agents.prompts import rules as R
 from modules.datagen.agents.prompts.router import route_v75pkg, v75pkg_hint, with_speech
 
@@ -56,7 +56,3 @@ def user_turns(train_path: Path) -> dict[str, list[tuple[str, str]]]:
 def _user_msgs(msgs: list[dict]) -> list[int]:
     return [i for i, m in enumerate(msgs) if m.get("role") == "user"
             and not (m.get("content") or "").lstrip().startswith("<tool_response>")]
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

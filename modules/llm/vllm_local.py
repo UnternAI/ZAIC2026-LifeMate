@@ -1,7 +1,6 @@
 import contextlib
 import itertools
 import logging
-import os
 from collections import defaultdict, deque
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,13 +17,17 @@ USAGE_KEYS = ("requests", "prompt_tokens", "generated_tokens", "cached_prefix_to
 
 
 def early_abort_enabled() -> bool:
-    return os.environ.get("V75_LOOP_EARLY_ABORT", "0").strip().lower() not in _OFF
+    from modules.agent.v9.env import get_env
+
+    return get_env("V9_LOOP_EARLY_ABORT", "0").strip().lower() not in _OFF
 
 
 def loop_rule_from_env(default: str = LOOP_CUT_LEGACY) -> str:
-    rule = os.environ.get("V75_LOOP_CUT", "").strip().lower() or default
+    from modules.agent.v9.env import get_env
+
+    rule = get_env("V9_LOOP_CUT", "").strip().lower() or default
     if rule not in (LOOP_CUT_STREAM, LOOP_CUT_LEGACY):
-        raise ValueError(f"V75_LOOP_CUT must be {LOOP_CUT_STREAM} or {LOOP_CUT_LEGACY}, got {rule!r}")
+        raise ValueError(f"V9_LOOP_CUT (V75_LOOP_CUT) must be {LOOP_CUT_STREAM} or {LOOP_CUT_LEGACY}, got {rule!r}")
     return rule
 
 
@@ -195,6 +198,7 @@ class LocalBackend(ChatTemplate):
 
     def __init__(self, model: Path, max_model_len: int, max_new_tokens: int, thinking: bool, seed: int = 0):
         from vllm import LLM
+        from modules.agent.v9.env import get_env
 
         model = model.resolve()
         if not (model / "config.json").is_file() or (model / "adapter_config.json").exists():
@@ -208,9 +212,9 @@ class LocalBackend(ChatTemplate):
         self.usage = dict.fromkeys(USAGE_KEYS, 0)
         self.llm = LLM(
             model=str(model), tokenizer=str(model), max_model_len=max_model_len,
-            gpu_memory_utilization=float(os.environ.get("V75_GPU_MEMORY_UTILIZATION", "0.62")),
+            gpu_memory_utilization=float(get_env("V9_GPU_MEMORY_UTILIZATION", "0.62")),
             tensor_parallel_size=1, seed=seed, max_num_seqs=1,
-            enforce_eager=os.environ.get("V75_ENFORCE_EAGER") == "1",
+            enforce_eager=get_env("V9_ENFORCE_EAGER") == "1",
         )
         self.tok = self.llm.get_tokenizer()
         self._sampling = {}

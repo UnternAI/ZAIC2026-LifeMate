@@ -395,9 +395,11 @@ FINGERPRINT_HARD = ("data_sha256", "eval_sha256", "rows", "rows_per_update", "ep
                     "warmup_ratio", "optim", "weight_decay", "seed", "r", "alpha", "target", "loss_mode", "loss_weights",
                     "sampler", "source_share", "source_max_share", "samples_per_epoch", "behaviour_target",
                     "source_weights", "exclude_groups", "dev_frac", "dev_seed", "init_adapter_sha256", "model", "revision",
-                    "max_len")
+                    "max_len", "action_weight", "arg_key_weight", "max_arg_factor", "min_row_weight",
+                    "max_row_weight", "max_repeat", "group_cap", "source_groups", "sampler_by_step",
+                    "sampler_strict", "lora_dropout", "use_rslora", "load_4bit", "max_grad_norm", "strict_args")
 FINGERPRINT_SOFT = ("world", "grad_accum", "batch_size", "eval_every_frac", "save_every_frac", "save_total_limit",
-                    "stop_after_epoch", "eval_max_rows")
+                    "stop_after_epoch", "eval_max_rows", "select_by")
 
 
 def run_fingerprint(cfg: dict, *, world: int, rows: int, data_sha: str, eval_sha, init_sha) -> dict:

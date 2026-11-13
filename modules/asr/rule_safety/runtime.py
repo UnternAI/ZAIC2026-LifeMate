@@ -2,15 +2,16 @@
 from __future__ import annotations
 
 import re
-import os
 import unicodedata
 
 
 def enabled_from_env() -> bool:
     """Read only the shared safety switch; reject ambiguous spellings."""
-    value = os.environ.get('V75_ASR_RULE_SAFETY', '0').strip().lower()
+    from modules.agent.v9.env import get_env
+
+    value = get_env('V9_ASR_RULE_SAFETY', '0').strip().lower()
     if value not in {'1', 'true', 'yes', 'on', '0', 'false', 'no', 'off'}:
-        raise ValueError('V75_ASR_RULE_SAFETY requires an explicit boolean')
+        raise ValueError('V9_ASR_RULE_SAFETY (V75_ASR_RULE_SAFETY) requires an explicit boolean')
     return value in {'1', 'true', 'yes', 'on'}
 
 

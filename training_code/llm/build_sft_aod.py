@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from modules.agent.v75 import prompt as AP
+from modules.agent.v9 import prompt as AP
 from modules.datagen.agents.prompts.rules import THINKING_HINTS_V8
 from modules.datagen.sft.render import GEN_OPEN, load_template, render_row
 

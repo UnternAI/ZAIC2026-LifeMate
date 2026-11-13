@@ -3,8 +3,8 @@ from __future__ import annotations
 import collections
 from pathlib import Path
 
-from modules.agent.v75 import V75Agent
-from modules.agent.v75 import V75Config
+from modules.agent.v9 import V9Agent
+from modules.agent.v9 import V9Config
 
 from modules.datagen.sources.train_steps import _Renderer
 from modules.datagen.sources.train_steps import iter_call_steps
@@ -33,10 +33,10 @@ def _render(
     )
 
 
-def sft_agent() -> V75Agent:
+def sft_agent() -> V9Agent:
 
-    agent = V75Agent(
-        V75Config(asr_post=(), speech_placebo=True),
+    agent = V9Agent(
+        V9Config(asr_post=(), speech_placebo=True),
         llm=_Renderer(),
         transcriber=lambda s: {},
     )

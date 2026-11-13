@@ -94,10 +94,10 @@ def _turn_message(turn: Turn, codec: ToolNameCodec) -> dict:
 
 def solver_system(system: str, rules: str) -> str:
 
-    from modules.agent.v75.prompt import RULES_V2_EN2
-    from modules.agent.v75.prompt import RULES_V2US_EN2
-    from modules.agent.v75.prompt import RULES_V2US_EN2_AOD2
-    from modules.agent.v75.prompt import english_system
+    from modules.agent.v9.prompt import RULES_V2_EN2
+    from modules.agent.v9.prompt import RULES_V2US_EN2
+    from modules.agent.v9.prompt import RULES_V2US_EN2_AOD2
+    from modules.agent.v9.prompt import english_system
 
     aod = rules == "en2_aod2"
     if system.startswith(RULES_V2US_EN2_AOD2):
@@ -118,6 +118,7 @@ def teacher_messages(
     suffix: str,
     *,
     system_rules: str | None = None,
+    replay_notes: bool = True,
 ) -> list[dict]:
 
     msgs = capture.messages
@@ -144,6 +145,10 @@ def teacher_messages(
                     f"capture round {capture.round} has more assistant turns than prior turns"
                 )
             wire = _turn_message(turn, codec)
+            if not replay_notes:
+                wire = {**wire, "content": ""}
+                wire.pop("reasoning_content", None)
+                wire.pop("reasoning", None)
             pending = [tc["id"] for tc in wire.get("tool_calls") or []]
             out.append(wire)
         elif m["role"] == "tool":

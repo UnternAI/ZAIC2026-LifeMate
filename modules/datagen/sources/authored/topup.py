@@ -14,6 +14,7 @@ from modules.datagen.sources.authored import tables
 from modules.datagen.sources.authored.pack import AuthoredPack
 from modules.datagen.sources.authored.pack import PackIssue
 from modules.datagen.sources.authored.pack import is_topup_key
+from modules.datagen.sources.authored.pack import parse_slot
 from modules.datagen.world.appspec import TEMPORAL_FORMATS
 
 if TYPE_CHECKING:
@@ -262,7 +263,7 @@ def pack_voice(pack: AuthoredPack) -> dict:
     with_history = history_calls = 0
     every = {k: {x for r in sc.requests.values() for x in exchanges(r.history_texts)} for k, sc in pack.scenarios.items()}
     duplicates = []
-    slots = sorted(k for k in pack.scenarios if is_topup_key(k))
+    slots = sorted((k for k in pack.scenarios if is_topup_key(k)), key=parse_slot)
     for key in slots:
         sc, doc = pack.scenarios[key], pack.flows.get(key)
         requests += [v.audio_text for r in sc.requests.values() for v in r.variants]

@@ -46,6 +46,12 @@ class CandidateExportOptions(Contract):
     exclude_cases_file: Path | None = None
 
 
+    row_group: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_]{0,63}$")
+
+
+    row_source: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_]{0,63}$")
+
+
 class ParityOptions(Contract):
     ids: int | None = Field(default=None, gt=0, strict=True)
     text_rows: Path | None = None

@@ -90,11 +90,10 @@ def asr_channels(cfg: Config) -> dict[str, Any]:
         p = Path(cfg.asr.oof_block_cache)
         out["cache"] = CacheChannel(p if p.is_absolute() else REPO / p)
     if cfg.asr.noise_model:
-        from modules.datagen.sources.asr.channels import NoiseChannel
-        from modules.datagen.sources.asr.noise_fit import NoiseModel
+        from modules.datagen.sources.asr.channels import noise_channel
 
         p = Path(cfg.asr.noise_model)
-        out["noise"] = NoiseChannel(NoiseModel.load(p if p.is_absolute() else REPO / p))
+        out["noise"] = noise_channel(p if p.is_absolute() else REPO / p)
     return out
 
 

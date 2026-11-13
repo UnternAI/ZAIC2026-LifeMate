@@ -57,6 +57,8 @@ class NoiseOptions(Contract):
     max_ngram: int = Field(default=3, ge=1, le=8, strict=True)
     min_occ: int = Field(default=2, gt=0, strict=True)
 
+    joint: bool = False
+
 
 class StudentRolloutOptions(Contract):
     mode: Literal["greedy"] = "greedy"

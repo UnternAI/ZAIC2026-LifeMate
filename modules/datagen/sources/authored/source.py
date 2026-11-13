@@ -9,6 +9,7 @@ from typing import Any
 
 import modules.datagen.runtime.identity as ids
 from modules.datagen.contracts.native import canonical_hash
+from modules.datagen.sources.authored import distractors
 from modules.datagen.sources.authored.pack import ROLES
 from modules.datagen.sources.authored.pack import AuthoredPack
 from modules.datagen.sources.authored.pack import PackError
@@ -63,13 +64,22 @@ class AuthoredFamiliesSource(SynthApps):
         super().__init__(cfg, cards=[])
         self.pack = loaded
         self.select: str | None = getattr(cfg, "c2_authored_select", None)
+        self.distractors: dict[str, tuple[str, ...]] = distractors.load(
+            getattr(cfg, "c2_authored_distractors", None), loaded.family.family_id
+        )
         self.feedback: dict[str, list[FeedbackIssue]] = {}
         self.authored: dict[str, list[Authored]] = {}
 
 
     def identity_manifest(self) -> dict:
 
-        return self.pack.identity(self.select)
+        out = self.pack.identity(self.select)
+        try:
+            slots = self.pack.slot_keys(self.select)
+        except PackError:
+            slots = None
+        bound = distractors.digest(self.distractors, slots)
+        return {**out, "distractors": bound} if bound else out
 
     def digest(self) -> str:
         return canonical_hash(self.identity_manifest())
@@ -129,10 +139,15 @@ class AuthoredFamiliesSource(SynthApps):
 
         return cell
 
-    def installed_for(self, slot: PlanRow, fam: Family) -> list[str]:
+    def _installed(self, ctx: RunCtx, slot: PlanRow, fam: Family) -> list[str]:
 
-        app_ids = [a.spec.id for a in fam.apps]
-        return [app_ids[i] for i in ids.rng_for(slot.plan_id, "installed").permutation(len(app_ids))]
+        own = super()._installed(ctx, slot, fam)
+        extra = self.distractors.get(slot_of(slot.source_ref), ())
+        if not extra:
+            return own
+        distractors.check(extra, ctx.rt.train_app_ids, own, slot.source_ref)
+        merged = [*own, *extra]
+        return [merged[i] for i in ids.rng_for(slot.plan_id, "installed_all").permutation(len(merged))]
 
     def app_of(self, fam: Family, role: str) -> str:
 

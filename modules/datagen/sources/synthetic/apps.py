@@ -485,7 +485,10 @@ class SynthApps:
         return ladder_from_cfg(self.cfg)
 
     def required_gates(self, case: CaseSpec, behaviour: Behaviour) -> tuple[str, ...]:
-        return registry.required_for(case.kind, behaviour)
+        from modules.datagen.checks.episode.rc2 import enabled
+
+        gates = getattr(self.cfg, "gates", None)
+        return registry.required_for(case.kind, behaviour, gates=gates if enabled(gates) else None)
 
     def external_gates(
         self, case: CaseSpec, track: Track, ctx: RunCtx

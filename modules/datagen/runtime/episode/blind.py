@@ -118,6 +118,7 @@ def teacher_messages(
     suffix: str,
     *,
     system_rules: str | None = None,
+    replay_notes: bool = True,
 ) -> list[dict]:
 
     msgs = capture.messages
@@ -144,6 +145,10 @@ def teacher_messages(
                     f"capture round {capture.round} has more assistant turns than prior turns"
                 )
             wire = _turn_message(turn, codec)
+            if not replay_notes:
+                wire = {**wire, "content": ""}
+                wire.pop("reasoning_content", None)
+                wire.pop("reasoning", None)
             pending = [tc["id"] for tc in wire.get("tool_calls") or []]
             out.append(wire)
         elif m["role"] == "tool":

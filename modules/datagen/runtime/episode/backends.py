@@ -54,7 +54,7 @@ class Decision:
     served_model: str | None
     usage: TokenUsage | None
     finish_reason: str | None
-    thinking_source: Literal["teacher_inline", "teacher_plan", "student", "none"]
+    thinking_source: Literal["teacher_inline", "teacher_plan", "teacher_native", "student", "none"]
     issues: tuple[
         str, ...
     ] = ()

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 
-from .tri_v75 import TriV75Agent
+from .provider import ProviderAgent
 from .v9 import V9Agent, V9Config
 
 
@@ -12,13 +12,13 @@ def asr_provider_from_env() -> str | None:
 
 def runtime_from_env() -> str:
     name = os.environ.get("LIFEMATE_RUNTIME", "shared").strip().lower() or "shared"
-    if name not in ("shared", "tri"):
-        raise ValueError(f"LIFEMATE_RUNTIME must be shared or tri, got {name!r}")
+    if name not in ("shared", "provider", "tri"):
+        raise ValueError(f"LIFEMATE_RUNTIME must be shared or provider (legacy alias: tri), got {name!r}")
     return name
 
 
-class LifeMateAgent(TriV75Agent):
-
+class LifeMateAgent(ProviderAgent):
+    """Packaged name; shared runtime by default, provider runtime only when explicitly selected."""
 
     def __init__(self, cfg: V9Config | None = None, llm=None, transcriber=None):
         super().__init__(cfg, llm=llm, transcriber=transcriber)
@@ -28,7 +28,7 @@ class LifeMateAgent(TriV75Agent):
     @property
     def runtime(self) -> type[V9Agent]:
         """The agent class whose runtime hooks this sample path uses."""
-        return TriV75Agent if self.runtime_name == "tri" else V9Agent
+        return ProviderAgent if self.runtime_name in ("provider", "tri") else V9Agent
 
     @property
     def require_speech_block(self) -> bool:

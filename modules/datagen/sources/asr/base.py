@@ -69,8 +69,41 @@ def to_spoken(text: str) -> str:
     return render_spoken(text)
 
 
+DIFF_V1 = "diff_v1"
+AGREE_OR_DUAL = "agree_or_dual_v1"
+SPEECH_FORMATS = (DIFF_V1, AGREE_OR_DUAL)
+_GIP, _WHISPER = "gipformer: ", "whisper: "
+_speech_format = DIFF_V1
+
+
+def set_speech_format(name: str | None) -> None:
+
+    global _speech_format
+    name = name or DIFF_V1
+    if name not in SPEECH_FORMATS:
+        raise ValueError(f"unknown speech format {name!r}")
+    _speech_format = name
+
+
+def speech_format() -> str:
+    return _speech_format
+
+
+def format_of(block: str) -> str:
+
+    lines = block.split("\n")
+    return DIFF_V1 if len(lines) > 1 and lines[1].startswith("main: ") else AGREE_OR_DUAL
+
+
 def parse_block(block: str) -> dict[str, str]:
 
+    if format_of(block) == AGREE_OR_DUAL:
+        body = block.split("\n")[1:-1]
+        if len(body) == 1 and body[0]:
+            return {"main": body[0]}
+        if len(body) == 2 and body[0].startswith(_GIP) and body[1].startswith(_WHISPER):
+            return {"main": body[0][len(_GIP) :], "alt_whisper": body[1][len(_WHISPER) :]}
+        raise ValueError("block is neither one agreed line nor a gipformer / whisper pair")
     us, _, _ = speech_modules()
     out: dict[str, str] = {}
     for line in block.splitlines():
@@ -82,8 +115,14 @@ def parse_block(block: str) -> dict[str, str]:
     return out
 
 
-def render_block(hyps: dict[str, str], *, history: bool = False) -> tuple[str, int]:
+def render_block(hyps: dict[str, str], *, history: bool = False, fmt: str | None = None) -> tuple[str, int]:
 
+    if (fmt or _speech_format) == AGREE_OR_DUAL:
+        from modules.asr import user_speech as live
+
+        main = hyps["main"]
+        built = live.build({"main": main, "alt_whisper": hyps.get("alt_whisper") or main})
+        return live.render_agree_or_dual(built, history=history), len(built["slots"])
     us, _, _ = speech_modules()
     built = us.build({k: v for k, v in hyps.items() if v is not None})
     return us.render(built, history=history), len(built["slots"])
@@ -238,6 +277,12 @@ HISTORY_HEAD = '<user_speech turn="history">'
 def _roundtrips(block: str) -> bool:
 
     lines = block.split("\n")
+    if format_of(block) == AGREE_OR_DUAL:
+        try:
+            hyps = parse_block(block)
+        except ValueError:
+            return False
+        return render_block(hyps, history=lines[0] == HISTORY_HEAD, fmt=AGREE_OR_DUAL)[0] == block
     if lines[0] == HISTORY_HEAD:
         return (
             len(lines) == 4
@@ -245,7 +290,7 @@ def _roundtrips(block: str) -> bool:
             and lines[2].startswith("diff: ")
             and lines[3] == "</user_speech>"
         )
-    return render_block(parse_block(block))[0] == block
+    return render_block(parse_block(block), fmt=DIFF_V1)[0] == block
 
 
 def block_format(r: SpeechRender) -> GateResult:

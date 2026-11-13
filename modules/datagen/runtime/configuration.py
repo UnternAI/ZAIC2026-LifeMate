@@ -197,6 +197,17 @@ class AsrCfg(_Cfg):
     tts: str | None = None
 
 
+    speech_format: Literal["diff_v1", "agree_or_dual_v1"] | None = None
+
+    @model_serializer(mode="wrap")
+    def _omit_unset_speech_format(self, handler):
+
+        out = handler(self)
+        if isinstance(out, dict) and out.get("speech_format") is None:
+            out.pop("speech_format", None)
+        return out
+
+
 class ParityCfg(_Cfg):
     v6_text_rows: str | None = None
     v6_asr_rows: str | None = None

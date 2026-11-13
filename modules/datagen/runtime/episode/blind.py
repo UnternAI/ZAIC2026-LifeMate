@@ -109,7 +109,14 @@ def teacher_messages(
     if system_rules:
         from modules.agent.v75.prompt import english_system
 
-        system = english_system(system, system_rules)
+        system = english_system(system, "en2" if system_rules == "en2_aod2" else system_rules)
+        if system_rules == "en2_aod2":
+
+            from modules.agent.v75.prompt import RULES_V2US_EN2
+            from modules.agent.v75.prompt import RULES_V2US_EN2_AOD2
+
+            if system.startswith(RULES_V2US_EN2):
+                system = RULES_V2US_EN2_AOD2 + system[len(RULES_V2US_EN2) :]
     out = [
         {
             "role": "system",

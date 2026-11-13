@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -65,6 +66,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--export", required=True, type=Path)
     ap.add_argument("--per-file", type=int, default=60)
     ap.add_argument("--result-chars", type=int, default=420)
+    ap.add_argument("--cache", type=Path, help="jsonl of earlier verdicts keyed by the digest text's sha256")
     args = ap.parse_args(argv[1:])
     export = args.export.resolve()
     items = []
@@ -80,6 +82,14 @@ def main(argv: list[str]) -> int:
     out.mkdir(parents=True, exist_ok=True)
     for old in out.glob("digest_*.md"):
         old.unlink()
+    judged: set[str] = set()
+    if args.cache and args.cache.is_file():
+        judged = {json.loads(line)["sha"] for line in args.cache.read_text(encoding="utf-8").splitlines() if line.strip()}
+    texts = {it["id"]: digest(it, args.result_chars) for it in items}
+    shas = {cid: hashlib.sha256(text.encode("utf-8")).hexdigest() for cid, text in texts.items()}
+    (out / "all_cases.json").write_text(json.dumps(shas, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    total = len(items)
+    items = [it for it in items if shas[it["id"]] not in judged]
     files, chunk, family = [], [], None
     for it in items:
         fam = _obj(it.get("_meta") or {}).get("family")
@@ -93,10 +103,10 @@ def main(argv: list[str]) -> int:
     index = []
     for k, chunk in enumerate(files):
         path = out / f"digest_{k:02d}.md"
-        path.write_text("\n\n".join(digest(it, args.result_chars) for it in chunk) + "\n", encoding="utf-8")
+        path.write_text("\n\n".join(texts[it["id"]] for it in chunk) + "\n", encoding="utf-8")
         index.append({"file": str(path), "cases": [it["id"] for it in chunk]})
     (out / "index.json").write_text(json.dumps(index, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-    print(json.dumps({"cases": len(items), "files": len(files), "dir": str(out)}))
+    print(json.dumps({"cases": total, "to_audit": len(items), "already_judged": total - len(items), "files": len(files), "dir": str(out)}))
     return 0
 
 

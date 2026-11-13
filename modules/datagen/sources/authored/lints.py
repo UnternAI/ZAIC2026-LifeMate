@@ -48,7 +48,7 @@ MAX_HARD_PHENOMENA = 1
 MAX_DERIVATIONS = 1
 
 
-FUZZY_REF_KINDS = frozenset({"utterance", "free_text", "history"})
+FUZZY_REF_KINDS = frozenset({"utterance", "free_text", "history", "result"})
 PLAIN_STRING_REF_KINDS = frozenset({"result", "enum", "context", "history", "utterance"})
 XREF_REF_KINDS = frozenset({"result", "history"})
 

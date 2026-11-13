@@ -110,3 +110,18 @@ def test_trainer_keeps_the_checkpoint_with_the_highest_accuracy(tmp_path):
     t.train()
     accs = [h["eval_acc_action"] for h in t.state.log_history if "eval_acc_action" in h]
     assert len(accs) == 4 and t.state.best_metric == pytest.approx(max(accs))
+
+
+def _resume_args(out, **kw):
+    base = dict(max_steps=-1, num_train_epochs=4, lr_scheduler_type="cosine", warmup_steps=1, optim="adamw_torch",
+                learning_rate=5e-3, save_strategy="epoch", save_total_limit=4)
+    return _args(out, **{**base, **kw})
+
+
+def _run(out, model, cbs_kw=None, resume=None, **kw):
+    t = C.make_trainer_class(transformers.Trainer)(
+        model=model, args=_resume_args(out / "checkpoints", **kw), train_dataset=_dataset(12), data_collator=C.Collator(0),
+        callbacks=C.make_callbacks(transformers.TrainerCallback, out, lambda: True, lambda m: None, **(cbs_kw or {})))
+    t.configure_loss("per_part", mean_args=1.0)
+    t.train(resume_from_checkpoint=resume)
+    return t

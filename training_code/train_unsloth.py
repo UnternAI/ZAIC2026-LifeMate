@@ -267,6 +267,10 @@ def main():
                                      f"--init-adapter {resume} to warm start from it), or --force-resume.")
                 log(f"[resume] FORCED despite: {msg}")
         else:
+            if cfg["sampler"] == "weighted" and not cfg["force_resume"]:
+                raise SystemExit(f"[resume] {resume} has no run_fingerprint.json: the weighted draw algorithm cannot "
+                                 "be verified. Use a new --out with --init-adapter to warm start, or --force-resume "
+                                 "to explicitly accept a changed continuation.")
             log(f"[resume] {resume} has no run_fingerprint.json (saved before this check existed): make sure the data "
                 f"file, epochs, lr, rows per update and LoRA settings are the ones of that run")
 

@@ -14,10 +14,12 @@ from pydantic import JsonValue
 from modules.datagen.contracts.native import Contract
 from modules.datagen.contracts.native import canonical_bytes
 from modules.datagen.sources.curriculum.calc import calc_value
+from modules.datagen.sources.curriculum.calc import fit_param_format
 from modules.datagen.sources.curriculum.calc import same_value
 from modules.datagen.contracts.episodes.gen import BlueprintGen
 from modules.datagen.contracts.episodes.work import ASK_TOOL
 from modules.datagen.contracts.episodes.work import Behaviour
+from modules.datagen.world.scored_hash import changed_state_key
 from modules.datagen.world.state import WorldSpec
 
 if TYPE_CHECKING:
@@ -112,6 +114,16 @@ class Answer:
     post_history_world: WorldSpec | None = None
 
 
+def read_is_empty(res: Any) -> bool:
+
+    if not isinstance(res, dict) or res.get("ok") is False:
+        return False
+    if res.get("done") is False:
+        return True
+    lists = [v for v in res.values() if isinstance(v, list)]
+    return bool(lists) and not any(lists)
+
+
 def get_path(obj: Any, path: str) -> tuple[bool, Any]:
 
     for tok in re.findall(r"[^.\[\]]+", path):
@@ -172,6 +184,8 @@ def _rows(state: dict) -> dict[str, dict[str, dict[str, dict]]]:
 
 
 class _Executor:
+    spoken = False
+
     def __init__(
         self,
         rt: Runtime,
@@ -191,6 +205,8 @@ class _Executor:
         self.issues: list[FeedbackIssue] = []
         self.env = rt.synth_env("blueprint", world, self.installed)
         self.now = world.current_time
+
+        self.spoken = bool(getattr(rt, "temporal_spoken", False))
         self._history_log: list[dict] = []
 
     def issue(self, code: str, message: str, where: str | None = None) -> None:
@@ -217,7 +233,9 @@ class _Executor:
             and bp.ask is None
             and bp.empty is None
             and not writes,
-            "ask": bp.ask is not None and bp.empty is None and not writes,
+            "ask": bp.ask is not None
+            and bp.empty is None
+            and len(writes) == cell.writes,
             "empty": bp.empty is not None and bp.ask is None and not bp.calls,
         }[b]
         if not want:
@@ -229,6 +247,18 @@ class _Executor:
                 self.issue(
                     "skeleton_mismatch",
                     f"{len(writes)} writes, cell wants {cell.writes}",
+                )
+            first = writes[0] if writes else len(kinds)
+            if first != cell.reads_before_write:
+                self.issue(
+                    "skeleton_mismatch",
+                    f"{first} reads before the first write, cell wants {cell.reads_before_write}",
+                )
+        elif b == "ask" and cell.writes:
+            if len(writes) != cell.writes:
+                self.issue(
+                    "skeleton_mismatch",
+                    f"{len(writes)} writes before the ask, cell wants {cell.writes}",
                 )
             first = writes[0] if writes else len(kinds)
             if first != cell.reads_before_write:
@@ -275,7 +305,7 @@ class _Executor:
                 results.append({"ok": False, "error": v["error"]})
                 calls.append(call)
                 continue
-            before = self.env.get_state_hash()
+            before = changed_state_key(self.env)
             res = self.env.call(pc.tool, args)
             calls.append(call)
             results.append(res)
@@ -303,7 +333,10 @@ class _Executor:
         seen: set[bytes],
     ) -> None:
         kind = self.kind_of(pc.tool)
-        if kind == "read" and res.get("done") is False:
+        final_read = self.cell.ask_kind == "not_found" and where == (
+            f"calls[{len(self.bp.calls) - 1}]"
+        )
+        if kind == "read" and res.get("done") is False and not final_read:
             self.issue(
                 "read_noop", f"{pc.tool} found nothing: {res.get('message')}", where
             )
@@ -316,7 +349,7 @@ class _Executor:
                     where,
                 )
             seen.add(key)
-            if res.get("done") is False or self.env.get_state_hash() == before:
+            if res.get("done") is False or changed_state_key(self.env) == before:
                 self.issue(
                     "noop_write",
                     f"{pc.tool} changed no state: {res.get('message', 'hash unchanged')}",
@@ -390,7 +423,7 @@ class _Executor:
         if k == "result":
             return self._result(ref, idx, results, where)
         if k == "calc":
-            return self._calc(ref, where)
+            return self._calc(ref, schema, where)
         self.issue("value_kind_unknown", f"unknown ValueRef kind {k!r}", where)
         return False, None
 
@@ -446,11 +479,11 @@ class _Executor:
             )
         return True, v
 
-    def _calc(self, ref: ValueRef, where: str) -> tuple[bool, Any]:
+    def _calc(self, ref: ValueRef, schema: dict, where: str) -> tuple[bool, Any]:
         if not ref.expr:
             self.issue("calc_unparsable", "a calc value needs an expr", where)
             return False, None
-        v = calc_value(ref.expr, self.now)
+        v = calc_value(ref.expr, self.now, spoken=self.spoken)
         if v is None:
             self.issue("calc_unparsable", f"cannot evaluate {ref.expr!r}", where)
             return False, None
@@ -458,7 +491,7 @@ class _Executor:
             self.issue(
                 "calc_mismatch", f"{ref.expr!r} = {v!r}, not {ref.literal!r}", where
             )
-        return True, v
+        return True, fit_param_format(v, schema)
 
     def _xref(
         self, pc: PlannedCall, args: dict, earlier: list[dict], where: str
@@ -529,6 +562,9 @@ class _Executor:
                 f"{a.param} has a single possible value, so it is derivable",
                 "ask",
             )
+        if cell.ask_kind == "not_found":
+            self._not_found(results)
+            return
         if (cell.ask_kind or "missing_value") == "ambiguous_ref":
             if not coll or not ambiguous_reads(bp.calls, results, app, coll):
                 self.issue(
@@ -550,6 +586,7 @@ class _Executor:
                 f"{a.param} can be taken from the utterance or history ({stated[0]!r})",
                 "ask",
             )
+
 
     def _empty(self) -> None:
         e = self.bp.empty
@@ -605,7 +642,11 @@ class _Executor:
         return v if ok else None
 
     def _effects(self, entries: list, results: list[dict]) -> None:
-        claims = self.bp.expected_effect if self.cell.behaviour in ("act",) else ()
+
+        checked = self.cell.behaviour == "act" or (
+            self.cell.behaviour == "ask" and self.cell.writes > 0
+        )
+        claims = self.bp.expected_effect if checked else ()
         if self.bp.empty is not None and self.bp.empty.kind == "no_capability":
             claims = ()
         free = list(entries)
@@ -647,7 +688,7 @@ class _Executor:
 
     def _derivations(self) -> None:
         for n, d in enumerate(self.bp.derivations):
-            v = calc_value(d.expr, self.now)
+            v = calc_value(d.expr, self.now, spoken=self.spoken)
             if v is None:
                 self.issue(
                     "calc_unparsable",

@@ -59,6 +59,23 @@ def hint_ngrams(hints: tuple[str, ...]) -> frozenset:
     return frozenset(out)
 
 
+def known_hints() -> tuple[str, ...]:
+
+    import modules.datagen.agents.prompts.rules as rules
+
+    unused = set(getattr(rules, "UNUSED_HINTS", ()))
+    texts = [
+        v
+        for k, v in vars(rules).items()
+        if isinstance(v, str) and k.isupper() and len(v) > 80 and k not in unused
+    ]
+    return (
+        tuple(texts)
+        + HISTORICAL_ENGLISH_HINT_PROSE
+        + CLOSING_SENTENCES
+    )
+
+
 @dataclass(frozen=True)
 class HintLeakCheck:
     criterion_id: str

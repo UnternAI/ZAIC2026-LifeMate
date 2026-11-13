@@ -9,6 +9,8 @@ from typing import Collection
 from typing import Mapping
 
 from modules.datagen.contracts.native import GateResult
+import modules.datagen.checks.thinking.language as L
+import modules.datagen.checks.thinking.step as S
 from modules.datagen.checks.thinking.language import (
     LANGUAGE_POLICY_VERSION,
     check_language,
@@ -32,6 +34,9 @@ from modules.datagen.checks.episode.textutil import result_ids
 from modules.datagen.checks.episode.textutil import visible_text
 
 STOP_NOTE_FACTOR = 1.5
+
+
+ENGLISH_FRAME = "english_frame.v1"
 META_RE = re.compile(
     r"\b(gold|label|teacher|training|blueprint|harness|gate|rubric|scoring)\b", re.I
 )
@@ -53,6 +58,29 @@ class StepInfo:
         str
     ]
     catalog_text: str
+    call_name: str | None = None
+
+
+def english_frame(cfg: Any) -> bool:
+
+    return getattr(cfg, "language_policy", None) == ENGLISH_FRAME
+
+
+def _english(ctx: Any) -> bool:
+
+    return english_frame(getattr(ctx, "cfg", None))
+
+
+def policy_version(cfg: Any) -> str:
+
+    return ENGLISH_FRAME if english_frame(cfg) else LANGUAGE_POLICY_VERSION
+
+
+def step_kind(s: StepInfo) -> str:
+
+    if s.is_stop:
+        return "stop"
+    return "ask" if s.call_name == ASK else "call"
 
 
 def catalog_text(tools: Mapping[str, dict]) -> str:
@@ -76,6 +104,7 @@ def step_from_capture(
     is_stop: bool,
     tools: Mapping[str, dict],
     extra_ids: Collection[str] = (),
+    call_name: str | None = None,
 ) -> StepInfo:
     text = visible_text(capture.messages)
     ids = (
@@ -84,17 +113,39 @@ def step_from_capture(
         | set(extra_ids)
     )
     return StepInfo(
-        capture.round, note, is_stop, text, frozenset(ids), catalog_text(tools)
+        capture.round,
+        note,
+        is_stop,
+        text,
+        frozenset(ids),
+        catalog_text(tools),
+        call_name,
     )
 
 
 def core_len(s: StepInfo, ctx: GateCtx) -> str | None:
     if not s.note or not s.note.strip():
         return "missing_note"
+    if _english(ctx):
+        return _english_len(s, ctx)
     limit = ctx.cfg.note_max_words * (STOP_NOTE_FACTOR if s.is_stop else 1)
     n = len(s.note.split())
     if n > limit:
         return f"too_long:{n}w"
+    if (
+        ctx.token_count is not None
+        and ctx.token_count(s.note) > ctx.cfg.think_max_tokens
+    ):
+        return "over_token_cap"
+    return None
+
+
+def _english_len(s: StepInfo, ctx: GateCtx) -> str | None:
+
+    note = s.note.strip()
+    kind = step_kind(s)
+    if len(note) > L.ENGLISH_MAX_CHARS_BY_KIND[kind]:
+        return f"too_long_v75:{kind}:{len(note)}c"
     if (
         ctx.token_count is not None
         and ctx.token_count(s.note) > ctx.cfg.think_max_tokens
@@ -108,6 +159,12 @@ def core_register(s: StepInfo, ctx: GateCtx) -> str | None:
         return "missing_note"
     if CJK.search(s.note):
         return "cjk"
+    if _english(ctx):
+        if not L.is_english(s.note):
+            return "not_english"
+        if S._talk(L.LANGUAGE_TALK, s.note, s.visible):
+            return "language_talk"
+        return None
     if check_language(s.note).status == "fail":
         return "not_vietnamese"
     if english_sentences(s.note):
@@ -116,11 +173,16 @@ def core_register(s: StepInfo, ctx: GateCtx) -> str | None:
 
 
 def core_meta(s: StepInfo, ctx: GateCtx) -> str | None:
+    seen = None
     for m in META_RE.finditer(s.note or ""):
-        if (
-            m.group(1).casefold() not in s.catalog_text
-        ):
-            return f"meta_word:{m.group(1).casefold()}"
+        word = m.group(1).casefold()
+        if word in s.catalog_text:
+            continue
+        if seen is None:
+            seen = (s.visible or "").casefold()
+        if word in seen or any(vi in seen for vi in META_THINGS.get(word, ())):
+            continue
+        return f"meta_word:{word}"
     return None
 
 
@@ -156,7 +218,14 @@ def _steps(rollout: Any, tools: Mapping[str, dict]) -> list[StepInfo]:
         *(result_ids(t.result) for t in rollout.turns if t.result is not None)
     )
     return [
-        step_from_capture(caps[t.round], t.note, t.call is None, tools, all_ids)
+        step_from_capture(
+            caps[t.round],
+            t.note,
+            t.call is None,
+            tools,
+            all_ids,
+            call_name=(t.call or {}).get("name"),
+        )
         for t in trained_turns(rollout)
         if t.round in caps
     ]

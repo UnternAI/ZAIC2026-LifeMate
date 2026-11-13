@@ -72,7 +72,7 @@ def _same(a: str, b: str) -> bool:
 
 
 def ir_steps(
-    thinking: str, now: datetime | None
+    thinking: str, now: datetime | None, ext: bool = False
 ) -> list[tuple[str, str | None, str | None]]:
 
     steps = []
@@ -82,13 +82,20 @@ def ir_steps(
         if m.group(2):
             r = RESULT_RE.search(m.group(2))
             written = r.group(0) if r else m.group(2).strip()
-        steps.append((expr, written, resolve_ctx(expr, now, ext=True)))
+        steps.append((expr, written, resolve_ctx(expr, now, ext=ext)))
     return steps
 
 
 def visible_without_time_table(prompt: str) -> str:
 
     return TABLE_RE.sub("", prompt)
+
+
+def uses_ext_resolver(prompt: str) -> bool:
+
+    from modules.agent.v75.prompt import RULES_V2US_EN2_AOD, RULES_V2US_EN2_AOD2
+
+    return (prompt or "").lstrip().startswith((RULES_V2US_EN2_AOD2, RULES_V2US_EN2_AOD))
 
 
 def check_teacher_response(

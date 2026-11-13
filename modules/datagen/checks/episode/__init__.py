@@ -70,6 +70,7 @@ class GateCtx:
     )
     train_texts: Sequence[str] = ()
     accepted_texts: Sequence[str] = ()
+    solver_hints: tuple[str, ...] = ()
     external: Mapping[str, GateResult] = field(
         default_factory=dict
     )

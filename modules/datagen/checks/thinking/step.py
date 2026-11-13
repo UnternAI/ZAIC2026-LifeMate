@@ -59,6 +59,7 @@ def select_step(
     last_user: str | None = None,
     results_after_user: list[str] | None = None,
     language_policy: str | None = None,
+    hints: tuple[str, ...] | None = None,
 ) -> StepSelection:
 
     if language_policy is not None:
@@ -74,7 +75,7 @@ def select_step(
         reasons.append("cjk")
     if M.check_meta(reasoning, user_text).status.value == "fail":
         reasons.append("meta_leak")
-    if HL.check_hint_leak(reasoning, visible).status.value == "fail":
+    if HL.check_hint_leak(reasoning, visible, hints=hints).status.value == "fail":
         reasons.append("hint_leak")
     if _talk(INSTRUCTION_TALK_RE, reasoning, visible):
         reasons.append("instruction_talk")
@@ -88,7 +89,7 @@ def select_step(
         reasons.append("not_english")
     if english and _talk(L.LANGUAGE_TALK, reasoning, visible):
         reasons.append("language_talk")
-    if english and len(reasoning) > L.ENGLISH_MAX_CHARS:
+    if english and len(reasoning) > L.ENGLISH_MAX_CHARS_BY_KIND.get(kind, L.ENGLISH_MAX_CHARS):
         reasons.append("too_long_v75")
     n_tokens = (
         count_tokens(reasoning) if count_tokens else len(reasoning) / CHARS_PER_TOKEN

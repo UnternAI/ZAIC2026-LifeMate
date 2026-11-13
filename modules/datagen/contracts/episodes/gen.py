@@ -187,6 +187,18 @@ class RestyleGen(Contract):
     tools: tuple[ToolDescGen, ...]
 
 
+class ReviewVerdictGen(Contract):
+
+
+    request_realistic: bool
+    calls_necessary: bool
+    request_fulfilled: bool
+    values_grounded: bool
+    single_reading: bool
+    results_coherent: bool
+    reasons: tuple[str, ...] = ()
+
+
 class CriticVerdictGen(Contract):
     verdict: Literal["needs_ask", "out_of_scope", "actionable", "unclear"]
     missing_param: str | None = None

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import datetime
 import json
 import re
 import unicodedata
@@ -42,12 +43,52 @@ def sentences(text: str) -> list[str]:
     return [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", text or "") if s.strip()]
 
 
+def names_option(note: str, value: object) -> bool:
+
+    phrase = re.sub(r"[_\-\s]+", " ", fold(value)).strip()
+    if len(phrase) < 4:
+        return False
+    return re.search(rf"(?<!\w){re.escape(phrase)}(?!\w)", fold(note)) is not None
+
+
 def contains_term(text: str, term: str) -> bool:
 
     t = norm(term)
     return (
         bool(t) and re.search(rf"(?<!\w){re.escape(t)}(?!\w)", norm(text)) is not None
     )
+
+
+def _spoken_words(value: object) -> str:
+    from modules.datagen.sources.asr.base import to_spoken
+
+    return norm(to_spoken(str(value)))
+
+
+def _phrase(words: str) -> str:
+
+    return " ".join(re.escape(w) for w in words.split(" "))
+
+
+def reference_year(current_time: Any) -> int | None:
+
+    m = re.match(r"\s*(\d{4})-\d{2}-\d{2}", str(current_time or ""))
+    return int(m.group(1)) if m else None
+
+
+def spoken_value_in(value: Any, spoken: str, *, now_year: int | None = None) -> bool:
+
+    s = str(value)
+    if not s.strip():
+        return False
+    if contains_term(spoken, s):
+        return True
+    text = norm(spoken)
+    if not re.fullmatch(r"-?\d+", s) and (w := _spoken_words(value)) and contains_term(text, w):
+        return True
+    patterns = _iso_date_patterns(s, now_year) if isinstance(value, str) else []
+    patterns += _half_patterns(value)
+    return any(re.search(p, text) for p in patterns)
 
 
 def parse_number(s: str) -> float | None:
@@ -81,7 +122,7 @@ def numbers_in_text(text: str) -> list[float]:
         if m.group(2):
             mult = _SUFFIX[m.group(2)]
             out.append(v * mult + (mult / 2 if m.group(3) else 0))
-    return out
+    return out + _year_counts(text)
 
 
 def same_number(a: float, b: float) -> bool:

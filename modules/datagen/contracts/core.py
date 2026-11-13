@@ -401,6 +401,9 @@ class RecipeIdentity(Contract):
         return canonical_hash(self)
 
 
+MAX_PLAN_CONCURRENCY = 64
+
+
 class RunPlan(Contract):
     run_id: Nonempty
     recipe: RecipeIdentity
@@ -412,7 +415,7 @@ class RunPlan(Contract):
     max_solver_attempts: Annotated[int, Field(ge=1, le=40)] = 40
     max_decisions: Annotated[int, Field(ge=1, le=8)] = 8
     max_audits: Annotated[int, Field(ge=1, le=2)] = 2
-    concurrency: Annotated[int, Field(ge=1, le=2)] = 2
+    concurrency: Annotated[int, Field(ge=1, le=MAX_PLAN_CONCURRENCY)] = 2
     dry_run: bool = True
 
     @model_validator(mode="after")

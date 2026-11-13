@@ -4,6 +4,7 @@ import asyncio
 import copy
 import hashlib
 import json
+import logging
 import os
 import random
 import re
@@ -12,6 +13,7 @@ from collections.abc import Mapping
 from collections.abc import Sequence
 from dataclasses import dataclass
 from dataclasses import field
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import Any
@@ -33,25 +35,30 @@ from modules.datagen.sources.base import put_case
 from modules.datagen.sources.base import read_cover
 from modules.datagen.sources.base import with_speech
 import modules.datagen.checks.episode.registry as registry
-from modules.datagen.checks.episode import reference, tool_map
+from modules.datagen.checks.episode import reference, request, tool_map
 from modules.datagen.checks.episode.textutil import contains_term
+from modules.datagen.checks.episode.textutil import reference_year
 from modules.datagen.runtime.paths import CONFIGS
 from modules.datagen.sources.curriculum.blueprint import Answer
 from modules.datagen.sources.curriculum.blueprint import AskTarget
 from modules.datagen.sources.curriculum.blueprint import Blueprint
+from modules.datagen.sources.curriculum.blueprint import read_is_empty
 from modules.datagen.sources.curriculum.blueprint import FeedbackIssue
 from modules.datagen.sources.curriculum.blueprint import ambiguous_reads
 from modules.datagen.sources.curriculum.blueprint import execute_blueprint
 from modules.datagen.sources.curriculum.blueprint import get_path
 from modules.datagen.sources.curriculum.blueprint import read_sweep
 from modules.datagen.sources.curriculum.calc import calc_value
+from modules.datagen.sources.curriculum.calc import calc_value_any
+from modules.datagen.sources.curriculum.calc import fit_param_format
+from modules.datagen.sources.curriculum.calc import same_value
 from modules.datagen.sources.curriculum.cells import Cell
 from modules.datagen.sources.curriculum.cells import quota_table
 from modules.datagen.sources.curriculum.sampler import Sampler
 from modules.datagen.sources.curriculum.sampler import load_cell_stats
 from modules.datagen.agents.native.writers import DomainCard
 from modules.datagen.agents.native.writers import WriterCtx
-from modules.datagen.agents.native.writers import run_author
+from modules.datagen.agents.native.writers import run_author_escalating
 from modules.datagen.agents.native.writers import write_appspec
 from modules.datagen.agents.native.writers import write_blueprint
 from modules.datagen.agents.native.writers import write_requests
@@ -65,10 +72,12 @@ from modules.datagen.contracts.episodes.work import Lineage
 from modules.datagen.contracts.episodes.work import PublicSession
 from modules.datagen.contracts.episodes.work import Track
 from modules.datagen.contracts.episodes.work import Utterance
+from modules.datagen.world.appspec import TEMPORAL_FORMATS
 from modules.datagen.world.appspec import AppSpec
 from modules.datagen.world.appspec import SpecError
 from modules.datagen.world.appspec import StyleKnobs
 from modules.datagen.world.appspec import from_gen
+from modules.datagen.world.appspec import main_app_param_gaps
 from modules.datagen.world.compile import CompiledApp
 from modules.datagen.world.compile import compile_app
 from modules.datagen.world.state import WorldSpec
@@ -89,6 +98,7 @@ DOMAINS = CONFIGS / "curricula" / "domains.yaml"
 PAIR = "pair:"
 HARD_PHENOMENA = frozenset({"N1", "N3", "N4"})
 FAMILIES_DIR = "_families"
+log = logging.getLogger(__name__)
 
 
 _SYNTH_ID = re.compile(r"^[a-z][a-z0-9_]*_[0-9a-f]{4}$")
@@ -230,13 +240,13 @@ def _fold_has(text: str, value: object) -> bool:
     return contains_term(text, str(value))
 
 
-def _states(text: str, value: object) -> bool:
+def _states(text: str, value: object, now_year: int | None = None) -> bool:
 
     from modules.datagen.checks.episode.provenance import _text_has
     from modules.datagen.checks.episode.textutil import times_in_text
 
     v = str(value)
-    return _text_has(value, text) or (
+    return _text_has(value, text, now_year) or (
         bool(re.fullmatch(r"\d{1,2}:\d{2}", v)) and v.zfill(5) in times_in_text(text)
     )
 
@@ -264,6 +274,7 @@ class AskEvidence:
     candidates: tuple[str, ...]
     reads: tuple[Any, ...]
     ambiguous: bool | None
+    empty_read: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -282,11 +293,15 @@ class Authored:
 class SynthApps:
     kind = "c2"
 
+
+    spoken_literals = False
+
     def __init__(self, cfg: Any, cards: Sequence[DomainCard] | None = None):
         self.cfg = cfg
         self.cards = list(cards) if cards is not None else load_cards()
         self._plans: dict[str, FamilyPlan] | None = None
         self._families: dict[str, Family | Rejection] = {}
+        self._family_failures: dict[str, Exception] = {}
         self._locks: dict[str, asyncio.Lock] = {}
         self._owner: dict[
             str, str
@@ -307,6 +322,18 @@ class SynthApps:
 
         return ctx.deny if ctx.deny is not None else DenyList.from_names([])
 
+    def _schema_lint_issues(self, spec: Any) -> list[FeedbackIssue]:
+
+        from modules.datagen.world.lint import free_text_fuzzy_issues
+
+        return [issue("free_text_not_fuzzy", m) for m in free_text_fuzzy_issues(spec)]
+
+    def _param_fit_issues(self, spec: Any, *, main: bool) -> list[FeedbackIssue]:
+
+        return (
+            [issue("main_params", m) for m in main_app_param_gaps(spec)] if main else []
+        )
+
 
     def _suggest_id(self, ctx: RunCtx, card: DomainCard) -> str:
         base, n = card.id, 2
@@ -322,11 +349,22 @@ class SynthApps:
     async def _family(self, ctx: RunCtx, fp: FamilyPlan) -> Family | Rejection:
         lock = self._locks.setdefault(fp.family_id, asyncio.Lock())
         async with lock:
+            failed = self._family_failures.get(fp.family_id)
+            if failed is not None:
+
+
+                raise failed
             if fp.family_id not in self._families:
-                self._families[fp.family_id] = self._load_family(
-                    ctx, fp
-                ) or await self._author_family(ctx, fp)
+                self._bind_family_scope(ctx, fp)
+                try:
+                    self._families[fp.family_id] = self._load_family(
+                        ctx, fp
+                    ) or await self._author_family(ctx, fp)
+                except Exception as e:
+                    self._family_failures[fp.family_id] = e
+                    raise
             return self._families[fp.family_id]
+
 
     def _load_family(self, ctx: RunCtx, fp: FamilyPlan) -> Family | None:
         path = self._index_path(ctx, fp.family_id)
@@ -370,6 +408,27 @@ class SynthApps:
         return found
 
 
+    def has_act_twin(self, cell: Cell) -> bool:
+
+        return (
+            cell.behaviour == "ask"
+            and cell.ask_kind != "not_found"
+            and self.cfg.cases.c2.twins == "pair_ask"
+        )
+
+
+    def _speech_channel(
+        self, ctx: RunCtx, slot: PlanRow, a: Authored, k: int
+    ) -> Any | None:
+
+        return ctx.asr["noise"] if "noise" in ctx.asr else None
+
+
+    async def repair_case(self, slot, case, tickets, ctx, *, round_index):
+        from modules.datagen.sources.synthetic.repair import repair_request
+
+        return await repair_request(self, slot, case, tickets, ctx, round_index=round_index)
+
     async def author(self, slot: PlanRow, ctx: RunCtx) -> list[CaseSpec] | Rejection:
         fid, w, _ = slot.source_ref.split(".")
         fam = await self._family(ctx, self.family_plans(ctx)[fid])
@@ -378,7 +437,7 @@ class SynthApps:
         world = await self._world(ctx, fam, int(w[1:]))
         if isinstance(world, Rejection):
             return world
-        cell = Cell.from_key(slot.cell_key)
+        cell = self._fit_cell(ctx, slot, fam, Cell.from_key(slot.cell_key))
         app_ids = [a.spec.id for a in fam.apps]
         installed = [
             app_ids[i]
@@ -401,6 +460,13 @@ class SynthApps:
             case_blobs={c.case_id: put_case(ctx.blobs, c) for c in cases},
         )
         return cases
+
+    def _fit_cell(self, ctx: RunCtx, slot: PlanRow, fam: Family, cell: Cell) -> Cell:
+
+        fitted, reason = fit_cell(cell, fam.specs)
+        if reason is not None:
+            self._record_reassignment(ctx, slot, cell, fitted, reason)
+        return fitted
 
 
     def ladder(self, case: CaseSpec, track: Track) -> tuple[Rung, ...]:
@@ -428,17 +494,49 @@ def act_twin_cell(cell: Cell) -> Cell:
     return Cell(
         behaviour="act",
         reads_before_write=cell.reads_before_write,
-        writes=1,
+        writes=cell.writes + 1,
         provenance=frozenset({kind}),
         phenomena=cell.phenomena,
         history=cell.history,
-        multi_app=False,
+        multi_app=cell.multi_app,
     )
+
+
+_DATE_FORMATS = TEMPORAL_FORMATS
+_ISO_VALUE = re.compile(r"\d{4}-\d{2}-\d{2}(?:[T ]\d{1,2}:\d{2}.*)?")
+
+
+def _write_params(spec: Any) -> list[Any]:
+    return [p for t in spec.tools if t.kind == "write" for p in t.params]
+
+
+def effect_targets(
+    rt: Any, installed: Sequence[str]
+) -> dict[str, frozenset[tuple[str, str]]]:
+
+    out: dict[str, frozenset[tuple[str, str]]] = {}
+    for app in installed:
+        spec = rt.spec_of(app)
+        for t in spec.tools if spec else ():
+            if t.kind != "write":
+                continue
+            e = t.effect
+            colls = {e.collection} | ({e.booking_collection} if e.kind == "book" else set())
+            out[f"{app}.{t.name}"] = frozenset((app, c) for c in colls)
+    return out
+
+
+def _claim_before(claim: Any, wi: int) -> bool:
+
+    m = re.fullmatch(r"@(\d+)\..+", claim.id_ref or "")
+    return m is None or int(m.group(1)) < wi
 
 
 def ask_checks(a: Authored, request: str, history: Sequence[dict]) -> dict[str, bool]:
 
     ev = a.ask
+    world = a.answer.post_history_world
+    year = reference_year(world.current_time if world else None)
     texts = [t.get("audio_text") or t.get("text") or "" for t in history]
     results = [r for t in history for r in t.get("tool_results") or []]
     checks = {
@@ -446,13 +544,17 @@ def ask_checks(a: Authored, request: str, history: Sequence[dict]) -> dict[str, 
     }
     if a.withheld:
         checks["withheld_not_in_request"] = not any(
-            _states(request, w) for w in a.withheld
+            _states(request, w, year) for w in a.withheld
         )
         checks["withheld_not_in_history"] = not any(
-            _states(t, w) for t in texts for w in a.withheld
+            _states(t, w, year) for t in texts for w in a.withheld
         )
     if a.cell.ask_kind == "ambiguous_ref":
         checks["ambiguous_rows"] = bool(ev and ev.ambiguous)
+        return checks
+    if a.cell.ask_kind == "not_found":
+
+        checks["read_returned_empty"] = bool(ev and ev.empty_read)
         return checks
     if a.withheld:
         checks["withheld_not_in_history"] &= not any(
@@ -465,7 +567,7 @@ def ask_checks(a: Authored, request: str, history: Sequence[dict]) -> dict[str, 
         c
         for c in (ev.candidates if ev else ())
         for t in (request, *texts)
-        if _states(t, c)
+        if _states(t, c, year)
     ]
     checks["no_candidate_stated"] = ev is not None and not stated
     return checks
@@ -486,11 +588,13 @@ def _distinguishing(world: WorldSpec, xref: str, row_id: str) -> list[str]:
     ]
 
 
-def _resolve(ref: Any, results: list[dict], now: str, context: dict) -> Any:
+def _resolve(
+    ref: Any, schema: dict, results: list[dict], now: str, context: dict
+) -> Any:
     if ref.kind == "result":
         return get_path(results[ref.step], ref.path)[1]
     if ref.kind == "calc":
-        return calc_value(ref.expr, now)
+        return fit_param_format(calc_value_any(ref.expr, now), schema)
     if ref.kind == "context" and ref.path:
         return get_path(context, ref.path)[1]
     return ref.literal

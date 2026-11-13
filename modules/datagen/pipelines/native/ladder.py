@@ -32,8 +32,9 @@ if TYPE_CHECKING:
     from modules.datagen.pipelines.native.runner import RunCtx
     from modules.datagen.contracts.episodes.work import CaseSpec
 
+
 DEFERRED = frozenset(
-    {"REPLAY_HASH", "ROW_TOKENS", "RENDER_PIN", "CRITIC_AGREE", "BLIND_BYTES"}
+    {"REPLAY_HASH", "ROW_TOKENS", "RENDER_PIN", "CRITIC_AGREE", "BLIND_BYTES", "REVIEW"}
 )
 HARD_TAG = "hard"
 RESCUE_TAG = "rescue"
@@ -69,7 +70,12 @@ def required_gates(src: CaseSource, case: CaseSpec, track: Track) -> tuple[str, 
         dict.fromkeys(
             [
                 *src.required_gates(case, beh),
-                *registry.required_for(case.kind, beh, track=track),
+                *registry.required_for(
+                    case.kind,
+                    beh,
+                    track=track,
+                    gates=getattr(getattr(src, "cfg", None), "gates", None),
+                ),
             ]
         )
     )
@@ -129,7 +135,8 @@ def solve_ctx(
         ledger=ctx.ledger,
         blobs=ctx.blobs,
         gctx=gate_ctx(ctx, case),
-        turn_gates=registry.turn_gates(),
+        turn_gates=registry.turn_gates(cfg.gates),
+        soft_turn_gates=registry.soft_turn_gates(cfg.gates),
         llm=ctx.renderer(),
     )
     return SolveCtx(
@@ -146,6 +153,7 @@ def solve_ctx(
         budget_case=budget_key(case.kind, track, role),
         role=role,
         before_send=ctx.before_send,
+        solver_rules=getattr(cfg.roles, "solver_rules", None),
     )
 
 

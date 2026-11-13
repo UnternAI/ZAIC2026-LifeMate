@@ -63,6 +63,8 @@ class EpisodeIO:
     blobs: BlobStore
     gctx: GateCtx | None = None
     turn_gates: tuple[TurnGate, ...] = ()
+
+    soft_turn_gates: tuple[TurnGate, ...] = ()
     llm: object | None = (
         None
     )
@@ -149,6 +151,7 @@ def build_episode_graph(
 ) -> CompiledStateGraph:
 
     gates = (*DECISION_GATES, *turn_gates)
+    soft_gates = tuple(io.soft_turn_gates)
 
     turn_gctx = replace(io.gctx, blobs=HashOnlyBlobs()) if io.gctx is not None else None
 
@@ -181,11 +184,24 @@ def build_episode_graph(
             if r.status != "pass"
             for code in r.reason_codes
         ]
-        if not fails:
+
+        soft = (
+            []
+            if fails
+            else [
+                f"{r.name}:{code}"
+                for r in (g(t, s["pending"]) for g in soft_gates)
+                if r.status == "fail"
+                for code in r.reason_codes
+            ]
+        )
+        if not fails and not soft:
             return {}
-        reasons = [*s["reasons"], *fails]
+        reasons = [*s["reasons"], *fails, *soft]
         if s["resample"] < max_resamples:
             return {"resample": s["resample"] + 1, "reasons": reasons, "pending": None}
+        if not fails:
+            return {"reasons": reasons}
         return {
             "reasons": reasons,
             "pending": None,

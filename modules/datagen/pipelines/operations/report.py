@@ -17,13 +17,17 @@ def run(args: argparse.Namespace) -> int:
         print(f"report: no ledger at {rd.ledger}")
         return 1
     target = args.out
-    report = build_report(rd, cfg, build_splits(cfg), output_dir=target)
+    admit = getattr(args, "admit", "ledger")
+    report = build_report(
+        rd, cfg, build_splits(cfg), output_dir=target, admit=admit
+    )
     if args.html:
         render_html(report, target / "report.html")
     t = report["ledger"]["total"]
     print(
         f"run {report['run']}: planned {t['planned']} accepted {t['accepted']} "
         f"balanced={report['ledger']['balanced']} release_ready={report['release_ready']}"
+        + (f" admission={admit}" if admit != "ledger" else "")
     )
     for g in report["batch_gates"]:
         print(f"  {g['status']:7s} {g['name']}  {', '.join(g['reason_codes'])}")

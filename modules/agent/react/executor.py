@@ -1,8 +1,3 @@
-"""Act: turn one parsed tool call into an observation without ever sending an invalid call to the ToolEnv.
-
-Every call that reaches the ToolEnv is scored, so the order is fixed:
-internal tool -> repeated read (answered from memory) -> validate -> execute.
-"""
 from __future__ import annotations
 
 from typing import Any, Mapping
@@ -25,7 +20,8 @@ class ToolExecutor:
             ep.internal_calls[call.name] = ep.internal_calls.get(call.name, 0) + 1
             return handler(ep, call.arguments)
 
-        is_read = self.catalog.kind(call.name) == "read"
+        kind = self.catalog.kind(call.name)
+        is_read = kind == "read"
         key = call.key()
         if is_read and key in ep.seen:
             return {"ok": True, "note": REPEATED_READ_NOTE, "previous_result": ep.seen[key]}
@@ -41,8 +37,31 @@ class ToolExecutor:
         ep.n_calls += 1
         if is_read:
             ep.seen[key] = result
+        elif kind == "write" and self.cfg.invalidate_reads and not _failed(result):
+            self.forget_app_reads(ep, call.name)
         if call.name == ASK_TOOL:
             ep.finish(StopReason.ASKED)
         elif ep.n_calls >= self.cfg.max_calls:
             ep.finish(StopReason.MAX_CALLS)
         return result
+
+    def forget_app_reads(self, ep: Episode, tool: str) -> None:
+        """Drop the cached reads of the app that owns `tool`. A cache key is the tool name followed by its JSON arguments
+        (`ToolCall.key`), so a key belongs to tool `t` exactly when it starts with `t + "{"`."""
+        tools = self.app_tools(ep, tool)
+        ep.seen = {k: v for k, v in ep.seen.items() if not any(k.startswith(t + "{") for t in tools)}
+
+    def app_tools(self, ep: Episode, tool: str) -> set[str]:
+        """Tools of the app that owns `tool`: the sample's `installed_apps` first, then the catalog's `app_info`."""
+        for app in ((ep.item.get("context") or {}).get("installed_apps") or {}).values():
+            if tool in (app.get("tools") or ()):
+                return set(app["tools"])
+        app_id = self.catalog.get(tool, {}).get("app_info", {}).get("id")
+        if app_id is None:
+            return {tool}
+        return {name for name, spec in self.catalog.items() if spec.get("app_info", {}).get("id") == app_id}
+
+
+def _failed(result: Any) -> bool:
+    """A write the env reports as failed (`{"ok": false, ...}`) changed no state, so the cached reads stay valid."""
+    return isinstance(result, dict) and result.get("ok") is False

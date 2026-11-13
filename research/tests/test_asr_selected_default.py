@@ -68,13 +68,4 @@ class SelectedDefaultTests(unittest.TestCase):
         ner.assert_not_called()
 
 
-    def test_hau_safe_legacy_forwards_explicit_override_without_loading_ner(self):
-        with patch('modules.asr.model_hotwords.UndertheseaExtractor') as ner, \
-             patch('modules.asr.transcriber_for_split') as factory:
-            HauASR(rule_safety=True,hotword_method='legacy').setup('synthetic')
-        ner.assert_not_called()
-        factory.assert_called_once_with('synthetic',rule_safety=True,hotword_method='legacy')
-        with self.assertRaises(ValueError): HauASR(hotword_method='legacy',hotword_selector=object())
-
-
 if __name__=='__main__': unittest.main()

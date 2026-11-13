@@ -51,6 +51,41 @@ def other_apps(context: dict, calls: list) -> list[str]:
     return out
 
 
+def call_lines(calls: list, results: list, limit: int) -> list[str]:
+    out = []
+    for i, call in enumerate(calls):
+        if call.get("name") == ASK:
+            args = call.get("arguments") or {}
+            out.append(f"  {i + 1}. ASKS the user for {args.get('params')} of {args.get('tool_name')}")
+            continue
+        result = results[i] if i < len(results) else None
+        out.append(f"  {i + 1}. {call.get('name')}({short(call.get('arguments') or {}, 260)})")
+        out.append(f"       -> {short(result, limit)}")
+    if calls and calls[-1].get("name") != ASK:
+        out.append("end: stopped after these calls")
+    return out
+
+
+def same_calls(a: list, b: list) -> bool:
+
+    key = lambda calls: [(c.get("name"), json.dumps(c.get("arguments") or {}, ensure_ascii=False, sort_keys=True)) for c in calls]
+    return key(a) == key(b)
+
+
+def trained_block(item: dict, trained: dict | None, limit: int) -> str:
+
+    if trained is None:
+        return ""
+    gold = _obj(item.get("label") or {})
+    label = _obj(trained.get("label") or {})
+    calls = label.get("tool_calls") or []
+    if same_calls(gold.get("tool_calls") or [], calls):
+        return ""
+    head = "calls the training rows hold (the solver's own accepted episode; it differs from the calls above, and THESE are what a student learns):"
+    body = call_lines(calls, label.get("tool_results") or [], limit) or ["  none (the assistant answered without a tool)"]
+    return "\n".join([head, *body])
+
+
 def digest(item: dict, limit: int, history_results: bool = False, others: bool = False) -> str:
     meta = _obj(item.get("_meta") or {})
     context = _obj(item.get("context") or {})
@@ -70,16 +105,7 @@ def digest(item: dict, limit: int, history_results: bool = False, others: bool =
         if rest:
             lines.append("other installed apps (not called): " + "; ".join(rest))
     lines.append("verified calls:" if calls else "verified calls: none (the assistant answered without a tool)")
-    for i, call in enumerate(calls):
-        if call.get("name") == ASK:
-            args = call.get("arguments") or {}
-            lines.append(f"  {i + 1}. ASKS the user for {args.get('params')} of {args.get('tool_name')}")
-            continue
-        result = results[i] if i < len(results) else None
-        lines.append(f"  {i + 1}. {call.get('name')}({short(call.get('arguments') or {}, 260)})")
-        lines.append(f"       -> {short(result, limit)}")
-    if calls and calls[-1].get("name") != ASK:
-        lines.append("end: stopped after these calls")
+    lines += call_lines(calls, results, limit)
     return "\n".join(lines)
 
 
@@ -100,6 +126,12 @@ def main(argv: list[str]) -> int:
         print("no session in the export's split folder", file=sys.stderr)
         return 1
     items.sort(key=lambda it: (str(_obj(it.get("_meta") or {}).get("family")), str(_obj(it.get("_meta") or {}).get("slot")), it["id"]))
+
+    trained: dict[str, dict] = {}
+    for track in ("text", "asr"):
+        path = export / "sft" / track / "sessions.jsonl"
+        if path.is_file():
+            trained |= {s["id"]: s for s in (json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip())}
     out = export / "audit"
     out.mkdir(parents=True, exist_ok=True)
     for old in out.glob("digest_*.md"):
@@ -112,12 +144,18 @@ def main(argv: list[str]) -> int:
         judged = {r["sha"] for r in rows if r.get("verdict") in ("ok", "reject")}
     sha = lambda text: hashlib.sha256(text.encode("utf-8")).hexdigest()
     texts, shas = {}, {}
+    differing = 0
     for it in items:
 
 
         first, full = digest(it, args.result_chars), digest(it, args.result_chars, history_results=True)
         new = digest(it, args.result_chars, history_results=True, others=True)
-        texts[it["id"]] = first if sha(first) in judged else full if sha(full) in judged else new
+        extra = trained_block(it, trained.get(it["id"]), args.result_chars)
+        if extra:
+            texts[it["id"]] = new + "\n" + extra
+            differing += 1
+        else:
+            texts[it["id"]] = first if sha(first) in judged else full if sha(full) in judged else new
         shas[it["id"]] = sha(texts[it["id"]])
     (out / "all_cases.json").write_text(json.dumps(shas, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     total = len(items)
@@ -138,7 +176,8 @@ def main(argv: list[str]) -> int:
         path.write_text("\n\n".join(texts[it["id"]] for it in chunk) + "\n", encoding="utf-8")
         index.append({"file": str(path), "cases": [it["id"] for it in chunk]})
     (out / "index.json").write_text(json.dumps(index, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-    print(json.dumps({"cases": total, "to_audit": len(items), "already_judged": total - len(items), "files": len(files), "dir": str(out)}))
+    print(json.dumps({"cases": total, "to_audit": len(items), "already_judged": total - len(items), "files": len(files), "dir": str(out),
+                      "cases_whose_rows_train_other_calls_than_the_label": differing}))
     return 0
 
 

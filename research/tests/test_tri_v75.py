@@ -4,7 +4,9 @@ import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
+from modules.agent.react import Catalog, ReactLoop, ToolExecutor
 from modules.agent.tri_v75 import TriV75Agent, public_input
+from modules.agent.v75 import V75Config, V75Contract
 from modules.agent.v75.backend import repeated_ngram
 from modules.agent.v75.harness import Agent as Harness, AgentConfig
 from modules.agent.v75.prompt import RULES, RULES_BY_NAME

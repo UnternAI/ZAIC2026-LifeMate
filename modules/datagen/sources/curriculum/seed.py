@@ -1,3 +1,5 @@
+import hashlib
+
 from dataclasses import dataclass
 
 from modules.datagen.contracts.episodes.gen import BlueprintGen
@@ -13,6 +15,7 @@ from modules.datagen.world.appspec import Param
 from modules.datagen.world.appspec import StyleKnobs
 from modules.datagen.world.appspec import ToolSpec
 
+from modules.datagen.sources.curriculum.policy import PHENOMENA
 from modules.datagen.sources.curriculum.policy import spoken_workflow_value
 
 

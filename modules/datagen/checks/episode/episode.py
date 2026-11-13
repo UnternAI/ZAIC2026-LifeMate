@@ -195,10 +195,12 @@ def write_match_gate(case: Any, rollout: Any, ctx: GateCtx) -> GateResult:
     reasons = (
         [] if len(gold) == len(pred) else [f"write_count_{len(pred)}_not_{len(gold)}"]
     )
+    pairs, _ = _pairs(pred, gold, view.tools)
+    matched = {id(g) for _, g in pairs}
     reasons += [
-        f"write_{i}_mismatch:{g['name']}"
-        for i, (p, g) in enumerate(zip(pred, gold))
-        if not lb_match(p, g, view.tools)
+        f"write_{i}_unmatched:{g['name']}"
+        for i, g in enumerate(gold)
+        if id(g) not in matched
     ]
     return _result(
         ctx,
@@ -412,12 +414,10 @@ def ask_shape_gate(case: Any, rollout: Any, ctx: GateCtx) -> GateResult:
         if list(args.get("params") or []) != [target[1]]:
             reasons.append("ask_wrong_param")
     gold, pred = _writes(view, case.gold.calls), _writes(view, view.calls)
-    reasons += [
-        f"write_before_ask:{p['name']}"
-        for i, p in enumerate(pred)
-        if i >= len(gold) or not lb_match(p, gold[i], view.tools)
-    ]
-    reasons += [f"gold_write_missing:{g['name']}" for g in gold[len(pred) :]]
+    pairs, extra = _pairs(pred, gold, view.tools)
+    reasons += [f"write_before_ask:{p['name']}" for p in extra]
+    matched = {id(g) for _, g in pairs}
+    reasons += [f"gold_write_missing:{g['name']}" for g in gold if id(g) not in matched]
     if gold and rollout.final_hash != case.gold.final_hash:
         reasons.append("hash_mismatch")
     if rollout.terminal != "ask":

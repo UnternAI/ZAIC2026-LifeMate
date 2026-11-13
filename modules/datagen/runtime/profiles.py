@@ -183,6 +183,7 @@ class RoleModelProfile(ProfileIdentity):
     permitted_roles: Annotated[tuple[Role, ...], Field(min_length=1)]
     parameters: (
         GatewayJobParameterPolicy
+        | QwenEpisodeParameterPolicy
         | EpisodeParameterPolicy
         | JobParameterPolicy
         | ParameterPolicy

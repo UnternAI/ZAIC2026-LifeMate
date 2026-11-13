@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 from datetime import datetime, timedelta, timezone
+from fractions import Fraction
 
 OPEN, CLOSE = "⟦", "⟧"
 WD = ["thứ hai", "thứ ba", "thứ tư", "thứ năm", "thứ sáu", "thứ bảy", "chủ nhật"]
@@ -266,9 +267,14 @@ def _anchor(e: str, now: datetime, ext: bool = False) -> datetime | None:
     per_lead = None
     if not t and ext:
         lead = re.search(r"\b(sáng|trưa|chiều|tối|đêm|khuya)\s+(?:(?:nay|mai|mốt|qua)\s+)?(\d{1,2})\s+rưỡi\b", s)
+        num_at = lead.start(2) if lead else None
+        if not lead:
+            far_r = re.search(r"(?<!bữa )(?<!ăn )\b(sáng|trưa|chiều|tối|đêm|khuya)\s+((?:\S+\s+){1,6}?)(\d{1,2})\s+rưỡi\b", s)
+            if far_r and sum(w not in _DAY_WORDS and not w.isdigit() for w in far_r.group(2).split()) <= 1:
+                lead, num_at = far_r, far_r.start(3)
         if lead:
             per_lead = lead.group(1)
-            t = re.compile(r"(\d{1,2})\s+()(rưỡi)()").match(s, lead.start(2))
+            t = re.compile(r"(\d{1,2})\s+()(rưỡi)()").match(s, num_at)
     if not t:
         return datetime(day.year, day.month, day.day, tzinfo=now.tzinfo) if found else None
     h, mi = int(t.group(1)), int(t.group(2) or 0) + (30 if t.group(3) else 0)
@@ -344,6 +350,113 @@ def _resolve_numeric(e: str) -> str | None:
     return _fmt_num(float(v))
 
 
+_CMP = r"(?:<=|>=|==|<|>)"
+_MONEY = {"tỷ": 10**9, "tỉ": 10**9, "triệu": 10**6, "nghìn": 10**3, "ngàn": 10**3}
+
+_CONV = {"mm": ("len", 1), "cm": ("len", 10), "m": ("len", 1000), "km": ("len", 10**6),
+         "g": ("mass", 1), "kg": ("mass", 1000), "ml": ("vol", 1), "l": ("vol", 1000), "lít": ("vol", 1000)}
+
+
+def _fmt_exact(v: Fraction) -> str:
+
+    from decimal import Decimal, localcontext
+
+    with localcontext() as ctx:
+        ctx.prec = len(str(abs(v.numerator))) + len(str(v.denominator)) + 2
+        result = format(Decimal(v.numerator) / Decimal(v.denominator), "f")
+    return result.rstrip("0").rstrip(".") if "." in result else result
+
+
+def _money_value(text: str) -> Fraction | None:
+
+
+    if re.sub(r"\d+(?:[.,]\d+)?|[^\W\d_]+|\s+", "", text):
+        return None
+    toks = re.findall(r"\d+(?:[.,]\d+)?|[^\W\d_]+", text.lower())
+    total, i, last_unit = Fraction(0), 0, None
+    while i < len(toks):
+        num = toks[i]
+        if not re.fullmatch(r"\d+(?:[.,]\d+)?", num):
+            return None
+        if re.fullmatch(r"\d+\.\d{3}", num):
+            return None
+        unit = toks[i + 1] if i + 1 < len(toks) else None
+        if unit in _MONEY:
+            if last_unit is not None and _MONEY[unit] >= _MONEY[last_unit]:
+                return None
+            total += Fraction(num.replace(",", ".")) * _MONEY[unit]
+            last_unit, i = unit, i + 2
+        elif unit is None and last_unit in ("nghìn", "ngàn") and "," not in num and "." not in num and int(num) < 1000:
+            total += int(num)
+            i += 1
+        else:
+            return None
+    return total if last_unit is not None else None
+
+
+def _numeric_more(e: str) -> str | None:
+
+    e = e.strip()
+    m = re.fullmatch(rf"(?:\d{{4}}-\d{{2}}-\d{{2}}(?:T[\d:+\-]+)?(?:\s*:\s*|\s+[^\W\d_]+(?:\s+[^\W\d_]+)?\s+)|[^\W\d_][^:<>=\d]{{0,30}}:\s*)"
+                     rf"({_NUM}\s*[^\W\d_%°]*\s*{_CMP}\s*{_NUM}\s*[^\W\d_%°]*)", e)
+    if m:
+        return _numeric_more(m.group(1)) or _resolve_numeric(m.group(1))
+    m = re.fullmatch(rf"(.+?{_CMP}.+?)\s*\(([^()]*)\)", e)
+    if m and not re.search(r"\d", m.group(2)):
+        return _resolve_numeric(m.group(1).strip()) or _numeric_more(m.group(1).strip())
+    if re.search(r"tỷ|tỉ|triệu|nghìn|ngàn", e, re.I):
+        parts = re.split(rf"\s*({_CMP}|[-+])\s*", e)
+        if len(parts) == 3:
+            a, op, b = _money_value(parts[0]), parts[1], _money_value(parts[2])
+            if a is None or b is None:
+                return None
+            if op in ("+", "-"):
+                return _fmt_exact(a + b if op == "+" else a - b)
+            ok = {"<": a < b, "<=": a <= b, ">": a > b, ">=": a >= b, "=": a == b, "==": a == b}[op]
+            return "đúng" if ok else "sai"
+        return None
+    m = re.fullmatch(rf"({_NUM})\s*([^\W\d_]+)\s*({_CMP})\s*({_NUM})\s*([^\W\d_]+)", e)
+    if m and m.group(2).lower() == m.group(5).lower():
+        a, op, b = Fraction(m.group(1).replace(",", ".")), m.group(3), Fraction(m.group(4).replace(",", "."))
+        ok = {"<": a < b, "<=": a <= b, ">": a > b, ">=": a >= b, "=": a == b, "==": a == b}[op]
+        return "đúng" if ok else "sai"
+
+    m = re.fullmatch(rf"({_NUM})\s*(?:đ|đồng|vnd)?\s*/\s*([^\W\d_]+)\s*[×x*]\s*({_NUM})\s*([^\W\d_]+)", e, re.I)
+    if m and m.group(4).lower() == m.group(2).lower():
+        return _fmt_exact(Fraction(m.group(1).replace(",", ".")) * Fraction(m.group(3).replace(",", ".")))
+    m = re.fullmatch(rf"({_NUM})\s*([a-zA-Zí]+)\s*(?:→|->|=>|sang|ra)\s*([a-zA-Zí]+)", e)
+    if m and m.group(2).lower() in _CONV and m.group(3).lower() in _CONV:
+        (ka, fa), (kb, fb) = _CONV[m.group(2).lower()], _CONV[m.group(3).lower()]
+        if ka == kb:
+            value = Fraction(m.group(1).replace(",", ".")) * fa / fb
+            return f"{_fmt_exact(value)} {m.group(3).lower()}"
+    return None
+
+
+def _dialect(e: str) -> str:
+
+    e = re.sub(r"\b(sáng|trưa|chiều|tối|đêm|khuya|hôm|bữa|tuần|tháng|năm)\s+ni\b", r"\1 nay", e, flags=re.I)
+    return re.sub(r"\b(?:bây\s+)?chừ\b", "bây giờ", e, flags=re.I)
+
+
+def _from_now(e: str, now: datetime) -> str | None:
+    """"25 phút nữa", "một tiếng nữa", "2 giờ nữa", "30 phút (kể) từ bây giờ" -> now + duration; "<ISO> ± N giây"."""
+    m = re.fullmatch(rf"({DT})\s*([+-])\s*(\d+)\s*(?:giây|s|secs?|seconds?)", e.strip(), re.I)
+    if m:
+        a = DT_RE.match(m.group(1))
+        return _iso(_dt(a, now.utcoffset()) + (1 if m.group(7) == "+" else -1) * timedelta(seconds=int(m.group(8))))
+    s = _words_to_digits(e.strip().lower())
+    m = re.fullmatch(r"(?:sau\s+)?(.+?)\s+(?:nữa|(?:kể\s+)?từ\s+(?:bây giờ|lúc này|hiện tại))", s)
+    if m:
+        positive = _spoken_durations(m.group(1))
+        if not re.fullmatch(rf"{DUR_RE.pattern}(?:\s*(?:,\s*|và\s+)?{DUR_RE.pattern})*", positive, re.I):
+            return None
+        n = _minutes(positive)
+        if n is not None:
+            return _iso(now + timedelta(minutes=n))
+    return None
+
+
 _TO_MIN = re.compile(r"\s*(?:→|->|=>|ra|đổi ra|sang|to|in)\s*(?:phút|minutes?)\s*$", re.I)
 _ARROW = re.compile(r"\s*(?:→|->)\s*")
 _SPAN_WORD = re.compile(r"\s+(?:tới|đến|to|until)\s+", re.I)
@@ -365,6 +478,9 @@ def _resolve_ext(expr: str, now: datetime) -> str | None:
 
     raw = expr.strip().replace("−", "-").replace("–", "-").replace("≤", "<=").replace("≥", ">=")
     r = _resolve_numeric(raw)
+    if r is not None:
+        return r
+    r = _numeric_more(raw) or _from_now(raw, now)
     if r is not None:
         return r
     if DT_RE.match(raw) and "(" in raw:
@@ -423,6 +539,8 @@ def _resolve_spoken(expr: str, now: datetime, ext: bool = False) -> str | None:
     n = _minutes(e)
     if n is not None and to_sec:
         return out_min(n)
+    if ext and re.search(r"\d+\s*(?:giờ|h|rưỡi|:\s*\d{2}|phút)?[^\d]{0,12}?\s(?:tới|đến)\s+\d", e):
+        return None
     now_tok = r"(bây giờ|hiện tại|now)"
     m = re.fullmatch(rf"(.+?)\s*-\s*{now_tok}", e)
     if m:
@@ -457,16 +575,19 @@ def now_from_prompt(text: str) -> datetime | None:
 def resolve_ctx(expr: str, now: datetime | None, ext: bool = False) -> str | None:
 
     offset = now.utcoffset() if now is not None else None
+    if ext:
+        expr = _dialect(expr)
     r = resolve(expr) if offset is None else resolve(expr, offset)
     if r is not None:
         return r
     if ext:
         try:
-            x = _resolve_ext(expr, now) if now is not None else _resolve_numeric(
-                expr.strip().replace("≤", "<=").replace("≥", ">="))
+            num = expr.strip().replace("≤", "<=").replace("≥", ">=")
+            x = _resolve_ext(expr, now) if now is not None else (_resolve_numeric(num) or _numeric_more(num))
         except (ValueError, OverflowError, KeyError, IndexError, TypeError, SyntaxError, ZeroDivisionError):
             x = None
-        if x is not None or now is None or _is_span(expr) or re.search(r"[×*÷]|/\s*(?:giờ|tiếng|phút|ngày)", expr):
+        relative = re.search(r"(?:nữa|(?:kể\s+)?từ\s+(?:bây giờ|lúc này|hiện tại))$", expr.strip(), re.I)
+        if x is not None or now is None or _is_span(expr) or relative or re.search(r"[×*÷]|/\s*(?:giờ|tiếng|phút|ngày)", expr):
             return x
     if now is None:
         return None
@@ -487,7 +608,7 @@ def rewrite_last(text: str, solver=None) -> str | None:
         return None
     inner = text[i + 1:-1]
 
-    m = re.search(r"(?<![<>=!])=(?!=)", inner)
+    m = re.search(r"(?<![<>=!])=(?![=>])", inner)
     expr = inner[:m.start()] if m else inner
     res = solver(expr)
     if res is None:

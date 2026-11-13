@@ -58,7 +58,7 @@ def cli() -> tuple[str | None, dict]:
     ap.add_argument("--save-total-limit", type=int)
     ap.add_argument("--resume", choices=["no", "auto"])
     ap.add_argument("--stop-after-epoch", type=int, help="stop at the end of epoch N keeping the schedule; rerun the "
-                    "same --out to continue (e.g. run epochs 1-3 now, epoch 4 later or on another account)")
+                    "same command and --out to continue (a run resumed at or after epoch N does not stop again)")
     ap.add_argument("--save-every-frac", type=float, help="also save a resume checkpoint every this fraction of an "
                     "epoch (e.g. 0.25); epoch adapters go to epochs/epoch-K")
     ap.add_argument("--init-adapter", help="warm start: load this LoRA adapter (same r / alpha / target), then train "
@@ -240,13 +240,24 @@ def main():
         log(f"[args] {msg} -> ignored")
     args = TrainingArguments(**{k: v for k, v in targs.items() if k in known})
 
-    init_sha = (init or {}).get("sha256") or (C.adapter_sha256(cfg["init_adapter"]) if cfg["init_adapter"] else None)
-    fp = C.run_fingerprint(cfg, world=world, rows=len(train), data_sha=C.file_sha256(cfg["data"]),
-                           eval_sha=C.file_sha256(cfg["eval_data"]) if cfg["eval_data"] else None, init_sha=init_sha)
+    data_sha = C.file_sha256(cfg["data"])
+    eval_sha = C.file_sha256(cfg["eval_data"]) if cfg["eval_data"] else None
+    saved_fp_path = Path(resume) / "run_fingerprint.json" if resume else None
+    saved = json.loads(saved_fp_path.read_text(encoding="utf-8")) if saved_fp_path and saved_fp_path.is_file() else None
+    if init:
+        init_sha = init["sha256"]
+    elif resume:
+        init_sha = (saved or {}).get("init_adapter_sha256")
+        if cfg["init_adapter"] and Path(cfg["init_adapter"]).is_dir():
+            init_sha = C.adapter_sha256(cfg["init_adapter"])
+        elif cfg["init_adapter"]:
+            log(f"[resume] init_adapter {cfg['init_adapter']} not found here: not needed, the checkpoint has the weights")
+    else:
+        init_sha = None
+    fp = C.run_fingerprint(cfg, world=world, rows=len(train), data_sha=data_sha, eval_sha=eval_sha, init_sha=init_sha)
     if resume:
-        saved_fp = Path(resume) / "run_fingerprint.json"
-        if saved_fp.is_file():
-            hard, soft = C.fingerprint_mismatch(json.loads(saved_fp.read_text(encoding="utf-8")), fp)
+        if saved is not None:
+            hard, soft = C.fingerprint_mismatch(saved, fp)
             for k, (a_, b_) in soft.items():
                 log(f"[resume] note: {k} was {a_}, now {b_}")
             if hard:
@@ -256,6 +267,10 @@ def main():
                                      f"--init-adapter {resume} to warm start from it), or --force-resume.")
                 log(f"[resume] FORCED despite: {msg}")
         else:
+            if cfg["sampler"] == "weighted" and not cfg["force_resume"]:
+                raise SystemExit(f"[resume] {resume} has no run_fingerprint.json: the weighted draw algorithm cannot "
+                                 "be verified. Use a new --out with --init-adapter to warm start, or --force-resume "
+                                 "to explicitly accept a changed continuation.")
             log(f"[resume] {resume} has no run_fingerprint.json (saved before this check existed): make sure the data "
                 f"file, epochs, lr, rows per update and LoRA settings are the ones of that run")
 
@@ -279,6 +294,19 @@ def main():
     if not trainer.is_world_process_zero():
         return
 
+    stopped = trainer.state.global_step < trainer.state.max_steps
+    if stopped:
+        part = {"status": "stopped", "global_step": trainer.state.global_step, "max_steps": trainer.state.max_steps,
+                "epoch": trainer.state.epoch, "checkpoint": C.last_complete_checkpoint(out / "checkpoints"),
+                "fingerprint": fp, "data_sha256": data_sha, "eval_sha256": eval_sha, "rows": len(train),
+                "evals": [h for h in trainer.state.log_history if any(k.startswith("eval_") for k in h)]}
+        (out / "partial_run.json").write_text(json.dumps(part, indent=1, default=str), encoding="utf-8")
+        log(f"[done] stopped at step {trainer.state.global_step}/{trainer.state.max_steps} (epoch {trainer.state.epoch:.2f})"
+            f": NOT a finished run, so no lora/ and no merge. Adapter of this point: {part['checkpoint']}. Rerun the same "
+            f"command and output folder to continue the same schedule.")
+        return
+    (out / "partial_run.json").unlink(missing_ok=True)
+
     best_dir = out / ("lora_best" if ((every or by_epoch) and select) else "lora")
     model.save_pretrained(str(best_dir))
     processor.save_pretrained(str(best_dir))
@@ -293,8 +321,7 @@ def main():
     (out / "pip_freeze.txt").write_text(
         "\n".join(sorted(f"{d.metadata['Name']}=={d.version}" for d in metadata.distributions())), encoding="utf-8")
     record = {"config": cfg, "config_file": config_path, "lora": lora, "behaviour_mix": mix,
-              "data_sha256": C.file_sha256(cfg["data"]),
-              "eval_sha256": C.file_sha256(cfg["eval_data"]) if cfg["eval_data"] else None,
+              "data_sha256": data_sha, "eval_sha256": eval_sha,
               "rows": len(train), "eval_rows": len(evals) if evals is not None else 0, "tokens": tc,
               "total_steps": total, "world": world, "init_adapter": init, "fingerprint": fp,
               "stopped_at": {"global_step": trainer.state.global_step, "epoch": trainer.state.epoch,
@@ -302,9 +329,6 @@ def main():
     (out / "train_args.json").write_text(json.dumps(record, indent=1, default=str), encoding="utf-8")
     log(f"[done] LoRA -> {best_dir}" + (f" | last -> {out / 'lora_last'}" if ((every or by_epoch) and select) else "")
         + f" | checkpoints -> {out / 'checkpoints'}")
-    if trainer.state.global_step < trainer.state.max_steps:
-        log(f"[done] stopped at step {trainer.state.global_step}/{trainer.state.max_steps} (epoch {trainer.state.epoch:.2f}):"
-            f" rerun with the same output folder to continue the same schedule")
 
 
 if __name__ == "__main__":

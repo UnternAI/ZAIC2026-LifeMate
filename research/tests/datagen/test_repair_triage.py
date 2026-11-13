@@ -2,6 +2,7 @@ import asyncio
 import json
 from types import SimpleNamespace
 
+import pytest
 from pydantic import BaseModel, ConfigDict
 
 import modules.datagen.evaluation.repair_triage as t
@@ -77,4 +78,5 @@ def _flow():
 
     flow = SlotWorkflow.__new__(SlotWorkflow)
     flow.ctx = SimpleNamespace(ledger=SimpleNamespace(attempts_for=lambda plan_id: []))
+    flow.src = SimpleNamespace(required_gates=lambda case, behaviour: ())
     return flow

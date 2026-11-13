@@ -87,6 +87,10 @@ class RoleCfg(_Cfg):
     frac: float | None = None
 
 
+class PostSolveRepairCfg(_Cfg):
+    rounds: int = Field(default=1, ge=1, le=2, strict=True)
+
+
 class RolesCfg(_Cfg):
     writer: WriterCfg
     solver_ladder: tuple[LadderRungCfg, ...]
@@ -94,6 +98,14 @@ class RolesCfg(_Cfg):
     rationale_mode: Literal["inline", "plan_then_call"]
     critic: RoleCfg
     audit: RoleCfg
+    post_solve_repair: PostSolveRepairCfg | None = None
+
+    @model_serializer(mode="wrap")
+    def _omit_unset_post_solve_repair(self, handler):
+        out = handler(self)
+        if isinstance(out, dict) and out.get("post_solve_repair") is None:
+            out.pop("post_solve_repair", None)
+        return out
 
 
 class BudgetCfg(_Cfg):

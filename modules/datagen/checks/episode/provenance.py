@@ -129,6 +129,13 @@ def classify_value(
         return "utterance", str(value)
     if _text_has(value, visible.history, _year(visible.context)):
         return "history", str(value)
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and value < 0:
+
+
+        if _text_has(-value, visible.utterance, _year(visible.context)):
+            return "utterance", str(value)
+        if _text_has(-value, visible.history, _year(visible.context)):
+            return "history", str(value)
     for path, leaf in leaves(visible.context):
         if (
             leaf is not None

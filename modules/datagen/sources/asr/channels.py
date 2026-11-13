@@ -96,10 +96,13 @@ class JointNoiseChannel:
         self.model = model
         self.scale = float(model.meta.get("scale", 1.0)) if scale is None else scale
 
-    def _hyps(self, text: str, seed: tuple[int, ...]) -> tuple[dict[str, str], str]:
+
+        self.history_scale = float(model.meta.get("history_scale", 1.0))
+
+    def _hyps(self, text: str, seed: tuple[int, ...], scale: float | None = None) -> tuple[dict[str, str], str]:
         from modules.datagen.sources.asr.noise_joint import lines
 
-        main, alt, clean = lines(self.model, text, seed, self.scale)
+        main, alt, clean = lines(self.model, text, seed, self.scale if scale is None else scale)
         return {"main": main, "alt_whisper": alt}, clean
 
     def render(
@@ -111,8 +114,9 @@ class JointNoiseChannel:
         history_audio: Sequence[str] = (),
     ) -> SpeechRender:
         hyps, clean = self._hyps(utt.audio_text, (seed, 0))
+        earlier = self.scale * self.history_scale
         hist = tuple(
-            render_block(self._hyps(t, (seed, k + 1))[0], history=True)[0]
+            render_block(self._hyps(t, (seed, k + 1), earlier)[0], history=True)[0]
             for k, t in enumerate(history_texts)
         )
         return make_render(hyps, hist, clean)

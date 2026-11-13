@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -17,22 +18,26 @@ def short(value, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
-def history_lines(history: list, limit: int) -> list[str]:
+def history_lines(history: list, limit: int, results: bool = False) -> list[str]:
+
     out = []
     for turn in history or ():
         role = "U" if turn.get("role") == "user" else "A"
         text = turn.get("content") or turn.get("audio_text") or turn.get("text") or ""
         out.append(f"  {role}: {str(text)[:300]}")
-        for call in turn.get("tool_calls") or ():
+        returned = turn.get("tool_results") or []
+        for i, call in enumerate(turn.get("tool_calls") or ()):
             name = call.get("name") or (call.get("function") or {}).get("name")
             args = call.get("arguments") or (call.get("function") or {}).get("arguments")
             out.append(f"     call {name}({short(_obj(args) or {}, 160)})")
+            if results and i < len(returned):
+                out.append(f"       -> {short(_obj(returned[i]), limit)}")
         if turn.get("role") == "tool":
             out[-1] = f"     result {short(_obj(turn.get('content')), limit)}"
     return out
 
 
-def digest(item: dict, limit: int) -> str:
+def digest(item: dict, limit: int, history_results: bool = False) -> str:
     meta = _obj(item.get("_meta") or {})
     context = _obj(item.get("context") or {})
     label = _obj(item.get("label") or {})
@@ -42,7 +47,7 @@ def digest(item: dict, limit: int) -> str:
         f"### {item['id']} | {meta.get('family')} | {meta.get('slot')} | flow {meta.get('flow')} | {meta.get('behaviour')}",
         f"now: {context.get('current_time')}; user: {short(context.get('user_profile') or {}, 200)}",
     ]
-    hist = history_lines(_obj(item.get("history") or []), limit)
+    hist = history_lines(_obj(item.get("history") or []), limit, history_results)
     if hist:
         lines += ["earlier turns:", *hist]
     lines.append(f"request: \"{item.get('audio_text')}\"")
@@ -65,6 +70,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--export", required=True, type=Path)
     ap.add_argument("--per-file", type=int, default=60)
     ap.add_argument("--result-chars", type=int, default=420)
+    ap.add_argument("--cache", type=Path, help="jsonl of earlier verdicts keyed by the digest text's sha256")
     args = ap.parse_args(argv[1:])
     export = args.export.resolve()
     items = []
@@ -80,6 +86,21 @@ def main(argv: list[str]) -> int:
     out.mkdir(parents=True, exist_ok=True)
     for old in out.glob("digest_*.md"):
         old.unlink()
+
+
+    judged: set[str] = set()
+    if args.cache and args.cache.is_file():
+        rows = [json.loads(line) for line in args.cache.read_text(encoding="utf-8").splitlines() if line.strip()]
+        judged = {r["sha"] for r in rows if r.get("verdict") in ("ok", "reject")}
+    sha = lambda text: hashlib.sha256(text.encode("utf-8")).hexdigest()
+    texts, shas = {}, {}
+    for it in items:
+        first, full = digest(it, args.result_chars), digest(it, args.result_chars, history_results=True)
+        texts[it["id"]] = first if sha(first) in judged else full
+        shas[it["id"]] = sha(texts[it["id"]])
+    (out / "all_cases.json").write_text(json.dumps(shas, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    total = len(items)
+    items = [it for it in items if shas[it["id"]] not in judged]
     files, chunk, family = [], [], None
     for it in items:
         fam = _obj(it.get("_meta") or {}).get("family")
@@ -93,10 +114,10 @@ def main(argv: list[str]) -> int:
     index = []
     for k, chunk in enumerate(files):
         path = out / f"digest_{k:02d}.md"
-        path.write_text("\n\n".join(digest(it, args.result_chars) for it in chunk) + "\n", encoding="utf-8")
+        path.write_text("\n\n".join(texts[it["id"]] for it in chunk) + "\n", encoding="utf-8")
         index.append({"file": str(path), "cases": [it["id"] for it in chunk]})
     (out / "index.json").write_text(json.dumps(index, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-    print(json.dumps({"cases": len(items), "files": len(files), "dir": str(out)}))
+    print(json.dumps({"cases": total, "to_audit": len(items), "already_judged": total - len(items), "files": len(files), "dir": str(out)}))
     return 0
 
 

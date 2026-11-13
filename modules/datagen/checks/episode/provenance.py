@@ -129,6 +129,13 @@ def classify_value(
         return "utterance", str(value)
     if _text_has(value, visible.history, _year(visible.context)):
         return "history", str(value)
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and value < 0:
+
+
+        if _text_has(-value, visible.utterance, _year(visible.context)):
+            return "utterance", str(value)
+        if _text_has(-value, visible.history, _year(visible.context)):
+            return "history", str(value)
     for path, leaf in leaves(visible.context):
         if (
             leaf is not None
@@ -166,7 +173,11 @@ def _cited(
         return True
     if kind == "calc":
         expr = locator.removeprefix("calc:")
-        return norm(expr) in norm(note) or contains_term(note, calcmod.canonical(value))
+        if norm(expr) in norm(note) or contains_term(note, calcmod.canonical(value)):
+            return True
+
+
+        return not (isinstance(value, str) and _ISO.fullmatch(value)) and _text_has(value, note, now_year)
     if isinstance(value, str) and (m := _ISO.fullmatch(value)):
         t = m.group(2)
         return value in note or (

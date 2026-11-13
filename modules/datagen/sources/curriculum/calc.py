@@ -89,10 +89,15 @@ def brackets(text: str, *, spoken: bool = False) -> list[tuple[str, str, int]]:
     return [(m.group(1).strip(), m.group(2), m.start()) for m in rx.finditer(text)]
 
 
+_ISO_DAY = re.compile(r"\d{4}-\d{1,2}-\d{1,2}")
+
+
 def arith_claims(text: str) -> list[tuple[str, str, int]]:
 
 
     return [
         (clean(m.group("expr")), clean(m.group("res")), m.start())
         for m in _ARITH.finditer(text.translate(_MINUS))
+
+        if not _ISO_DAY.fullmatch(m.group("expr").strip())
     ]

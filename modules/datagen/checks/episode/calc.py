@@ -25,12 +25,15 @@ class Claim:
     expected: str | None
     round: int
 
+
+    day: str | None = None
+
     @property
     def ok(self) -> bool:
         if self.expected is None:
             return False
         if self.kind == "temporal":
-            return self.stated == self.expected
+            return self.stated == self.expected or (self.day is not None and self.stated == self.day)
         a, b = (
             parse_number(self.stated.replace(",", "")),
             parse_number(str(self.expected)),

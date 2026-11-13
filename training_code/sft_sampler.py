@@ -169,7 +169,7 @@ class StratifiedSampler:
             source_groups=source_groups, by_step=by_step, samples_per_epoch=samples_per_epoch,
             max_repeat=max_repeat, strict=strict)
         self.group_cap, self.seed = group_cap, seed
-        self.groups = [m.get("group") or f"{m.get('id')}#{m.get('step', 0)}" for m in meta]
+        self.groups = [m.get("repeat_key") or f"{m.get('id')}#{m.get('step', 0)}" for m in meta]
         self.epoch, self._explicit = 0, False
         self.last_stats = {}
 

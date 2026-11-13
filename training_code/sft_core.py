@@ -56,6 +56,7 @@ DEFAULTS = {
     "min_row_weight": 0.4, "max_row_weight": 2.0,
     "sampler": "random", "source_share": None, "source_max_share": None, "source_groups": None, "sampler_by_step": True,
     "samples_per_epoch": None, "max_repeat": 2.0, "group_cap": None, "sampler_strict": False,
+    "exclude_groups": None,
     "eval_every_frac": None, "eval_max_rows": 400, "save_total_limit": 2, "select_by": "last",
     "resume": "no", "no_merge": False, "strict_args": True, "token_cache": None,
 }
@@ -92,6 +93,8 @@ def load_config(yaml_path: str | None, cli: dict) -> dict:
     cfg.update({k: v for k, v in cli.items() if v is not None and k in DEFAULTS})
     for k in LIST_OR_DICT:
         cfg[k] = parse_mapping(cfg[k])
+    eg = cfg["exclude_groups"]
+    cfg["exclude_groups"] = sorted({x.strip() for x in (eg.split(",") if isinstance(eg, str) else eg or []) if x.strip()})
     if cfg["target"] not in TARGET_PRESETS:
         raise ValueError(f"target must be one of {sorted(TARGET_PRESETS)}")
     if cfg["behaviour_target"]:
@@ -152,7 +155,7 @@ KIND_NAMES = {K_THINK: "think", K_DECIDE: "decide", K_NAME: "name", K_KEY: "key"
 
 _PRIORITY = {K_DECIDE: 9, K_NAME: 8, K_VALUE: 7, K_KEY: 6, K_CONT: 5, K_END: 4, K_REPLY: 3, K_THINK: 2, K_SYNTAX: 1,
              K_PROMPT: 0}
-FORMAT_VERSION = 4
+FORMAT_VERSION = 5
 THINK_END, IM_END, TOOL_OPEN, FUNC_CLOSE = "</think>", "<|im_end|>", "<tool_call>", "</function>"
 _CALL = re.compile(r"<tool_call>\s*<function=([^>\n]+)>(.*?)</function>\s*</tool_call>", re.S)
 _PARAM = re.compile(r"<parameter=([^>\n]+)>\n?(.*?)\n?</parameter>", re.S)
@@ -215,6 +218,16 @@ def tag_tokens(text: str, offsets, has_loss, arg_base: int = 0):
         best = max(range(lo, hi), key=lambda i: _PRIORITY[ck[i]], default=None)
         kinds.append(K_SYNTAX if best is None else ck[best])
         args.append(0 if best is None else ca[best])
+
+
+    start = next((i for i, k in enumerate(ck) if k == K_DECIDE), None)
+    rest = K_SYNTAX if start is not None and text.startswith(TOOL_OPEN, start) else K_REPLY
+    seen = False
+    for i, k in enumerate(kinds):
+        if k == K_DECIDE:
+            if seen:
+                kinds[i] = rest
+            seen = True
     return kinds, args, n_args, parsed
 
 
@@ -326,8 +339,10 @@ def build_store(path, tokenize_batch, max_len: int, cache_dir=None, cache_key: s
             args.append(np.asarray([min(a, 127) for a in row_args], dtype=np.int8))
             lens.append(len(row_ids))
             step = int(r["step"]) if r.get("step") is not None else infer_step(segs)
-            meta.append({"id": r.get("id"), "source": r.get("source", "unknown"), "behaviour": beh, "n_args": n_args,
-                         "parsed": parsed, "step": step, "group": r.get("group") or f"{r.get('id')}#{step}"})
+            meta.append({"id": r.get("id"), "key": r.get("key"), "source": r.get("source", "unknown"),
+                         "behaviour": beh, "n_args": n_args, "parsed": parsed, "step": step,
+                         "group": r.get("group"),
+                         "repeat_key": r.get("repeat_key") or f"{r.get('id')}#{step}"})
 
     batch = []
     with open(path, encoding="utf-8") as f:

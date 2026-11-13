@@ -16,6 +16,7 @@ import modules.datagen.checks.episode.episode as episode
 import modules.datagen.checks.episode.neardup as neardup
 import modules.datagen.checks.episode.provenance as provenance
 from modules.datagen.checks.episode import reference
+from modules.datagen.checks.episode import rc2
 import modules.datagen.checks.episode.request as request
 import modules.datagen.checks.episode.think_lane as think_lane
 import modules.datagen.checks.episode.thinking as thinking
@@ -79,6 +80,7 @@ REQUIRED: dict[tuple[CaseKind, Behaviour], tuple[str, ...]] = {
 }
 
 GATES: dict[str, EpisodeGate] = {
+    "RC2_QUALITY": rc2.rollout_quality,
     "SERVED_MODEL": episode.served_model_gate,
     "FINISH": episode.finish_gate,
     "ONE_CALL": episode.one_call_gate,
@@ -148,6 +150,9 @@ TURN_LEVEL = frozenset(
 
 def turn_gates(gates: Any = None) -> tuple[TurnGate, ...]:
 
+    if rc2.enabled(gates):
+        return (episode.turn_finish, episode.turn_tool_known, episode.turn_schema_valid,
+                episode.turn_xref_visible, rc2.turn_rc2_answer)
     base = (
         episode.turn_finish,
         episode.turn_tool_known,
@@ -162,6 +167,8 @@ def soft_turn_gates(gates: Any = None) -> tuple[TurnGate, ...]:
 
     from modules.datagen.checks.episode.turn_support import turn_value_support
 
+    if rc2.enabled(gates):
+        return (rc2.turn_rc2_thinking,)
     if gates is None:
         return (turn_value_support,)
     out: tuple[TurnGate, ...] = (
@@ -175,13 +182,18 @@ def required_for(
 ) -> tuple[str, ...]:
 
     names = REQUIRED[(kind, behaviour)] + (ASR if track == "asr" else ())
+    if rc2.enabled(gates):
+        return (*tuple(n for n in names if n not in {*THINK, "PROVENANCE", "CLOSING"}), "RC2_QUALITY")
     return names + (think_lane.REQUIRED if thinking.english_frame(gates) else ())
 
 
 def conditional_gates(case: Any, rollout: Any, ctx: GateCtx) -> list[str]:
 
     table = dict(CONDITIONAL)
-    if thinking.english_frame(getattr(ctx, "cfg", None)):
+    if rc2.enabled(getattr(ctx, "cfg", None)):
+        table.pop("PROVENANCE", None)
+        table.pop("CALC", None)
+    elif thinking.english_frame(getattr(ctx, "cfg", None)):
         table.update(think_lane.CONDITIONAL)
     return [
         name

@@ -157,17 +157,16 @@ def pair_only(row: dict) -> bool:
 def latest(rows: Iterable[dict]) -> list[dict]:
 
     rows = list(rows)
-    top: dict[tuple, int] = {}
+
+    def order(r: dict) -> tuple:
+        return (r.get("pack_version") or 0, str(r.get("run_created") or ""), str(r.get("run") or ""))
+
+    top: dict[tuple, tuple] = {}
     for r in rows:
         if r.get("slot_key"):
             k = (r["family"], r["slot_key"])
-            top[k] = max(top.get(k, 0), r.get("pack_version") or 0)
-    return [
-        r
-        for r in rows
-        if not r.get("slot_key")
-        or (r.get("pack_version") or 0) == top[(r["family"], r["slot_key"])]
-    ]
+            top[k] = max(top.get(k, order(r)), order(r))
+    return [r for r in rows if not r.get("slot_key") or order(r) == top[(r["family"], r["slot_key"])]]
 
 
 def _extend(target: Any, key: str | None, values: Iterable[Any]) -> None:

@@ -18,6 +18,7 @@ class ReactConfig:
     deadline_s: float = 0.0
     vote_k: int = 1
     vote_budget: int = 2500
+    invalidate_reads: bool = False
 
     @property
     def max_new_tokens(self) -> int:
@@ -34,4 +35,6 @@ class ReactConfig:
                 setattr(self, name, int(e(prefix + name.upper())))
         if e(prefix + "DEADLINE_S") is not None:
             self.deadline_s = float(e(prefix + "DEADLINE_S"))
+        if e(prefix + "INVALIDATE_READS") is not None:
+            self.invalidate_reads = e(prefix + "INVALIDATE_READS", "").strip().lower() not in ("", "0", "off", "false", "no")
         return self

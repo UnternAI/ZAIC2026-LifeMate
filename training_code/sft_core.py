@@ -56,7 +56,7 @@ DEFAULTS = {
     "min_row_weight": 0.4, "max_row_weight": 2.0,
     "sampler": "random", "source_share": None, "source_max_share": None, "source_groups": None, "sampler_by_step": True,
     "samples_per_epoch": None, "max_repeat": 2.0, "group_cap": None, "sampler_strict": False,
-    "exclude_groups": None,
+    "exclude_groups": None, "dev_frac": None, "dev_seed": 3407,
     "eval_every_frac": None, "eval_max_rows": 400, "save_total_limit": 2, "select_by": "last",
     "resume": "no", "no_merge": False, "strict_args": True, "token_cache": None,
 }
@@ -93,6 +93,18 @@ def load_config(yaml_path: str | None, cli: dict) -> dict:
     cfg.update({k: v for k, v in cli.items() if v is not None and k in DEFAULTS})
     for k in LIST_OR_DICT:
         cfg[k] = parse_mapping(cfg[k])
+    ev = cfg["eval_every_frac"]
+    if ev is not None and str(ev).lower() != "epoch":
+        ev = float(ev)
+        if not 0 < ev <= 1:
+            raise ValueError("eval_every_frac must be in (0, 1] or 'epoch'")
+    cfg["eval_every_frac"] = "epoch" if ev is not None and str(ev).lower() == "epoch" else ev
+    sel = cfg["select_by"]
+    if sel != "last" and not (sel in ("loss", "loss_thinking", "loss_action") or sel.startswith(("part_", "acc_"))):
+        raise ValueError("select_by must be last, loss, loss_thinking, loss_action, part_<part> or acc_<decide|name|"
+                         f"values|action>, got {sel!r}")
+    if cfg["dev_frac"] is not None and not 0 < float(cfg["dev_frac"]) < 0.5:
+        raise ValueError("dev_frac must be in (0, 0.5)")
     eg = cfg["exclude_groups"]
     cfg["exclude_groups"] = sorted({x.strip() for x in (eg.split(",") if isinstance(eg, str) else eg or []) if x.strip()})
     if cfg["target"] not in TARGET_PRESETS:
@@ -373,6 +385,29 @@ def file_sha256(path) -> str:
     return h.hexdigest()
 
 
+def select_greater_is_better(select_by: str) -> bool:
+
+    return select_by.startswith("acc_")
+
+
+def split_dev_sessions(meta, frac: float, seed: int = 3407):
+
+    import hashlib
+    by_id = {}
+    for i, m in enumerate(meta):
+        by_id.setdefault(str(m.get("id")), []).append(i)
+    order = sorted(by_id, key=lambda s: hashlib.sha256(f"{seed}|{s}".encode()).hexdigest())
+    want, dev_ids, n = frac * len(meta), [], 0
+    for s in order:
+        if n >= want:
+            break
+        dev_ids.append(s)
+        n += len(by_id[s])
+    dev = sorted(i for s in dev_ids for i in by_id[s])
+    held = set(dev)
+    return [i for i in range(len(meta)) if i not in held], dev, sorted(dev_ids)
+
+
 def row_weights(rows, behaviour_target=None, source_weights=None, lo=0.4, hi=2.0):
 
     rows = rows.meta if isinstance(rows, RowStore) else rows
@@ -588,8 +623,8 @@ def make_trainer_class(base):
 
 
 def make_callbacks(base_cls, out_dir: Path, is_main, log=print):
-    """``base_cls`` is transformers.TrainerCallback. Line-by-line log file, a check that every LoRA family gets updated at
-    the first optimizer step, and a copy of the adapter at the last step (``lora_last``)."""
+    """``base_cls`` is transformers.TrainerCallback. Line-by-line log file, a check that every LoRA family trains (non-zero
+    lora_B gradient at the first optimizer step, lora_B moved at the first step with lr > 0), and a copy of the adapter at the last step (``lora_last``)."""
     out_dir = Path(out_dir)
 
     class LineLog(base_cls):
@@ -599,20 +634,60 @@ def make_callbacks(base_cls, out_dir: Path, is_main, log=print):
                     f.write(json.dumps({"step": state.global_step, **logs}) + "\n")
 
     class LoraUpdated(base_cls):
-        def on_step_end(self, args, state, control, model=None, **kw):
-            if state.global_step != 1 or model is None:
-                return
-            moved = Counter(); total = Counter()
+
+        grad_done = weight_done = False
+
+        @staticmethod
+        def _families(model, value):
+            hit, total = Counter(), Counter()
             for n, p in model.named_parameters():
                 if n.endswith("lora_B.default.weight"):
                     fam = lora_family(n)
                     total[fam] += 1
-                    moved[fam] += int(p.detach().abs().sum().item() > 0)
-            report = {f: f"{moved[f]}/{total[f]}" for f in total}
-            log(f"[lora] families updated after step 1: {report}")
-            dead = [f for f in total if moved[f] == 0]
+                    hit[fam] += int(value(p))
+            return hit, total
+
+        def _check(self, what, hit, total, step):
+            report = {f: f"{hit[f]}/{total[f]}" for f in total}
+            log(f"[lora] {what} at optimizer step {step}: {report}")
+            dead = [f for f in total if hit[f] == 0]
             if dead:
-                raise RuntimeError(f"LoRA families with no update after the first step: {dead} ({report})")
+                raise RuntimeError(f"LoRA families with no {what}: {dead} ({report})")
+
+        def on_pre_optimizer_step(self, args, state, control, model=None, **kw):
+            if self.grad_done or model is None:
+                return
+            self.grad_done = True
+            hit, total = self._families(model, lambda p: p.grad is not None and p.grad.detach().abs().sum().item() > 0)
+            self._check("non-zero lora_B gradient", hit, total, state.global_step + 1)
+
+        def on_optimizer_step(self, args, state, control, model=None, optimizer=None, **kw):
+            if self.weight_done or model is None or optimizer is None:
+                return
+            lr = max(float(g.get("lr", 0.0)) for g in optimizer.param_groups)
+            if lr <= 0:
+                return
+            self.weight_done = True
+            hit, total = self._families(model, lambda p: p.detach().abs().sum().item() > 0)
+            self._check(f"lora_B update (lr {lr:.3g})", hit, total, state.global_step + 1)
+
+
+        step_lr = 0.0
+
+        def on_step_begin(self, args, state, control, optimizer=None, **kw):
+            if optimizer is not None:
+                self.step_lr = max(float(g.get("lr", 0.0)) for g in optimizer.param_groups)
+
+        def on_step_end(self, args, state, control, model=None, **kw):
+            if model is None or self.weight_done:
+                return
+            if not self.grad_done:
+                self.grad_done = True
+                log("[lora] gradient check skipped: on_pre_optimizer_step was not called by this training loop")
+            if self.step_lr > 0:
+                self.weight_done = True
+                hit, total = self._families(model, lambda p: p.detach().abs().sum().item() > 0)
+                self._check(f"lora_B update (lr {self.step_lr:.3g}, at step end)", hit, total, state.global_step)
 
     class SaveLast(base_cls):
         def on_step_end(self, args, state, control, model=None, **kw):

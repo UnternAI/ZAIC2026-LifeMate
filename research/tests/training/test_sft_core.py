@@ -80,3 +80,33 @@ def _args(out, **kw):
                 train_sampling_strategy="random", dataloader_num_workers=0)
     base.update(kw)
     return transformers.TrainingArguments(**base)
+
+
+def _lora_model(seed=0):
+    peft = pytest.importorskip("peft")
+    m = tiny_model(seed)
+    return peft.get_peft_model(m, peft.LoraConfig(r=4, lora_alpha=4, lora_dropout=0.0,
+                                                  target_modules=["q_proj", "v_proj", "gate_proj", "down_proj"]))
+
+
+def _lora_trainer(tmp_path, model, logs, **kw):
+    args = _args(tmp_path / "checkpoints", max_steps=3, lr_scheduler_type="cosine", warmup_steps=1, optim="adamw_torch",
+                 learning_rate=1e-3, **kw)
+    t = C.make_trainer_class(transformers.Trainer)(
+        model=model, args=args, train_dataset=_dataset(12), data_collator=C.Collator(0),
+        callbacks=C.make_callbacks(transformers.TrainerCallback, tmp_path, lambda: True, logs.append))
+    t.configure_loss("per_part", mean_args=1.0)
+    return t
+
+
+def test_trainer_keeps_the_checkpoint_with_the_highest_accuracy(tmp_path):
+    train, dev = _dataset(32), _dataset(6)
+    T = C.make_trainer_class(transformers.Trainer)
+    args = _args(tmp_path / "checkpoints", eval_strategy="steps", eval_steps=2, save_strategy="steps", save_steps=2,
+                 save_total_limit=1, load_best_model_at_end=True, metric_for_best_model="acc_action",
+                 greater_is_better=C.select_greater_is_better("acc_action"), per_device_eval_batch_size=2, max_steps=8)
+    t = T(model=tiny_model(3), args=args, train_dataset=train, eval_dataset=dev, data_collator=C.Collator(0))
+    t.configure_loss("per_part", mean_args=1.0)
+    t.train()
+    accs = [h["eval_acc_action"] for h in t.state.log_history if "eval_acc_action" in h]
+    assert len(accs) == 4 and t.state.best_metric == pytest.approx(max(accs))

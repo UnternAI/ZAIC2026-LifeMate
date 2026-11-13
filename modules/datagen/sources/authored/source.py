@@ -184,15 +184,20 @@ class AuthoredFamiliesSource(SynthApps):
 
     def _redraw_noise(self, ctx: RunCtx, slot: PlanRow, a: Authored, k: int, case: CaseSpec) -> CaseSpec:
 
+        from modules.datagen.checks.episode.textutil import reference_year
         from modules.datagen.sources.base import case_asr_gates
+        from modules.datagen.sources.base import history_values_lost
         from modules.datagen.sources.base import with_speech
 
         if case.public.utterance.block is None or self.speech_choice(ctx, slot, a, k) != NOISE:
             return case
         channel = ctx.asr.get("noise")
+        year = reference_year(case.public.context.get("current_time"))
         for j in range(1, NOISE_REDRAWS + 1):
             gates = case_asr_gates(case, "asr", ctx.blobs)
-            if all(g.status != "fail" for g in gates.values()):
+
+
+            if all(g.status != "fail" for g in gates.values()) and not history_values_lost(case.public, year):
                 break
             public = with_speech(case.public, channel, slot.seed + k + REDRAW_STEP * j)
             case = dataclasses.replace(case, public=public)

@@ -45,6 +45,11 @@ def parallel_talk(reasoning: str, visible: str) -> list[str]:
     return [m.group(0) for m in PARALLEL_TALK.finditer(reasoning or "") if m.group(0).lower() not in low]
 
 
+def closing_sentence(reasoning: str) -> str:
+    parts = [x.strip() for x in re.split(r"(?<=[.!?])\s+|\n+", (reasoning or "").strip()) if x.strip()]
+    return parts[-1] if parts else ""
+
+
 def hint_talk(reasoning: str, visible: str) -> list[str]:
     low = (visible or "").lower()
     return [m.group(0) for m in HINT_TALK.finditer(reasoning or "") if m.group(0).lower() not in low]

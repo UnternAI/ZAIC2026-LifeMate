@@ -69,7 +69,7 @@ def split_row(row: dict, group: str | None, form: str = "masked") -> dict:
         is_reply = str(row.get("behaviour")) in ("stop", "no_call")
         if is_reply == action.lstrip().startswith("<tool_call>"):
             raise RowError(f"behaviour {row.get('behaviour')!r} does not fit the action")
-        out["group"] = base + (SUFFIX_REPLY if is_reply else SUFFIX)
+        out["group"] = "response_only" if is_reply else "action_only"
         if out["segments"][:-2] != segments[:-1] or out["segments"][-1][0][2:] != target[target.index(CLOSE) + len(CLOSE) + 2:]:
             raise RowError("the prompt or the action changed")
     return out

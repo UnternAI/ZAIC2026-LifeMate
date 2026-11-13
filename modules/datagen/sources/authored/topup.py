@@ -21,6 +21,8 @@ if TYPE_CHECKING:
     from modules.datagen.sources.authored.tables import SlotPlan
 
 ASK_WORDS = (22, 19)
+
+
 WRITE_ARGS = (2, 3)
 
 OPTIONAL_KINDS = ("utterance", "enum")
@@ -28,6 +30,12 @@ OPTIONAL_KINDS = ("utterance", "enum")
 
 VOICE_ABSOLUTE = ("year_said_pct", "written_punct_pct")
 SAME_ENDING_MAX = 0.5
+
+
+def write_args_band(tool: Any) -> tuple[int, int, int]:
+
+    required = sum(bool(p.required) for p in tool.params)
+    return WRITE_ARGS[0], max(WRITE_ARGS[1], required), required
 
 
 def _session(state: CheckState, key: str) -> dict | None:

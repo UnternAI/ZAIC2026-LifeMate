@@ -1,4 +1,4 @@
-"""Version-agnostic ReAct engine. See README.md. The v7.5 contract and entrypoints live in modules.agent.v75."""
+"""Version-agnostic ReAct engine. See README.md. The v7.5 contract and entrypoints live in modules.agent.v9."""
 from .agent import ReactAgent
 from .catalog import Catalog, installed_tools
 from .config import ReactConfig

@@ -64,7 +64,7 @@ def speech_modules() -> tuple[ModuleType, ModuleType, ModuleType]:
 
 def to_spoken(text: str) -> str:
 
-    from modules.agent.v75.spoken import to_spoken as render_spoken
+    from modules.agent.v9.spoken import to_spoken as render_spoken
 
     return render_spoken(text)
 

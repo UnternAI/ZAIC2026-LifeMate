@@ -16,7 +16,7 @@ from modules.datagen.sources.train_steps import (
     user_texts,
     write_packet,
 )
-from modules.agent.v75.prompt import dump_result
+from modules.agent.v9.prompt import dump_result
 
 
 def main(argv=None):

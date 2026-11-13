@@ -9,7 +9,7 @@ from pathlib import Path
 
 from common.env import REPO_ROOT
 from common.env import load_samples
-from modules.agent.v75.spoken import to_spoken
+from modules.agent.v9.spoken import to_spoken
 
 from modules.datagen.sft.build import jl
 from modules.datagen.sft.build import lam_copy
@@ -26,10 +26,10 @@ from modules.datagen.agents.prompts.rules import (
 )
 from modules.datagen.sources.sft_temporal_extra import OLD_R3_HINT
 from modules.datagen.sources.sft_temporal_extra import with_sft_users
-from modules.agent.v75.agent import user_audio_paths
-from modules.agent.v75.local_eval import cache_lookup
-from modules.agent.v75.local_eval import load_asr_cache
-from modules.agent.v75.prompt import dump_result
+from modules.agent.v9.agent import user_audio_paths
+from modules.agent.v9.local_eval import cache_lookup
+from modules.agent.v9.local_eval import load_asr_cache
+from modules.agent.v9.prompt import dump_result
 
 from modules.datagen.sources.train_steps import behaviour
 from modules.datagen.sources.train_steps import new_agent

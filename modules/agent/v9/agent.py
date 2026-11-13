@@ -1,0 +1,92 @@
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+from modules.agent.react import ReactAgent, SpeechText
+from modules.agent.react.speech import user_audio_paths
+
+from .contract import V9Config, V75Contract, decoder
+from .env import get_env
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+DEFAULT_MODEL = REPO_ROOT / "weights" / "Qwen3.5-4B-v75"
+_FORMAT_WARNED: list[str] = []
+
+from .prompt import RULES_SPEECH_FORMAT, speech_format_mismatch
+
+
+def profile_mismatches(cfg: V9Config) -> list[str]:
+
+    out = []
+    if RULES_SPEECH_FORMAT.get(cfg.rules) == "agree_or_dual_v1":
+        if cfg.speech_placebo:
+            out.append(f"rules {cfg.rules!r}: SFT has no speech.verify tool, set V9_SPEECH_PLACEBO=0")
+        if cfg.asr_post:
+            out.append(f"rules {cfg.rules!r}: SFT speech blocks are not post-processed, asr_post={','.join(cfg.asr_post)} "
+                       "changes ~3.7% of them (V9_ASR_POST=off for parity)")
+    return out
+
+
+class V9Agent(ReactAgent):
+    """Scored v7.5 agent (CLI and notebook default). Live ASR and local weights unless injected."""
+
+    def __init__(self, cfg: V9Config | None = None, llm=None, transcriber=None):
+        super().__init__(cfg or V9Config.from_env(), llm=llm, speech=transcriber)
+
+
+    @property
+    def transcriber(self):
+        return self.speech
+
+    @transcriber.setter
+    def transcriber(self, value):
+        self.speech = value
+
+    def make_contract(self, catalog):
+        return V75Contract(catalog, self.cfg)
+
+    def make_executor(self, contract):
+        from modules.agent.react import ToolExecutor
+        from .execution import V75ExecutionPolicy
+
+        return ToolExecutor(self.catalog, self.cfg, contract.internal_tools(),
+                            policy=V75ExecutionPolicy(self.catalog, self.cfg))
+
+
+    def start(self, item: dict, env, texts: dict[str, str]):
+        if not _FORMAT_WARNED:
+            _FORMAT_WARNED.append(self.cfg.rules)
+            for why in [speech_format_mismatch(self.cfg.rules, texts[item["audio"]])] + profile_mismatches(self.cfg):
+                if why:
+                    print(f"[v75] WARNING: {why}", file=sys.stderr, flush=True)
+        return self.loop.start(item, env, texts)
+
+    def messages(self, ep, level: int = 0) -> tuple[list[dict], list[dict]]:
+        contract = self.loop.contract
+        return contract.messages(ep, level), contract.tools(ep, level)
+
+    def make_speech_text(self) -> SpeechText:
+        from .asr_post import post
+
+        return SpeechText(post=lambda t, item, steps: post(t, item, steps=steps), post_steps=tuple(self.cfg.asr_post),
+                          rule_safety=self.cfg.asr_rule_safety, require_block=self.require_speech_block)
+
+    def build_backend(self):
+        from modules.llm.vllm_local import LocalBackend
+
+        return LocalBackend(DEFAULT_MODEL, self.cfg.max_model_len, self.cfg.max_new_tokens, self.cfg.thinking,
+                            seed=int(get_env("V9_SEED", "0")))
+
+    def build_decoder(self, backend):
+        return decoder(backend, self.cfg)
+
+    def build_speech(self, split: str):
+        from modules.asr import transcriber_for_split
+
+        return (transcriber_for_split(split, rule_safety=True) if self.cfg.asr_rule_safety
+                else transcriber_for_split(split))
+
+
+V75Agent = V9Agent
+V75Config = V9Config

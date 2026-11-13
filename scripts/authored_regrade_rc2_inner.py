@@ -9,7 +9,7 @@ from pathlib import Path
 import modules.datagen.checks.teacher as TE
 import modules.datagen.checks.thinking.step as S
 import modules.datagen.checks.thinking.temporal as T
-from modules.agent.v75.spoken import to_spoken
+from modules.agent.v9.spoken import to_spoken
 from modules.datagen.checks.thinking.closing import closing_key
 
 MSG = re.compile(r"<\|im_start\|>(system|user|assistant)\n(.*?)(?:<\|im_end\|>|\Z)", re.S)

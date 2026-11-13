@@ -73,7 +73,7 @@ class PublicSession:
                 if b is not None
             }
             return {**out, self.utterance.audio: self.utterance.block}
-        from modules.agent.v75.spoken import to_spoken
+        from modules.agent.v9.spoken import to_spoken
 
         out = {a: to_spoken(t) for a, t in user_turns}
         return {**out, self.utterance.audio: to_spoken(self.utterance.audio_text)}

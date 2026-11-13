@@ -17,9 +17,9 @@ from unittest.mock import patch
 
 import numpy as np
 
-from modules.agent.v75 import V75Config, backend as tri_backend
-from modules.agent.v75.contract import decoder
-from modules.agent.v75.local_eval import RemoteBackend
+from modules.agent.v9 import V9Config, backend as tri_backend
+from modules.agent.v9.contract import decoder
+from modules.agent.v9.local_eval import RemoteBackend
 from modules.llm import vllm_local
 
 THINK = "</think>"

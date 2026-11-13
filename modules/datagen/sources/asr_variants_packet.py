@@ -8,7 +8,7 @@ import json
 import re
 from pathlib import Path
 
-from modules.agent.v75 import prompt as AP
+from modules.agent.v9 import prompt as AP
 from modules.datagen.agents.prompts import rules as R
 from modules.datagen.agents.prompts.router import route_v75pkg, v75pkg_hint, with_speech
 

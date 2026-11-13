@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 import time
 
 from modules.agent.base import Agent
@@ -19,6 +18,8 @@ class ReactAgent(Agent):
     require_speech_block = False
 
     def __init__(self, cfg: ReactConfig, llm: LLM | None = None, speech: SpeechSource | None = None):
+        from modules.agent.v9.env import get_env
+
         self.cfg = cfg
         self.llm = llm
         self.speech = speech
@@ -28,7 +29,7 @@ class ReactAgent(Agent):
         self.split: str | None = None
         self.loop: ReactLoop | None = None
         self.asr_evidence_status = "legacy"
-        self.trace_full = bool(os.environ.get("V75_TRACE_FULL"))
+        self.trace_full = bool(get_env("V9_TRACE_FULL"))
         self.episodes: list[Episode] = []
         self.last_stats: dict | None = None
 

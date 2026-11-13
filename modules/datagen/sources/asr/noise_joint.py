@@ -197,9 +197,16 @@ def _weighted(options: dict[str, int], rng: np.random.Generator) -> str | None:
     return keys[-1]
 
 
-def _garble(word: str, rng: np.random.Generator) -> str:
+def _garble(word: str, rng: np.random.Generator, *, safe_short: bool = False) -> str:
 
     if len(word) < 3:
+        if safe_short:
+            idx = [i for i, c in enumerate(word) if NEAR.get(c)]
+            if idx:
+                i = idx[int(rng.integers(len(idx)))]
+                alts = NEAR[word[i]]
+                return word[:i] + alts[int(rng.integers(len(alts)))] + word[i + 1:]
+            return word[:-1]
         return word + word[-1]
     for _ in range(6):
         op = int(rng.integers(3))

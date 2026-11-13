@@ -72,18 +72,24 @@ def same_calls(a: list, b: list) -> bool:
     return key(a) == key(b)
 
 
-def trained_block(item: dict, trained: dict | None, limit: int) -> str:
+TRAINED_HEAD = "calls the training rows hold (the solver's own accepted episode; it differs from the calls above, and THESE are what a student learns):"
 
-    if trained is None:
-        return ""
-    gold = _obj(item.get("label") or {})
-    label = _obj(trained.get("label") or {})
-    calls = label.get("tool_calls") or []
-    if same_calls(gold.get("tool_calls") or [], calls):
-        return ""
-    head = "calls the training rows hold (the solver's own accepted episode; it differs from the calls above, and THESE are what a student learns):"
-    body = call_lines(calls, label.get("tool_results") or [], limit) or ["  none (the assistant answered without a tool)"]
-    return "\n".join([head, *body])
+
+def trained_block(item: dict, trained: dict[str, dict], limit: int) -> str:
+
+    gold = (_obj(item.get("label") or {})).get("tool_calls") or []
+    shown: list[tuple[str, list, list]] = []
+    for track in ("asr", "text"):
+        label = _obj((trained.get(track) or {}).get("label") or {})
+        calls = label.get("tool_calls") or []
+        if track not in trained or same_calls(gold, calls) or any(same_calls(calls, c) for _, c, _ in shown):
+            continue
+        shown.append((track, calls, label.get("tool_results") or []))
+    out = []
+    for track, calls, results in shown:
+        head = TRAINED_HEAD if len(shown) == 1 else TRAINED_HEAD[:-1] + f" [{'speech' if track == 'asr' else 'text'} track]:"
+        out += [head, *(call_lines(calls, results, limit) or ["  none (the assistant answered without a tool)"])]
+    return "\n".join(out)
 
 
 def digest(item: dict, limit: int, history_results: bool = False, others: bool = False) -> str:
@@ -115,6 +121,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--per-file", type=int, default=60)
     ap.add_argument("--result-chars", type=int, default=420)
     ap.add_argument("--cache", type=Path, help="jsonl of earlier verdicts keyed by the digest text's sha256")
+    ap.add_argument("--out", type=Path, help="where the digest files go (default <export>/audit); use it for a frozen export")
     args = ap.parse_args(argv[1:])
     export = args.export.resolve()
     items = []
@@ -127,12 +134,14 @@ def main(argv: list[str]) -> int:
         return 1
     items.sort(key=lambda it: (str(_obj(it.get("_meta") or {}).get("family")), str(_obj(it.get("_meta") or {}).get("slot")), it["id"]))
 
-    trained: dict[str, dict] = {}
+    trained: dict[str, dict[str, dict]] = {}
     for track in ("text", "asr"):
         path = export / "sft" / track / "sessions.jsonl"
-        if path.is_file():
-            trained |= {s["id"]: s for s in (json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip())}
-    out = export / "audit"
+        for line in path.read_text(encoding="utf-8").splitlines() if path.is_file() else ():
+            if line.strip():
+                session = json.loads(line)
+                trained.setdefault(session["id"], {})[track] = session
+    out = args.out.resolve() if args.out else export / "audit"
     out.mkdir(parents=True, exist_ok=True)
     for old in out.glob("digest_*.md"):
         old.unlink()
@@ -150,7 +159,7 @@ def main(argv: list[str]) -> int:
 
         first, full = digest(it, args.result_chars), digest(it, args.result_chars, history_results=True)
         new = digest(it, args.result_chars, history_results=True, others=True)
-        extra = trained_block(it, trained.get(it["id"]), args.result_chars)
+        extra = trained_block(it, trained.get(it["id"]) or {}, args.result_chars)
         if extra:
             texts[it["id"]] = new + "\n" + extra
             differing += 1

@@ -11,6 +11,7 @@ from .config import ReactConfig
 from .executor import ToolExecutor
 from .loop import ReactLoop
 from .speech import SpeechText, evidence_of, public_input
+from .stats import SampleMeter, backend_of, sample_stats
 from .types import LLM, Contract, Episode, Sample, SpeechSource
 
 
@@ -29,6 +30,7 @@ class ReactAgent(Agent):
         self.asr_evidence_status = "legacy"
         self.trace_full = bool(os.environ.get("V75_TRACE_FULL"))
         self.episodes: list[Episode] = []
+        self.last_stats: dict | None = None
 
 
     def make_contract(self, catalog: Catalog) -> Contract:
@@ -66,6 +68,12 @@ class ReactAgent(Agent):
         self.loop = ReactLoop(self.llm, contract, executor, self.cfg, trace=self.trace_full)
 
 
+    def _meter(self) -> SampleMeter | None:
+        try:
+            return SampleMeter(self.backend if self.backend is not None else backend_of(self.llm))
+        except Exception:
+            return None
+
     def texts_for(self, sample: dict) -> dict[str, str]:
         raw = self.speech(sample)
         normalise = self.make_speech_text()
@@ -78,18 +86,25 @@ class ReactAgent(Agent):
         started = time.perf_counter()
         item: Sample = public_input(sample)
         telemetry = self.backend is not None and hasattr(self.backend, "peak_context_tokens")
-        if telemetry:
-            self.backend.peak_context_tokens = 0
-        ep, asr_ms, failed = None, None, True
+        meter = self._meter()
+        ep, asr_ms, failed, asr_s, crash = None, None, True, None, None
         try:
             texts = self.texts_for(self.speech_input(sample))
-            asr_ms = round((time.perf_counter() - started) * 1000)
+            asr_s = time.perf_counter() - started
+            asr_ms = round(asr_s * 1000)
             ep = self.loop.start(item, env, texts)
             if self.trace_full:
                 self.episodes.append(ep)
             self.loop.run(ep, started)
             failed = bool(ep.error) if self.backend is not None else False
+        except BaseException as exc:
+            crash = exc
+            raise
         finally:
+            try:
+                self.last_stats = sample_stats(sample["id"], ep, asr_s, time.perf_counter() - started, meter, crash)
+            except Exception as exc:
+                self.last_stats = {"id": sample["id"], "stats_error": repr(exc)}
             if telemetry:
                 print("v75_metrics=" + json.dumps({
                     "id": sample["id"],

@@ -54,14 +54,18 @@ class ReactLoop:
         rnd, node = Round(), Node.GUARD
         while node is not Node.END:
             rnd.path.append(node.value)
-            if node in STEP_NODES:
-                try:
+            entered, t0 = node.value, time.perf_counter()
+            try:
+                if node in STEP_NODES:
+                    try:
+                        node = self.nodes[node](ep, rnd)
+                    except Exception:
+                        ep.finish(StopReason.ERROR, traceback.format_exc(limit=2))
+                        node = Node.END
+                else:
                     node = self.nodes[node](ep, rnd)
-                except Exception:
-                    ep.finish(StopReason.ERROR, traceback.format_exc(limit=2))
-                    node = Node.END
-            else:
-                node = self.nodes[node](ep, rnd)
+            finally:
+                ep.node_s[entered] = ep.node_s.get(entered, 0.0) + time.perf_counter() - t0
             if rnd.output is not None and node in (Node.GUARD, Node.END):
                 self._close_round(ep, rnd)
                 rnd = Round()

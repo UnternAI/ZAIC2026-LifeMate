@@ -391,26 +391,25 @@ def build_store(path, tokenize_batch, max_len: int, cache_dir=None, cache_key: s
     return store
 
 
-FINGERPRINT_HARD = ("data_sha256", "eval_sha256", "rows", "rows_per_update", "epochs", "max_steps", "lr", "scheduler",
-                    "warmup_ratio", "optim", "weight_decay", "seed", "r", "alpha", "target", "loss_mode", "loss_weights",
-                    "sampler", "source_share", "source_max_share", "samples_per_epoch", "behaviour_target",
-                    "source_weights", "exclude_groups", "dev_frac", "dev_seed", "init_adapter_sha256", "model", "revision",
-                    "max_len")
-FINGERPRINT_SOFT = ("world", "grad_accum", "batch_size", "eval_every_frac", "save_every_frac", "save_total_limit",
-                    "stop_after_epoch", "eval_max_rows")
+FINGERPRINT_SOFT = ("world", "grad_accum", "batch_size", "eval_every_frac", "eval_max_rows", "save_every_frac",
+                    "save_total_limit", "stop_after_epoch", "select_by", "no_merge", "strict_args")
+FINGERPRINT_SKIP = ("data", "eval_data", "out", "token_cache", "init_adapter", "resume", "force_resume", "dev_ids")
 
 
 def run_fingerprint(cfg: dict, *, world: int, rows: int, data_sha: str, eval_sha, init_sha) -> dict:
-    fp = {k: cfg.get(k) for k in FINGERPRINT_HARD + FINGERPRINT_SOFT if k in cfg}
+    fp = {k: v for k, v in cfg.items() if k not in FINGERPRINT_SKIP}
     fp.update(world=world, rows=rows, rows_per_update=cfg["batch_size"] * cfg["grad_accum"] * world,
               data_sha256=data_sha, eval_sha256=eval_sha, init_adapter_sha256=init_sha)
-    return json.loads(json.dumps(fp, default=str))
+    return json.loads(json.dumps(fp, default=str, sort_keys=True))
 
 
 def fingerprint_mismatch(saved: dict, now: dict):
-    """(hard, soft): {key: (saved, now)} for keys that differ. Hard = the resumed run would not continue the same run."""
-    diff = lambda keys: {k: (saved.get(k), now.get(k)) for k in keys if saved.get(k) != now.get(k)}
-    return diff(FINGERPRINT_HARD), diff(FINGERPRINT_SOFT)
+    """(hard, soft): {key: (saved, now)} for keys that differ. Hard = the resumed run would not continue the same run.
+    A key only one side has (an older checkpoint, a newer code version) counts as hard unless it is soft."""
+    keys = sorted(set(saved) | set(now))
+    diff = {k: (saved.get(k), now.get(k)) for k in keys if saved.get(k) != now.get(k)}
+    return ({k: v for k, v in diff.items() if k not in FINGERPRINT_SOFT},
+            {k: v for k, v in diff.items() if k in FINGERPRINT_SOFT})
 
 
 CKPT_FILES = ("trainer_state.json", "optimizer.pt", "scheduler.pt")
@@ -444,19 +443,27 @@ def load_init_adapter(model, adapter_dir, target_modules, r: int, alpha: int, lo
     from peft import set_peft_model_state_dict
     d = Path(adapter_dir)
     ac = json.loads((d / "adapter_config.json").read_text(encoding="utf-8"))
-    want, got = set(target_modules), set(ac.get("target_modules") or [])
-    if ac.get("r") != r or ac.get("lora_alpha") != alpha or (got and got != want):
-        raise ValueError(f"init adapter {d} has r {ac.get('r')} alpha {ac.get('lora_alpha')} targets {sorted(got)}; "
-                         f"this run builds r {r} alpha {alpha} targets {sorted(want)}")
+    saved_t = ac.get("target_modules") or []
+    if isinstance(saved_t, str):
+        log(f"[init] adapter target_modules is a regex ({saved_t[:80]}...): layers checked through the weight names")
+        bad_targets = False
+    else:
+        bad_targets = set(saved_t) != set(target_modules)
+    if ac.get("r") != r or ac.get("lora_alpha") != alpha or bad_targets:
+        raise ValueError(f"init adapter {d} has r {ac.get('r')} alpha {ac.get('lora_alpha')} targets {saved_t}; "
+                         f"this run builds r {r} alpha {alpha} targets {sorted(target_modules)}")
     if (d / "adapter_model.safetensors").is_file():
         from safetensors.torch import load_file
         sd = load_file(str(d / "adapter_model.safetensors"))
     else:
         import torch
         sd = torch.load(str(d / "adapter_model.bin"), map_location="cpu")
+    n_model = sum(1 for n, _ in model.named_parameters() if "lora_" in n)
     res = set_peft_model_state_dict(model, sd)
     unexpected = list(getattr(res, "unexpected_keys", []) or [])
     missing = [k for k in (getattr(res, "missing_keys", []) or []) if "lora_" in k]
+    if len(sd) != n_model:
+        missing = missing or [f"adapter has {len(sd)} LoRA tensors, this model {n_model}"]
     if unexpected or missing:
         raise ValueError(f"init adapter {d}: {len(unexpected)} unexpected keys (e.g. {unexpected[:2]}), "
                          f"{len(missing)} LoRA weights not loaded (e.g. {missing[:2]})")
@@ -608,6 +615,30 @@ def per_part_loss(nll, kinds, args, weights: dict, mean_args: float, key_weight:
     return total / nll.size(0), stats
 
 
+def _epoch_weighted_cls():
+    from torch.utils.data import WeightedRandomSampler
+
+    class EpochWeightedSampler(WeightedRandomSampler):
+        """WeightedRandomSampler whose draws are a function of (seed, epoch) only, not of how many epochs this process
+        already ran. Without it a resumed run restarts the generator and repeats the draws of epoch 0."""
+        def __init__(self, weights, num_samples, seed):
+            import torch
+            super().__init__(weights, num_samples=num_samples, replacement=True, generator=torch.Generator())
+            self.seed, self.epoch = int(seed), 0
+
+        def set_epoch(self, epoch):
+            self.epoch = int(epoch)
+
+        def __iter__(self):
+            self.generator.manual_seed(self.seed + self.epoch)
+            return super().__iter__()
+    return EpochWeightedSampler
+
+
+def EpochWeightedSampler(weights, num_samples, seed):
+    return _epoch_weighted_cls()(weights, num_samples, seed)
+
+
 def make_trainer_class(base):
     """``base`` is transformers.Trainer. Adds the two loss modes, a weighted row sampler and an evaluation that reports
     the loss per part and the exact-match rate of the decision, the tool name and the argument values."""
@@ -660,10 +691,9 @@ def make_trainer_class(base):
                 return self.epoch_sampler
             if self.row_w is None:
                 return super()._get_train_sampler(*args, **kwargs)
-            from torch.utils.data import WeightedRandomSampler
-            g = torch.Generator()
-            g.manual_seed(self.args.seed)
-            return WeightedRandomSampler(self.row_w, num_samples=len(self.train_dataset), replacement=True, generator=g)
+
+
+            return EpochWeightedSampler(self.row_w, len(self.train_dataset), self.args.seed)
 
         def evaluate(self, eval_dataset=None, ignore_keys=None, metric_key_prefix="eval"):
             dl = self.get_eval_dataloader(eval_dataset)
@@ -788,10 +818,16 @@ def make_callbacks(base_cls, out_dir: Path, is_main, log=print, stop_after_epoch
 
     class StopAfterEpoch(base_cls):
         """Stop at the end of epoch N WITHOUT changing the schedule (unlike max_steps): the checkpoint saved there resumes
-        epoch N+1 of the same cosine. Used to split a run across budgets or accounts."""
+        epoch N+1 of the same cosine. Used to split a run across budgets or accounts. Only a run that STARTS before
+        epoch N stops there: rerunning the same command (flag still set) on the saved checkpoint continues to the end."""
+        start = 0.0
+
+        def on_train_begin(self, args, state, control, **kw):
+            self.start = float(state.epoch or 0.0)
+
         def on_epoch_end(self, args, state, control, **kw):
-            if stop_after_epoch and state.epoch is not None and state.epoch >= stop_after_epoch - 1e-6 \
-                    and state.global_step < state.max_steps:
+            if stop_after_epoch and state.epoch is not None and self.start < stop_after_epoch - 1e-6 \
+                    and state.epoch >= stop_after_epoch - 1e-6 and state.global_step < state.max_steps:
                 control.should_save = True
                 control.should_training_stop = True
                 log(f"[stop] end of epoch {stop_after_epoch} (step {state.global_step}/{state.max_steps}): saving and "

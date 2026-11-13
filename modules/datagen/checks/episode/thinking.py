@@ -173,11 +173,16 @@ def core_register(s: StepInfo, ctx: GateCtx) -> str | None:
 
 
 def core_meta(s: StepInfo, ctx: GateCtx) -> str | None:
+    seen = None
     for m in META_RE.finditer(s.note or ""):
-        if (
-            m.group(1).casefold() not in s.catalog_text
-        ):
-            return f"meta_word:{m.group(1).casefold()}"
+        word = m.group(1).casefold()
+        if word in s.catalog_text:
+            continue
+        if seen is None:
+            seen = (s.visible or "").casefold()
+        if word in seen or any(vi in seen for vi in META_THINGS.get(word, ())):
+            continue
+        return f"meta_word:{word}"
     return None
 
 

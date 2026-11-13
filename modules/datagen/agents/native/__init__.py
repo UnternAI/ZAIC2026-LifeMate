@@ -21,11 +21,21 @@ _REQUIRED_BLIND_MODULES = frozenset(
 def solver_prompt(cfg) -> str:
 
     name = getattr(cfg.roles, "solver_prompt", None) or "teacher_solver"
+    if name == "asr_aod2":
+        return name
     base = load_prompt(name)
     if getattr(cfg.roles, "solver_format_hint", None):
         hint = "solver_format_hint_en" if name == "teacher_solver_en" else "solver_format_hint"
         return base.rstrip("\n") + "\n\n" + load_prompt(hint)
     return base
+
+
+def speech_prompt(cfg) -> str:
+
+    aod = getattr(cfg.asr, "speech_format", None) == "agree_or_dual_v1"
+    if aod and getattr(cfg.roles, "solver_prompt", None) == "teacher_solver_en":
+        return load_prompt("teacher_solver_en_speech_aod")
+    return ""
 
 
 def _banned_module(mod: str) -> bool:

@@ -19,7 +19,7 @@ _NUM = r"(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)%?"
 
 @lru_cache(maxsize=1)
 def _libs() -> tuple[Any, Any]:
-    from modules.agent.v75 import temporal_ir
+    from modules.agent.v9 import temporal_ir
     from modules.datagen.sources.curriculum import arithmetic
 
     return temporal_ir, arithmetic

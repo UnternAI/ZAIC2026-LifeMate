@@ -6,7 +6,7 @@ import math
 import time
 
 from common.scoring import call_match, score_sample
-from modules.agent.v75.toolcall import parse_output
+from modules.agent.v9.toolcall import parse_output
 from modules.datagen.checks.student import CompatibilityError, parse_action
 from modules.datagen.contracts.core import canonical_hash
 from modules.datagen.contracts.episodes.work import ASK_TOOL

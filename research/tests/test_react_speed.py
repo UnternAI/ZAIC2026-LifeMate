@@ -17,10 +17,9 @@ from unittest.mock import patch
 
 import numpy as np
 
-from modules.agent.v75 import backend as tri_backend
-from modules.agent.v75.decoding import BudgetForcing as TriBudgetForcing, TemporalIR as TriTemporalIR
-from modules.agent.v75.llm import BudgetForcing, TemporalIR
-from modules.agent.v75.local_eval import RemoteBackend
+from modules.agent.v9 import V9Config, backend as tri_backend
+from modules.agent.v9.contract import decoder
+from modules.agent.v9.local_eval import RemoteBackend
 from modules.llm import vllm_local
 
 THINK = "</think>"
@@ -161,7 +160,7 @@ def full_output(model, tok, prompt, max_tokens, stop):
 
 def tri_local_backend(model, tok, chunk=1):
     backend = tri_backend.LocalBackend.__new__(tri_backend.LocalBackend)
-    backend.tok, backend.llm, backend.cache_stats = tok, FakeLLM(model, tok, chunk), {}
+    backend.tok, backend.llm, backend._sampling = tok, FakeLLM(model, tok, chunk), {}
     backend.thinking, backend.workers, backend.seed, backend.body = True, 1, 0, {"max_tokens": 1536}
     return backend
 
@@ -189,13 +188,21 @@ class LoopDetectorTests(unittest.TestCase):
         rng = random.Random(3)
         for _ in range(500):
             ids = [rng.randrange(3) for _ in range(80)]
-            loop = vllm_local.repeated_ngram(ids, 3, 3, 30, rng.randint(0, 40))
+            loop = vllm_local.repeated_ngram(ids, 3, 3, 30, rng.randint(0, 40), vllm_local.LOOP_CUT_STREAM)
             if loop:
                 self.assertEqual(loop["kth_start"], loop["detected_at"] - loop["n"])
 
-    def test_tri_backend_still_exports_its_rule(self):
+    def test_both_backends_keep_their_rule_by_default(self):
         self.assertEqual(tri_backend.repeated_ngram([1, 2] * 4, 2, 4, 20)["kth_start"], 6)
         self.assertIsNone(tri_backend.repeated_ngram([1, 2, 3, 4], 2, 4, 20))
+        rng = random.Random(11)
+        for _ in range(500):
+            ids = [rng.randrange(3) for _ in range(rng.randint(0, 80))]
+            start = rng.randint(0, len(ids))
+            self.assertEqual(vllm_local.repeated_ngram(ids, 2, 3, 30, start),
+                             old_repeated_ngram_vllm_local(ids, 2, 3, 30, start))
+            self.assertEqual(tri_backend.repeated_ngram(ids, 2, 3, 30, start),
+                             old_repeated_ngram_backend(ids, 2, 3, 30, start))
 
 
 class EarlyAbortTests(unittest.TestCase):
@@ -271,6 +278,20 @@ class EarlyAbortTests(unittest.TestCase):
         self.assertIsNone(self.run_v75(closed, "1")[0]["loop"])
         self.assertIsNotNone(self.run_v75(closed, "1", cut="stream")[0]["loop"])
         self.assertIsNotNone(self.run_tri(closed, "1")[0]["loop"])
+
+
+    def test_default_is_the_post_hoc_path(self):
+        tok, self.loop = FakeTok(), (2, 3, 20)
+        model, prompt, max_tokens, stop, hist = cases()[1]
+        ref = full_output(model, tok, prompt, max_tokens, stop)
+        for make in (v75_backend, tri_local_backend):
+            backend = make(model, tok)
+            with env(V75_LOOP_EARLY_ABORT=None), fake_vllm():
+                self.assertFalse(vllm_local.early_abort_enabled())
+                got = backend._one_stream_loop(prompt, max_tokens, *self.loop, stop=stop, hist=hist)
+            self.assertIsNotNone(got["loop"])
+            self.assertEqual(backend.llm.llm_engine.computed, len(ref.token_ids))
+            self.assertEqual(backend.usage["early_aborts"], 0)
 
 
 from hau_asr import bridge

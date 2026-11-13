@@ -47,7 +47,7 @@ class SolveCtx:
     critic_prompt: str
     critic_profile: str
     critic_effort: Effort
-    rationale_mode: Literal["inline", "plan_then_call"]
+    rationale_mode: Literal["inline", "plan_then_call", "native"]
     max_tokens: int
     budget_case: str
     role: Role = "solver"

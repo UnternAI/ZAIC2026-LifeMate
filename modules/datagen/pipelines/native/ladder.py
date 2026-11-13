@@ -125,6 +125,13 @@ def gate_ctx(ctx: RunCtx, case: CaseSpec, **extra: Any) -> GateCtx:
     )
 
 
+def _solver_prompt(prompts: Any, track: Track) -> str:
+
+    base = prompts["teacher_solver"]
+    speech = prompts.get("teacher_solver_speech") if track == "asr" else None
+    return base.rstrip("\n") + "\n\n" + speech if speech else base
+
+
 def solve_ctx(
     ctx: RunCtx, case: CaseSpec, track: Track, *, role: Role | None = None
 ) -> SolveCtx:
@@ -144,7 +151,7 @@ def solve_ctx(
         specs={t: render_spec(cfg, t, "infer") for t in ("text", "asr")},
         io=io,
         tok=ctx.tok,
-        solver_prompt=ctx.prompts["teacher_solver"],
+        solver_prompt=_solver_prompt(ctx.prompts, track),
         critic_prompt=ctx.prompts["critic"],
         critic_profile=cfg.roles.critic.provider,
         critic_effort=cfg.roles.critic.effort,
@@ -228,6 +235,10 @@ async def run_attempt(
         prefix=prefix[0],
         prefix_sha1=prefix[1],
     )
+    from modules.datagen.checks.episode.rc2 import enabled, select_masks
+
+    if enabled(ctx.cfg.gates):
+        rollout = select_masks(case, rollout)
     gctx = gate_ctx(ctx, case, external=dict(external))
     results = tuple(
         r for r in registry.evaluate(case, rollout, gctx) if r.name not in DEFERRED

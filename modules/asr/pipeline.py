@@ -136,7 +136,7 @@ class ASRPipeline:
         return result
 
     def for_agent(self, audio_root):
-        """Callback accepted by V75Agent: sample -> {audio: user_speech block}."""
+        """Callback accepted by V9Agent: sample -> {audio: user_speech block}."""
         def transcriber(sample):
             return {row["audio"]: row["user_speech"] for row in self.transcribe(sample, audio_root, mounted_split=True)}
         if self.rule_safety:

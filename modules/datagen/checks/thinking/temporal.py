@@ -5,8 +5,8 @@ import re
 from dataclasses import dataclass
 from datetime import datetime
 
-from modules.agent.v75.temporal_ir import now_from_prompt
-from modules.agent.v75.temporal_ir import resolve_ctx
+from modules.agent.v9.temporal_ir import now_from_prompt
+from modules.agent.v9.temporal_ir import resolve_ctx
 
 from modules.datagen.contracts.thinking import ThinkingCriterion
 from modules.datagen.contracts.thinking import ThinkingStatus
@@ -93,7 +93,7 @@ def visible_without_time_table(prompt: str) -> str:
 
 def uses_ext_resolver(prompt: str) -> bool:
 
-    from modules.agent.v75.prompt import RULES_V2US_EN2_AOD, RULES_V2US_EN2_AOD2
+    from modules.agent.v9.prompt import RULES_V2US_EN2_AOD, RULES_V2US_EN2_AOD2
 
     return (prompt or "").lstrip().startswith((RULES_V2US_EN2_AOD2, RULES_V2US_EN2_AOD))
 

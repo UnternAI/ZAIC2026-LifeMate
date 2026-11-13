@@ -52,8 +52,8 @@ def user_phrases(utterance: str) -> set[str]:
     lines = [
         ln.split(":", 1)[1]
         for ln in text.splitlines()
-        if ln.startswith(("main:", "alt_whisper:"))
-    ] or [text]
+        if ln.startswith(("main:", "alt_whisper:", "gipformer:", "whisper:"))
+    ] or [ln for ln in text.splitlines() if not ln.startswith(("<user_speech", "</user_speech"))] or [text]
     out = set()
     for ln in lines:
         w = [x.lower() for x in WORD.findall(ln)]

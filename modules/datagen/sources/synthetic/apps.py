@@ -277,6 +277,14 @@ class AskEvidence:
     empty_read: bool | None = None
 
 
+TWIN_SEED_STEP = 104_729
+
+
+def speech_seed(slot_seed: int, role: str, k: int) -> int:
+
+    return slot_seed + k + (TWIN_SEED_STEP if role == "t" else 0)
+
+
 @dataclass(frozen=True)
 class Authored:
 
@@ -438,11 +446,7 @@ class SynthApps:
         if isinstance(world, Rejection):
             return world
         cell = self._fit_cell(ctx, slot, fam, Cell.from_key(slot.cell_key))
-        app_ids = [a.spec.id for a in fam.apps]
-        installed = [
-            app_ids[i]
-            for i in ids.rng_for(slot.plan_id, "installed").permutation(len(app_ids))
-        ]
+        installed = self._installed(ctx, slot, fam)
         authored = await self._blueprints(ctx, slot, fam, world, cell, installed)
         if isinstance(authored, Rejection):
             return authored
@@ -461,6 +465,14 @@ class SynthApps:
         )
         return cases
 
+    def _installed(self, ctx: RunCtx, slot: PlanRow, fam: Family) -> list[str]:
+
+        app_ids = [a.spec.id for a in fam.apps]
+        return [
+            app_ids[i]
+            for i in ids.rng_for(slot.plan_id, "installed").permutation(len(app_ids))
+        ]
+
     def _fit_cell(self, ctx: RunCtx, slot: PlanRow, fam: Family, cell: Cell) -> Cell:
 
         fitted, reason = fit_cell(cell, fam.specs)
@@ -473,7 +485,10 @@ class SynthApps:
         return ladder_from_cfg(self.cfg)
 
     def required_gates(self, case: CaseSpec, behaviour: Behaviour) -> tuple[str, ...]:
-        return registry.required_for(case.kind, behaviour)
+        from modules.datagen.checks.episode.rc2 import enabled
+
+        gates = getattr(self.cfg, "gates", None)
+        return registry.required_for(case.kind, behaviour, gates=gates if enabled(gates) else None)
 
     def external_gates(
         self, case: CaseSpec, track: Track, ctx: RunCtx

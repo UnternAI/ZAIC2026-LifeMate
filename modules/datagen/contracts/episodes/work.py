@@ -73,7 +73,7 @@ class PublicSession:
                 if b is not None
             }
             return {**out, self.utterance.audio: self.utterance.block}
-        from modules.agent.v75.spoken import to_spoken
+        from modules.agent.v9.spoken import to_spoken
 
         out = {a: to_spoken(t) for a, t in user_turns}
         return {**out, self.utterance.audio: to_spoken(self.utterance.audio_text)}
@@ -157,7 +157,7 @@ class Turn:
     )
     reasoning: str | None
     note: str | None
-    thinking_source: Literal["teacher_inline", "teacher_plan", "student", "none"]
+    thinking_source: Literal["teacher_inline", "teacher_plan", "teacher_native", "student", "none"]
     call: dict | None
     student_text: str
     validate: dict | None
@@ -166,3 +166,4 @@ class Turn:
     served_model: str | None
     usage: TokenUsage | None
     finish_reason: str | None
+    mask_thinking: bool | None = None

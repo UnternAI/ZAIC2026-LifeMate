@@ -20,7 +20,7 @@ from modules.datagen.agents.prompts.router import (
     v75pkg_hint,
     with_language,
 )
-from modules.agent.v75.prompt import RULES_BY_NAME, english_rules_name, english_system
+from modules.agent.v9.prompt import RULES_BY_NAME, english_rules_name, english_system
 from modules.datagen.contracts.application import PromptSwitchParameters
 
 

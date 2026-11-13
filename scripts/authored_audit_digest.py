@@ -6,6 +6,8 @@ import json
 import sys
 from pathlib import Path
 
+from authored_audit_chunks import audit_sha, speech_lines, tool_lines, source_binding
+
 ASK = "sys.ask_missing_info"
 
 
@@ -37,7 +39,62 @@ def history_lines(history: list, limit: int, results: bool = False) -> list[str]
     return out
 
 
-def digest(item: dict, limit: int, history_results: bool = False) -> str:
+def other_apps(context: dict, calls: list) -> list[str]:
+
+    used = set()
+    for call in calls:
+        name = (call.get("arguments") or {}).get("tool_name") if call.get("name") == ASK else call.get("name")
+        used.add(str(name).split(".")[0])
+    out = []
+    for app, spec in (context.get("installed_apps") or {}).items():
+        if app not in used and app != "sys":
+            tools = ", ".join(str(t).split(".", 1)[-1] for t in (spec or {}).get("tools") or ())
+            out.append(f"{app} [{short(tools, 110)}]")
+    return out
+
+
+def call_lines(calls: list, results: list, limit: int) -> list[str]:
+    out = []
+    for i, call in enumerate(calls):
+        if call.get("name") == ASK:
+            args = call.get("arguments") or {}
+            out.append(f"  {i + 1}. ASKS the user for {args.get('params')} of {args.get('tool_name')}")
+            continue
+        result = results[i] if i < len(results) else None
+        out.append(f"  {i + 1}. {call.get('name')}({short(call.get('arguments') or {}, 260)})")
+        out.append(f"       -> {short(result, limit)}")
+    if calls and calls[-1].get("name") != ASK:
+        out.append("end: stopped after these calls")
+    return out
+
+
+def same_calls(a: list, b: list) -> bool:
+
+    key = lambda calls: [(c.get("name"), json.dumps(c.get("arguments") or {}, ensure_ascii=False, sort_keys=True)) for c in calls]
+    return key(a) == key(b)
+
+
+TRAINED_HEAD = "calls the training rows hold (the solver's own accepted episode; it differs from the calls above, and THESE are what a student learns):"
+
+
+def trained_block(item: dict, trained: dict[str, dict], limit: int) -> str:
+
+    gold = (_obj(item.get("label") or {})).get("tool_calls") or []
+    shown: list[tuple[str, list, list]] = []
+    for track in ("asr", "text"):
+        label = _obj((trained.get(track) or {}).get("label") or {})
+        calls = label.get("tool_calls") or []
+        if track not in trained or same_calls(gold, calls) or any(same_calls(calls, c) for _, c, _ in shown):
+            continue
+        shown.append((track, calls, label.get("tool_results") or []))
+    out = []
+    for track, calls, results in shown:
+        head = TRAINED_HEAD if len(shown) == 1 else TRAINED_HEAD[:-1] + f" [{'speech' if track == 'asr' else 'text'} track]:"
+        out += [head, *(call_lines(calls, results, limit) or ["  none (the assistant answered without a tool)"])]
+    return "\n".join(out)
+
+
+def digest(item: dict, limit: int, history_results: bool = False, others: bool = False) -> str:
     meta = _obj(item.get("_meta") or {})
     context = _obj(item.get("context") or {})
     label = _obj(item.get("label") or {})
@@ -51,17 +108,12 @@ def digest(item: dict, limit: int, history_results: bool = False) -> str:
     if hist:
         lines += ["earlier turns:", *hist]
     lines.append(f"request: \"{item.get('audio_text')}\"")
+    if others:
+        rest = other_apps(context, calls)
+        if rest:
+            lines.append("other installed apps (not called): " + "; ".join(rest))
     lines.append("verified calls:" if calls else "verified calls: none (the assistant answered without a tool)")
-    for i, call in enumerate(calls):
-        if call.get("name") == ASK:
-            args = call.get("arguments") or {}
-            lines.append(f"  {i + 1}. ASKS the user for {args.get('params')} of {args.get('tool_name')}")
-            continue
-        result = results[i] if i < len(results) else None
-        lines.append(f"  {i + 1}. {call.get('name')}({short(call.get('arguments') or {}, 260)})")
-        lines.append(f"       -> {short(result, limit)}")
-    if calls and calls[-1].get("name") != ASK:
-        lines.append("end: stopped after these calls")
+    lines += call_lines(calls, results, limit)
     return "\n".join(lines)
 
 
@@ -71,6 +123,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--per-file", type=int, default=60)
     ap.add_argument("--result-chars", type=int, default=420)
     ap.add_argument("--cache", type=Path, help="jsonl of earlier verdicts keyed by the digest text's sha256")
+    ap.add_argument("--out", type=Path, help="where the digest files go (default <export>/audit); use it for a frozen export")
     args = ap.parse_args(argv[1:])
     export = args.export.resolve()
     items = []
@@ -82,22 +135,44 @@ def main(argv: list[str]) -> int:
         print("no session in the export's split folder", file=sys.stderr)
         return 1
     items.sort(key=lambda it: (str(_obj(it.get("_meta") or {}).get("family")), str(_obj(it.get("_meta") or {}).get("slot")), it["id"]))
-    out = export / "audit"
+
+    trained: dict[str, dict[str, dict]] = {}
+    for track in ("text", "asr"):
+        path = export / "sft" / track / "sessions.jsonl"
+        for line in path.read_text(encoding="utf-8").splitlines() if path.is_file() else ():
+            if line.strip():
+                session = json.loads(line)
+                trained.setdefault(session["id"], {})[track] = session
+    catalog = json.loads((export / "sft/asr/synth_catalog.json").read_text(encoding="utf-8"))
+    tools = {t["name"]: t for app in catalog.get("apps", ()) for t in app.get("tools", ())}
+    out = args.out.resolve() if args.out else export / "audit"
     out.mkdir(parents=True, exist_ok=True)
     for old in out.glob("digest_*.md"):
         old.unlink()
-
 
     judged: set[str] = set()
     if args.cache and args.cache.is_file():
         rows = [json.loads(line) for line in args.cache.read_text(encoding="utf-8").splitlines() if line.strip()]
         judged = {r["sha"] for r in rows if r.get("verdict") in ("ok", "reject")}
-    sha = lambda text: hashlib.sha256(text.encode("utf-8")).hexdigest()
     texts, shas = {}, {}
+    differing = 0
     for it in items:
-        first, full = digest(it, args.result_chars), digest(it, args.result_chars, history_results=True)
-        texts[it["id"]] = first if sha(first) in judged else full
-        shas[it["id"]] = sha(texts[it["id"]])
+        text = digest(it, args.result_chars, history_results=True, others=True)
+        extra = trained_block(it, trained.get(it["id"]) or {}, args.result_chars)
+        if extra:
+            text += "\n" + extra
+            differing += 1
+        session = (trained.get(it["id"]) or {}).get("asr")
+        if session is None:
+            raise SystemExit(f"{it['id']}: no speech session; audit input is incomplete")
+        text += "\n" + "\n".join(tool_lines(session, tools, text) + speech_lines(session))
+
+        complete = {"case": it, "trained": trained.get(it["id"]), "tools": tools}
+        identity = hashlib.sha256(json.dumps(complete, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+        text += "\ncomplete input sha256: " + identity
+        texts[it["id"]] = text
+        shas[it["id"]] = audit_sha(text)
+    (out / "binding.json").write_text(json.dumps(source_binding(export), ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     (out / "all_cases.json").write_text(json.dumps(shas, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     total = len(items)
     items = [it for it in items if shas[it["id"]] not in judged]
@@ -117,7 +192,8 @@ def main(argv: list[str]) -> int:
         path.write_text("\n\n".join(texts[it["id"]] for it in chunk) + "\n", encoding="utf-8")
         index.append({"file": str(path), "cases": [it["id"] for it in chunk]})
     (out / "index.json").write_text(json.dumps(index, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-    print(json.dumps({"cases": total, "to_audit": len(items), "already_judged": total - len(items), "files": len(files), "dir": str(out)}))
+    print(json.dumps({"cases": total, "to_audit": len(items), "already_judged": total - len(items), "files": len(files), "dir": str(out),
+                      "cases_whose_rows_train_other_calls_than_the_label": differing}))
     return 0
 
 

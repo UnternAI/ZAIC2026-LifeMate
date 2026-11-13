@@ -1,3 +1,4 @@
+import contextlib
 from pathlib import Path
 
 from modules.llm.vllm_local import (
@@ -5,14 +6,19 @@ from modules.llm.vllm_local import (
     LOOP_CUT_STREAM,
     LoopDetector,
     early_abort_enabled,
-    enable_debug_log,
     log_request,
     loop_cut,
-    repeated_ngram,
+    repeated_ngram as _repeated_ngram,
     stream_loop_segment,
+    usage_of,
 )
 
 from .decoding import _ChatTemplate
+
+
+def repeated_ngram(ids, n, k, window, start=0):
+    """This backend's detection rule (`stream`: kth_start is the occurrence that completed the detection)."""
+    return _repeated_ngram(ids, n, k, window, start, LOOP_CUT_STREAM)
 
 
 class LocalBackend(_ChatTemplate):
@@ -24,36 +30,49 @@ class LocalBackend(_ChatTemplate):
         model = Path(model).resolve()
         if not (model / "config.json").is_file() or (model / "adapter_config.json").exists():
             raise ValueError(f"Expected a standalone merged model: {model}")
-        enable_debug_log()
-        self.cache_stats = {}
         self.llm = LLM(model=str(model), tokenizer=str(model), max_model_len=16384,
                        gpu_memory_utilization=gpu_memory_utilization,
                        tensor_parallel_size=1, seed=seed, max_num_seqs=1)
         self.tok = self.llm.get_tokenizer()
         self.thinking, self.workers, self.seed = True, 1, seed
         self.body = {"max_tokens": 1536}
+        self._sampling = {}
+        self.peak_context_tokens = 0
+
+    @contextlib.contextmanager
+    def sampling(self, **params):
+
+        self._sampling = dict(params)
+        try:
+            yield
+        finally:
+            self._sampling = {}
 
     def _params(self, prompt, max_tokens, stop):
+        """SamplingParams of one request, and the prompt's token count."""
         from vllm import SamplingParams
 
-        room = 16384 - self.count_tokens(prompt)
+        prompt_tokens = self.count_tokens(prompt)
+        room = 16384 - prompt_tokens
         if room <= 0:
             raise ValueError("Prompt exhausted the 16,384-token context")
-        return SamplingParams(temperature=0, seed=self.seed, max_tokens=min(max_tokens, room),
-                              skip_special_tokens=False, stop=stop,
-                              include_stop_str_in_output=True)
+        params = SamplingParams(**{"temperature": 0, "seed": self.seed, **getattr(self, "_sampling", {})},
+                                max_tokens=min(max_tokens, room), skip_special_tokens=False, stop=stop,
+                                include_stop_str_in_output=True)
+        return params, prompt_tokens
 
-    def _stats(self) -> dict:
-        if getattr(self, "cache_stats", None) is None:
-            self.cache_stats = {}
-        return self.cache_stats
+    def _account(self, request, prompt_tokens: int, generated: int, aborted: bool = False) -> None:
+        prompt_ids = getattr(request, "prompt_token_ids", None)
+        n_prompt = len(prompt_ids) if prompt_ids is not None else prompt_tokens
+        log_request(usage_of(self), n_prompt, request, generated, aborted)
+        self.peak_context_tokens = max(getattr(self, "peak_context_tokens", 0), n_prompt + generated)
 
     def _generate(self, prompt, max_tokens, stop=None):
-        request = self.llm.generate([prompt], self._params(prompt, max_tokens, stop), use_tqdm=False)[0]
-        prompt_ids = getattr(request, "prompt_token_ids", None)
-        log_request(self._stats(), len(prompt_ids) if prompt_ids is not None else None, request,
-                    len(request.outputs[0].token_ids))
-        return request.outputs[0]
+        params, prompt_tokens = self._params(prompt, max_tokens, stop)
+        request = self.llm.generate([prompt], params, use_tqdm=False)[0]
+        out = request.outputs[0]
+        self._account(request, prompt_tokens, len(out.token_ids))
+        return out
 
     def _one_stop(self, prompt, max_tokens, stop):
         out = self._generate(prompt, max_tokens, stop)
@@ -63,10 +82,10 @@ class LocalBackend(_ChatTemplate):
         return self.tok.decode(ids, skip_special_tokens=False)
 
     def _stream_segment(self, prompt, max_tokens, stop, history, n, k, w):
-
+        """Early-abort path (same prompt string as `_generate`); None means: use the post-hoc path."""
         if getattr(self, "llm", None) is None or getattr(self, "_streaming_broken", False) or not early_abort_enabled():
             return None
-        params = self._params(prompt, max_tokens, stop)
+        params, prompt_tokens = self._params(prompt, max_tokens, stop)
         try:
             seg = stream_loop_segment(self.llm, prompt, params, history, n, k, w, self._text, self.loop_rule)
         except Exception as exc:
@@ -75,9 +94,7 @@ class LocalBackend(_ChatTemplate):
             return None
         if seg is None:
             return None
-        prompt_ids = seg.prompt_token_ids
-        log_request(self._stats(), len(prompt_ids) if prompt_ids is not None else None, seg.request,
-                    len(seg.generated), seg.aborted)
+        self._account(seg.request, prompt_tokens, len(seg.generated), seg.aborted)
         return seg.result
 
     def _one_stream_loop(self, prompt, max_tokens, n, k, w, stop=None, hist=None):

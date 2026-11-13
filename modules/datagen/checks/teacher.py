@@ -207,6 +207,22 @@ def validate_teacher_prompt(*, tools, messages, reference, live=False):
     return checker_public_prefix(messages, tools, attachment)
 
 
+def v8_extra_reasons(reasoning: str, visible: str, content: str = "", calls=()) -> list[str]:
+
+    out = []
+    if TOOL_MARKUP.search(content or "") and not calls:
+        out.append("tool_call_as_text")
+    if protocol_terms(reasoning, visible):
+        out.append("protocol_words")
+    if eval_talk(reasoning, visible):
+        out.append("eval_talk")
+    if hint_talk(reasoning, visible):
+        out.append("hint_talk")
+    if parallel_talk(reasoning, visible):
+        out.append("parallel_talk")
+    return out
+
+
 def source_digest(raw: bytes) -> str:
 
     return canonical_hash(raw.replace(b"\r\n", b"\n"))

@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 from common.scoring import call_match
-from modules.agent.v75.toolcall import parse_output
+from modules.agent.v9.toolcall import parse_output
 
 from modules.datagen.sft.rows import USER_TURN_RE
 from modules.datagen.sft.rows import split

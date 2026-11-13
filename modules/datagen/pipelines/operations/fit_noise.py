@@ -53,3 +53,25 @@ def collect_pairs(
             if audio in alt:
                 pa.append((text, alt[audio]))
     return pm, pa
+
+
+def collect_triples(samples: list[dict], allowed: frozenset[str], blocks: dict[str, str]):
+
+    from modules.datagen.sources.asr.base import HISTORY_HEAD
+    from modules.datagen.sources.asr.base import parse_block
+
+    out, seen = [], set()
+    for s in samples:
+        if s["id"] not in allowed:
+            continue
+        turns = [(s["audio"], s["audio_text"])] + [
+            (h["audio"], h["audio_text"]) for h in s.get("history", []) if h.get("role") == "user"
+        ]
+        for audio, text in turns:
+            block = blocks.get(audio)
+            if block is None or audio in seen or block.startswith(HISTORY_HEAD):
+                continue
+            seen.add(audio)
+            hyps = parse_block(block)
+            out.append((text, hyps["main"], hyps.get("alt_whisper", hyps["main"])))
+    return out

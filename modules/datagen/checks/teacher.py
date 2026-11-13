@@ -33,6 +33,51 @@ from modules.datagen.agents.prompts.packs.visibility import (
 CHECKER_ID = "teacher_selection.v1"
 
 
+HINT_TALK = re.compile(
+
+
+    r"\bper the note\b|\bnote format\b|\b(?:speech|review|free-?text|language|checklist|email) note\b|\bsolution writer\b",
+    re.I,
+)
+
+
+def parallel_talk(reasoning: str, visible: str) -> list[str]:
+    low = (visible or "").lower()
+    return [m.group(0) for m in PARALLEL_TALK.finditer(reasoning or "") if m.group(0).lower() not in low]
+
+
+def closing_sentence(reasoning: str) -> str:
+    parts = [x.strip() for x in re.split(r"(?<=[.!?])\s+|\n+", (reasoning or "").strip()) if x.strip()]
+    return parts[-1] if parts else ""
+
+
+def hint_talk(reasoning: str, visible: str) -> list[str]:
+    low = (visible or "").lower()
+    return [m.group(0) for m in HINT_TALK.finditer(reasoning or "") if m.group(0).lower() not in low]
+
+
+def protocol_terms(reasoning: str, visible: str) -> list[str]:
+
+    low = (visible or "").lower()
+    out = []
+    for m in PROTOCOL.finditer(reasoning or ""):
+        term = m.group(0).lower()
+        ctx = reasoning[max(0, m.start() - 30) : m.end() + 30]
+        if term in low or term == "evidence":
+            continue
+        if term == "gold" and _GOLD_DOMAIN.search(ctx) and not _GOLD_LABEL.search(ctx):
+            continue
+        if term == "teacher" and _TEACHER_DOMAIN.search(low):
+            continue
+        out.append(term)
+    return out
+
+
+def eval_talk(reasoning: str, visible: str) -> list[str]:
+    low = (visible or "").lower()
+    return [m.group(0) for m in EVAL_TALK.finditer(reasoning or "") if m.group(0).lower() not in low]
+
+
 IDLIKE = re.compile(
     r"\b(?=[A-Za-z0-9_\-]*[A-Za-z])(?=[A-Za-z0-9_\-]*\d)[A-Za-z][A-Za-z0-9]*(?:[_\-][A-Za-z0-9]+)+\b"
     r"|\b[a-z]+\d+[a-z0-9]*\b"
@@ -119,6 +164,22 @@ def _selection_code(reason: str) -> str:
     if reason.endswith("differs from gold"):
         return "selection_argument_differs"
     return "selection_fidelity_not_written"
+
+
+def _source_tool_name_arg(projection, arguments):
+
+    try:
+        args = json.loads(arguments) if isinstance(arguments, str) else arguments
+    except (TypeError, ValueError):
+        return arguments
+    if isinstance(args, dict) and isinstance(args.get("tool_name"), str):
+        try:
+            source = projection.source_name(args["tool_name"])
+        except ValueError:
+            return arguments
+        if source != args["tool_name"]:
+            return json.dumps({**args, "tool_name": source}, ensure_ascii=False)
+    return arguments
 
 
 def validate_teacher_prompt(*, tools, messages, reference, live=False):

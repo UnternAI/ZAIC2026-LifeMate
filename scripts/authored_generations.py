@@ -28,5 +28,14 @@ def speech_form(blocks: list[str]) -> str:
     return "agree_or_dual_v1"
 
 
+def history_state(a: dict | None, b: dict | None) -> str | None:
+
+    if not a or not b:
+        return None
+    before = max(c["earlier_turns"] for c in a.values())
+    after = max(c["earlier_turns"] for c in b.values())
+    return "none" if not before and not after else "deepened" if after > before else "gen1"
+
+
 if __name__ == "__main__":
     raise SystemExit(main(sys.argv))

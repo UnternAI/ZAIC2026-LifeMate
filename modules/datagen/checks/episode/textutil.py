@@ -86,6 +86,8 @@ def spoken_value_in(value: Any, spoken: str, *, now_year: int | None = None) -> 
     text = norm(spoken)
     if not re.fullmatch(r"-?\d+", s) and (w := _spoken_words(value)) and contains_term(text, w):
         return True
+    if isinstance(value, str) and _iso_datetime_in(s, text, now_year):
+        return True
     patterns = _iso_date_patterns(s, now_year) if isinstance(value, str) else []
     patterns += _half_patterns(value)
     return any(re.search(p, text) for p in patterns)

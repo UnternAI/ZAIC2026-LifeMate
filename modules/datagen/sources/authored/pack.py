@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Literal
 
 from pydantic import Field
+from pydantic import JsonValue
 from pydantic import SerializerFunctionWrapHandler
 from pydantic import ValidationError
 from pydantic import model_serializer
@@ -155,6 +156,15 @@ class CellDoc(Contract):
         )
 
 
+class DecidedByDoc(Contract):
+
+
+    step: int = Field(ge=0)
+    path: str
+    value: JsonValue
+    text_en: str
+
+
 class FlowDoc(Contract):
 
 
@@ -163,6 +173,15 @@ class FlowDoc(Contract):
     cell: CellDoc
     twin: bool = False
     blueprint: BlueprintGen
+
+    decided_by: SkipJsonSchema[DecidedByDoc | None] = None
+
+    @model_serializer(mode="wrap")
+    def _dump_without_unset_decided_by(self, handler: SerializerFunctionWrapHandler) -> dict:
+        out = handler(self)
+        if out.get("decided_by") is None:
+            out.pop("decided_by", None)
+        return out
 
 
 class ScenarioDoc(Contract):

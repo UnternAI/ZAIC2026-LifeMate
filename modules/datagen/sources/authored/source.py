@@ -10,10 +10,12 @@ from typing import Any
 import modules.datagen.runtime.identity as ids
 from modules.datagen.contracts.native import canonical_hash
 from modules.datagen.sources.authored import distractors
+from modules.datagen.sources.authored import topup
 from modules.datagen.sources.authored.pack import ROLES
 from modules.datagen.sources.authored.pack import AuthoredPack
 from modules.datagen.sources.authored.pack import PackError
 from modules.datagen.sources.base import Rejection
+from modules.datagen.sources.curriculum.blueprint import UNCAUSED_OK
 from modules.datagen.sources.base import plan_row
 from modules.datagen.sources.synthetic.apps import Authored
 from modules.datagen.sources.synthetic.apps import Family

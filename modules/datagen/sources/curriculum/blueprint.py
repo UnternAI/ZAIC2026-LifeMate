@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from typing import Any
 from typing import Literal
+from contextvars import ContextVar
 from typing import Sequence
 
 from pydantic import JsonValue
@@ -183,6 +184,9 @@ def _rows(state: dict) -> dict[str, dict[str, dict[str, dict]]]:
     }
 
 
+UNCAUSED_OK: ContextVar[frozenset[int]] = ContextVar("uncaused_ok", default=frozenset())
+
+
 class _Executor:
     spoken = False
 
@@ -315,7 +319,7 @@ class _Executor:
             self._xref(pc, args, results[:i], where)
         if label == "calls" and self.cell.behaviour == "act":
             for i, pc in enumerate(planned):
-                if self.kind_of(pc.tool) == "read" and i not in used:
+                if self.kind_of(pc.tool) == "read" and i not in used and i not in UNCAUSED_OK.get():
                     self.issue(
                         "uncaused_read",
                         f"the read {pc.tool} is never used by a later call",

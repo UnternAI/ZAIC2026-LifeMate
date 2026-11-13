@@ -61,7 +61,7 @@ def _f(fid: str, behaviour: str, shape: str = "", **kw) -> Flow:
 
 _ASK = dict(ask_role="M", twin=True)
 
-
+B3_FLOWS = B3_FREE_FLOWS + ("K1p", "K1x", "K2p", "K2x", "K3m", "K3p", "K4h", "K4p", "K5p", "K6p", "K6h", "K6x")
 TOPUP_FLOWS = TOPUP_FLOWS + B3_FLOWS
 
 
@@ -75,6 +75,8 @@ def act_steps(flow: Flow) -> tuple[tuple[Step, ...], tuple[int, ...]]:
 def realise(flow: Flow, calls: list[tuple[str, Kind]]) -> dict[str, str] | None:
 
     steps, optional = act_steps(flow)
+    if any(role in FREE for role, _ in steps):
+        return _realise_free(steps, optional, calls)
 
     def go(i: int, j: int, p: str | None) -> dict[str, str] | None:
         if i == len(steps):
@@ -99,6 +101,29 @@ def realise(flow: Flow, calls: list[tuple[str, Kind]]) -> dict[str, str] | None:
         return go(i + 1, j + 1, p)
 
     return go(0, 0, None)
+
+
+def _realise_free(steps: tuple[Step, ...], optional: tuple[int, ...], calls: list[tuple[str, Kind]]) -> dict[str, str] | None:
+
+
+    def go(i: int, j: int, bound: dict[str, str]) -> dict[str, str] | None:
+        if i == len(steps):
+            return bound if j == len(calls) else None
+        if i in optional:
+            got = go(i + 1, j, bound)
+            if got is not None:
+                return got
+        if j == len(calls):
+            return None
+        letter, kind = steps[i]
+        role, ckind = calls[j]
+        if ckind != kind or role not in ROLE_CLASS:
+            return None
+        if letter in bound:
+            return go(i + 1, j + 1, bound) if bound[letter] == role else None
+        return None if role in bound.values() else go(i + 1, j + 1, {**bound, letter: role})
+
+    return go(0, 0, {})
 
 
 def _realisations(flow: Flow) -> set[tuple[Kind, ...]]:

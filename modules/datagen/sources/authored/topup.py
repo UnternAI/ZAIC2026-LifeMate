@@ -353,6 +353,23 @@ def _said_in(value: Any, phrases: Iterable[str]) -> bool:
     return bool(v) and any(v == norm(m) or (isinstance(value, str) and len(v) >= 4 and v in norm(m)) for m in phrases)
 
 
+def reads_used_otherwise(pack: AuthoredPack, key: str) -> frozenset[int]:
+
+    doc, family = pack.flows.get(key), pack.family
+    try:
+        plan = tables.plan_for(family.table, key, family.wave, family.topup)
+    except (KeyError, ValueError, AttributeError):
+        return frozenset()
+    if doc is None or plan is None or not plan.topup or not doc.blueprint.calls:
+        return frozenset()
+    calls = doc.blueprint.calls
+    if "tell_found" in plan.rules and any(r.kind == "free_text" for c in calls[1:] for r in c.args.values()):
+        return frozenset({0})
+    if "pair_from_lookup" in plan.rules and doc.decided_by is not None and doc.decided_by.step == 0:
+        return frozenset({0})
+    return frozenset()
+
+
 def b3_voice_breaches(requests: Sequence[str]) -> list[str]:
 
     n = len(requests)

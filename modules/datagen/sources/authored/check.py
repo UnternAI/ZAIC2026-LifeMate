@@ -17,7 +17,6 @@ from modules.datagen.contracts.native import canonical_hash
 from modules.datagen.sources.authored.pack import MANIFEST
 from modules.datagen.sources.authored.pack import ROLES
 from modules.datagen.sources.authored.pack import STAGES
-from modules.datagen.sources.authored.pack import WORLDS
 from modules.datagen.sources.authored.pack import AuthoredPack
 from modules.datagen.sources.authored.pack import PackError
 from modules.datagen.sources.authored.pack import PackIssue
@@ -244,7 +243,13 @@ def _stage_facts(stage: str, state: CheckState) -> dict:
     if stage == "flows":
         return {"slots": {k: {"flow": r.flow, "twin": r.twin, "sessions": len(r.authored)} for k, r in state.slots.items()}}
     if stage == "scenarios":
-        return {"slots": {k: {"cases": [c.case_id for _, _, c in r.cases]} for k, r in state.slots.items()}}
+        facts: dict = {"slots": {k: {"cases": [c.case_id for _, _, c in r.cases]} for k, r in state.slots.items()}}
+        if state.pack.family is not None and state.pack.family.wave:
+            from modules.datagen.sources.authored import lints
+
+
+            facts["wave_voice"] = lints.wave_voice_report(state.pack)
+        return facts
     return {"slots": {k: sorted(r.report.get("asr", {})) for k, r in state.slots.items()}}
 
 

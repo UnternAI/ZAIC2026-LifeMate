@@ -12,7 +12,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from authored_audit_chunks import ID_HEAD, PROTOCOL, speech_lines, tool_lines
+from authored_audit_chunks import ID_HEAD, PRODUCERS, PROTOCOL, speech_lines, tool_lines
 
 
 class QualificationError(ValueError):
@@ -100,6 +100,13 @@ def exact_rows(rows, expected, label):
     require(set(got) == set(expected), f"{label}: missing/unknown final case coverage")
     for cid, want in expected.items():
         require(got[cid] == want, f"{label}: {cid}: final differs from independently recomputed verdict/evidence/binding")
+
+
+def full_protocol_identity(protocol_bytes, evidence):
+
+    producers = {name: sha256(evidence.read(Path(__file__).with_name(name))) for name in PRODUCERS}
+    return json.dumps({"schema": "authored-audit-full-input-v2", "producers": producers,
+                       "workflow": sha256(protocol_bytes)}, sort_keys=True).encode()
 
 
 if __name__ == "__main__":

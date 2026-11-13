@@ -65,6 +65,7 @@ class Episode:
     level: int = 0
     prompt_tokens: int = 0
     decoded_tokens: int = 0
+    node_s: dict[str, float] = field(default_factory=dict)
     trace_rounds: list[dict] = field(default_factory=list)
 
     def finish(self, reason: StopReason, error: str | None = None) -> None:

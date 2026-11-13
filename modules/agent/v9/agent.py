@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -10,7 +11,7 @@ from .contract import V9Config, AgentContract, decoder
 from .env import get_env
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-DEFAULT_MODEL = REPO_ROOT / "weights" / "Qwen3.5-4B-v75"
+DEFAULT_MODEL = REPO_ROOT / V9Config().model_path
 _FORMAT_WARNED: list[str] = []
 
 from .prompt import RULES_SPEECH_FORMAT, speech_format_mismatch
@@ -75,7 +76,8 @@ class V9Agent(ReactAgent):
     def build_backend(self):
         from modules.llm.vllm_local import LocalBackend
 
-        return LocalBackend(DEFAULT_MODEL, self.cfg.max_model_len, self.cfg.max_new_tokens, self.cfg.thinking,
+        model = Path(os.environ.get("LLM_MODEL") or REPO_ROOT / self.cfg.model_path)
+        return LocalBackend(model, self.cfg.max_model_len, self.cfg.max_new_tokens, self.cfg.thinking,
                             seed=int(get_env("V9_SEED", "0")))
 
     def build_decoder(self, backend):
@@ -84,8 +86,12 @@ class V9Agent(ReactAgent):
     def build_speech(self, split: str):
         from modules.asr import transcriber_for_split
 
-        return (transcriber_for_split(split, rule_safety=True) if self.cfg.asr_rule_safety
-                else transcriber_for_split(split))
+        options = {}
+        if self.cfg.asr_rule_safety:
+            options["rule_safety"] = True
+        if self.cfg.speech_format is not None:
+            options["speech_format"] = self.cfg.speech_format
+        return transcriber_for_split(split, **options)
 
 
 V75Agent = V9Agent

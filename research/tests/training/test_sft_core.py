@@ -1,3 +1,4 @@
+import copy
 import json
 from pathlib import Path
 
@@ -9,55 +10,67 @@ torch = pytest.importorskip("torch")
 transformers = pytest.importorskip("transformers")
 
 ROOT = Path(__file__).resolve().parents[2]
-THINK_END = [7, 8]
+K = C
+
+
+def batch_tok(texts):
+    return [tok(t) for t in texts]
 
 
 def row(prompt, completion, **kw):
     return {"id": kw.pop("id", "r"), "segments": [[prompt, 0], [completion, 1]], **kw}
 
 
-def test_encode_row_weights_and_mask():
-    x = C.encode_row(row("ab", "th</think>CALL"), enc, THINK_END, 2.0)
-    assert x["labels"][:2] == [-100, -100] and x["loss_weights"][:2] == [0.0, 0.0]
-    comp_w = x["loss_weights"][2:]
-
-    assert comp_w == [1.0] * 4 + [2.0] * 4
-    assert x["action_mask"][2:] == [0] * 4 + [1] * 4
-    assert len(x["input_ids"]) == len(x["labels"]) == len(x["loss_weights"]) == len(x["action_mask"])
-
-
-def test_encode_row_without_think_end_is_all_action():
-    x = C.encode_row(row("ab", "reply"), enc, THINK_END, 3.0)
-    assert x["loss_weights"][2:] == [3.0] * 5 and x["action_mask"][2:] == [1] * 5
-
-
-def test_parse_mapping_from_cli():
-    assert C.parse_mapping("call=0.7,stop=0.3") == {"call": 0.7, "stop": 0.3}
+def test_encode_row_keeps_prompt_out_and_numbers_arguments():
+    x = C.encode_row(row("hi ", CALL2), tok)
+    assert x["kinds"][:3] == [K.K_PROMPT] * 3 and len(x["input_ids"]) == len(x["kinds"]) == len(x["args"])
+    assert x["n_args"] == 2 and x["parsed"] and max(x["args"]) == 2
 
 
 def tiny_model(seed=0):
     torch.manual_seed(seed)
     cfg = transformers.LlamaConfig(vocab_size=64, hidden_size=32, intermediate_size=64, num_hidden_layers=2,
-                                   num_attention_heads=4, num_key_value_heads=2, max_position_embeddings=128)
+                                   num_attention_heads=4, num_key_value_heads=2, max_position_embeddings=256)
     return transformers.LlamaForCausalLM(cfg)
 
 
-def test_token_nll_chunking_matches_unchunked():
+def collate(rows, action_weight=1.0):
+    return C.Collator(0, action_weight)([C.encode_row(r, tok) for r in rows])
+
+
+def test_token_pool_action_weight_adds_only_action_tokens_and_chunking_is_exact():
     m = tiny_model()
-    b = C.Collator(0)([C.encode_row(row("abcdefgh", "xyz</think>CALLZZ"), enc, THINK_END, 1.0)])
-    logits = m(input_ids=b["input_ids"]).logits
-    assert torch.allclose(C.token_nll(logits, b["labels"], chunk=3), C.token_nll(logits, b["labels"], chunk=4096))
+    b1, b2 = collate([row("abcdef", CALL2)], 1.0), collate([row("abcdef", CALL2)], 2.0)
+    logits = m(input_ids=b1["input_ids"]).logits
+    nll = C.token_nll(logits, b1["labels"])
+    act = b1["kinds"][:, 1:] > K.K_THINK
+    n = (b1["labels"][:, 1:] != -100).sum()
+    l1 = C.weighted_loss(logits, b1["labels"], b1["loss_weights"], n)
+    l2 = C.weighted_loss(logits, b2["labels"], b2["loss_weights"], n)
+    assert torch.allclose(l2 - l1, nll[act].sum() / n, atol=1e-5)
+    small, hits = C.token_nll(logits, b1["labels"], chunk=3, with_hits=True)
+    assert torch.allclose(small, nll) and hits.shape == nll.shape and hits.dtype == torch.bool
 
 
-def _dataset(n, action_weight):
-    rows = []
-    for i in range(n):
-        r = row("u" * (5 + i % 4), "th" * (1 + i % 3) + "</think>" + ("CALL" if i % 3 else "done"),
-                id=f"r{i}", behaviour="call" if i % 3 else "stop", source="synthetic" if i % 2 else "real")
-        x = C.encode_row(r, enc, THINK_END, action_weight)
-        x.update(id=r["id"], behaviour=r["behaviour"], source=r["source"])
-        rows.append(x)
-    return rows
+def _t(x, dtype=torch.float32):
+    return torch.tensor(x, dtype=dtype)
+
+
+def test_row_parts_do_not_depend_on_the_length_of_a_part():
+    kinds = _t([1, 2, 3, 5], torch.long); args = _t([0, 0, 0, 1], torch.long); nll = _t([2.0, 1.0, 3.0, 4.0])
+    long_k = _t([1] * 9 + [2, 3, 5, 5, 5], torch.long); long_a = _t([0] * 11 + [1, 1, 1], torch.long)
+    long_n = _t([2.0] * 9 + [1.0, 3.0, 4.0, 4.0, 4.0])
+    a, b = C.row_parts(nll, kinds, args, 1.0), C.row_parts(long_n, long_k, long_a, 1.0)
+    assert {k: round(v.item(), 5) for k, v in a.items()} == {k: round(v.item(), 5) for k, v in b.items()}
+
+
+def test_row_parts_argument_cap_and_reply_row():
+    kinds = _t([5] * 8, torch.long); args = _t(list(range(1, 9)), torch.long); nll = _t([1.0] * 8)
+
+    assert C.row_parts(nll, kinds, args, mean_args=2.0, key_weight=0.3, max_arg_factor=3.0)["args"].item() == \
+        pytest.approx(0.7 * 6 / 2)
+    p = C.row_parts(_t([1.0, 2.0, 4.0, 4.0]), _t([1, 2, 8, 8], torch.long), _t([0] * 4, torch.long), 1.0)
+    assert set(p) == {"think", "decide", "reply"} and p["reply"].item() == pytest.approx(4.0)
 
 
 def _args(out, **kw):
@@ -69,5 +82,31 @@ def _args(out, **kw):
     return transformers.TrainingArguments(**base)
 
 
-def batch_enc(texts):
-    return [enc(t) for t in texts]
+def _lora_model(seed=0):
+    peft = pytest.importorskip("peft")
+    m = tiny_model(seed)
+    return peft.get_peft_model(m, peft.LoraConfig(r=4, lora_alpha=4, lora_dropout=0.0,
+                                                  target_modules=["q_proj", "v_proj", "gate_proj", "down_proj"]))
+
+
+def _lora_trainer(tmp_path, model, logs, **kw):
+    args = _args(tmp_path / "checkpoints", max_steps=3, lr_scheduler_type="cosine", warmup_steps=1, optim="adamw_torch",
+                 learning_rate=1e-3, **kw)
+    t = C.make_trainer_class(transformers.Trainer)(
+        model=model, args=args, train_dataset=_dataset(12), data_collator=C.Collator(0),
+        callbacks=C.make_callbacks(transformers.TrainerCallback, tmp_path, lambda: True, logs.append))
+    t.configure_loss("per_part", mean_args=1.0)
+    return t
+
+
+def test_trainer_keeps_the_checkpoint_with_the_highest_accuracy(tmp_path):
+    train, dev = _dataset(32), _dataset(6)
+    T = C.make_trainer_class(transformers.Trainer)
+    args = _args(tmp_path / "checkpoints", eval_strategy="steps", eval_steps=2, save_strategy="steps", save_steps=2,
+                 save_total_limit=1, load_best_model_at_end=True, metric_for_best_model="acc_action",
+                 greater_is_better=C.select_greater_is_better("acc_action"), per_device_eval_batch_size=2, max_steps=8)
+    t = T(model=tiny_model(3), args=args, train_dataset=train, eval_dataset=dev, data_collator=C.Collator(0))
+    t.configure_loss("per_part", mean_args=1.0)
+    t.train()
+    accs = [h["eval_acc_action"] for h in t.state.log_history if "eval_acc_action" in h]
+    assert len(accs) == 4 and t.state.best_metric == pytest.approx(max(accs))

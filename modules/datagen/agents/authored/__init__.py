@@ -273,6 +273,8 @@ def render(station: str, **values: Any) -> str:
                 plan = None
         if isinstance(plan, dict) and plan.get("wave") == "W2":
             text = (PROMPTS / "wave_w2.md").read_text(encoding="utf-8")
+        elif isinstance(plan, dict) and plan.get("wave") == "W3C":
+            text = (PROMPTS / "wave_w3c.md").read_text(encoding="utf-8")
     need = placeholders(text)
     if "field_guide" in need and "field_guide" not in values:
         values["field_guide"] = field_guide(STATIONS[station])

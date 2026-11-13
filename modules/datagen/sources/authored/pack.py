@@ -72,7 +72,7 @@ class FamilyDoc(Contract):
     traps: tuple[str, ...] = ()
 
 
-    wave: SkipJsonSchema[Literal["W1", "W2"] | None] = None
+    wave: SkipJsonSchema[Literal["W1", "W2", "W3C"] | None] = None
     wave_skip: SkipJsonSchema[tuple[str, ...]] = ()
 
     @model_validator(mode="after")

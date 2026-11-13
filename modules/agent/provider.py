@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 
 from .react.speech import SuppliedThenProvider, public_input, supplied_speech
-from .v9.agent import DEFAULT_MODEL, V9Agent
+from .v9.agent import REPO_ROOT, V9Agent
 
 OFFLINE_FLAGS = ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE", "HF_DATASETS_OFFLINE")
 
@@ -38,7 +38,7 @@ class ProviderAgent(V9Agent):
 
         from .v9.backend import LocalBackend
 
-        model = Path(os.environ.get("LLM_MODEL") or DEFAULT_MODEL)
+        model = Path(os.environ.get("LLM_MODEL") or REPO_ROOT / self.cfg.model_path)
         return LocalBackend(model, gpu_memory_utilization=float(os.environ.get("LLM_GPU_MEM", "0.72")))
 
     def build_speech(self, split):

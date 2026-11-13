@@ -5,6 +5,7 @@ input distribution and needs matching SFT data. The engine (modules.agent.react)
 """
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Callable
@@ -43,6 +44,8 @@ class V9Config(ReactConfig):
     max_verify: int = 2
     result_limit: int = 3000
     sections: tuple = V9_SECTIONS
+    model_path: str = "weights/Qwen3.5-4B-v75"
+    speech_format: str | None = None
 
     @classmethod
     def preset(cls, name: str = "with_speech_verify", **overrides) -> "V9Config":
@@ -52,12 +55,13 @@ class V9Config(ReactConfig):
         return replace(cls(), **{**PRESETS[name], **overrides})
 
     @classmethod
-    def from_env(cls) -> "V9Config":
+    def from_env(cls, *, default_preset: str = "with_speech_verify") -> "V9Config":
         from modules.asr.rule_safety import enabled_from_env
 
         e = get_env
-        c = cls.preset(e("V9_PRESET", "with_speech_verify"))
+        c = cls.preset(e("V9_PRESET", default_preset))
         c.rules = e("V9_RULES", c.rules)
+        c.speech_format = os.environ.get("ASR_SPEECH_FORMAT") or c.speech_format
         if e("V9_SECTIONS"):
             c.sections = tuple(x.strip() for x in e("V9_SECTIONS").split(",") if x.strip())
         c.asr_rule_safety = enabled_from_env()
@@ -79,6 +83,9 @@ PRESETS: dict[str, dict] = {
     "without_speech_verify": {"speech_placebo": False},
     "v75": {},
     "v8": {"speech_placebo": False},
+    "aod2": {"rules": "v2us_en2_aod2", "speech_placebo": False, "asr_post": (),
+             "asr_rule_safety": False, "temporal_ir_ext": True,
+             "speech_format": "agree_or_dual_v1", "model_path": "weights/Qwen3.5-4B-AOD2"},
 }
 
 

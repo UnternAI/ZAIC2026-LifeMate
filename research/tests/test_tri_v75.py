@@ -5,8 +5,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from modules.agent.react import Catalog, ReactLoop, ToolExecutor
-from modules.agent.tri_v75 import TriV75Agent, public_input
-from modules.agent.v9 import V9Config, V75Contract
+from modules.agent.provider import ProviderAgent, public_input
+from modules.agent.v9 import V9Config, AgentContract
 from modules.agent.v9.backend import repeated_ngram
 from modules.agent.v9.harness import Agent as Harness, AgentConfig
 from modules.agent.v9.prompt import RULES, RULES_BY_NAME
@@ -38,7 +38,7 @@ class FakeEnv:
         return {"ok": True, "done": True, "items": []}
 
 
-class V75ContractTests(unittest.TestCase):
+class AgentContractTests(unittest.TestCase):
 
 
     def _pay_sample(self):

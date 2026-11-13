@@ -113,7 +113,7 @@ class ReactAgent(Agent):
             except Exception as exc:
                 self.last_stats = {"id": sample["id"], "stats_error": repr(exc)}
             if telemetry:
-                print("v75_metrics=" + json.dumps({
+                print("agent_metrics=" + json.dumps({
                     "id": sample["id"],
                     "asr_ms": asr_ms,
                     "llm_peak_context_tokens": self.backend.peak_context_tokens,

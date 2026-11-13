@@ -11,7 +11,7 @@ from modules.agent.react.types import Episode, ToolCall
 READ_RETRY_HEADROOM = 2
 
 
-class V75ExecutionPolicy:
+class ToolExecutionPolicy:
     def __init__(self, catalog, cfg):
         self.catalog, self.cfg = catalog, cfg
 
@@ -74,3 +74,6 @@ class V75ExecutionPolicy:
                         break
                 return got
         return result
+
+
+V75ExecutionPolicy = ToolExecutionPolicy

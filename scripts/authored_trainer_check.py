@@ -12,6 +12,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from authored_regrade_rc2 import canonical_row
+from authored_regrade_rc2 import rows_as_regraded
 
 
 def read(path: Path) -> list[dict]:

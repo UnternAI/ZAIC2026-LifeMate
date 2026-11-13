@@ -66,6 +66,8 @@ def case_role(case: CaseSpec) -> Role:
 def required_gates(src: CaseSource, case: CaseSpec, track: Track) -> tuple[str, ...]:
 
     beh = case.gold.behaviour
+    from modules.datagen.checks.episode.asr import NAME as ASR_READ_RECOVERY, TAG as ASR_RECOVERY_TAG
+
     return tuple(
         dict.fromkeys(
             [
@@ -76,6 +78,7 @@ def required_gates(src: CaseSource, case: CaseSpec, track: Track) -> tuple[str, 
                     track=track,
                     gates=getattr(getattr(src, "cfg", None), "gates", None),
                 ),
+                *([ASR_READ_RECOVERY] if track == "asr" and ASR_RECOVERY_TAG in getattr(case, "tags", ()) else []),
             ]
         )
     )

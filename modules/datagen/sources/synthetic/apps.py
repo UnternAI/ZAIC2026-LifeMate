@@ -24,6 +24,7 @@ from pydantic import ValidationError
 
 import modules.datagen.runtime.identity as ids
 from modules.datagen.contracts.native import canonical_bytes
+from modules.datagen.contracts.native import canonical_hash
 from modules.datagen.sources.base import HARD
 from modules.datagen.sources.base import AuthorNotes
 from modules.datagen.sources.base import PlanRow
@@ -620,7 +621,7 @@ def _resolve(
 
 
 def author_notes(
-    a: Authored, catalog: dict, request: str, history: Sequence[dict]
+    a: Authored, catalog: dict, request: str, history: Sequence[dict], *, recover_lost_from_reads: bool = False
 ) -> AuthorNotes:
 
     bp, beh = a.bp, a.cell.behaviour
@@ -677,4 +678,14 @@ def author_notes(
         ),
         twin_of=a.cell.key() if a.role == "t" else None,
         reference_match=ref_match,
+        asr_recovery={
+            "version": "own_gold_reads.v1",
+            "gold_calls_hash": canonical_hash(a.answer.calls),
+            "gold_final_hash": a.answer.final_hash,
+            "reads": [
+                {"index": i, "call": call, "result": result}
+                for i, (call, result) in enumerate(zip(a.answer.calls, a.answer.results))
+                if tool_map(catalog).get(call["name"], {}).get("kind") == "read"
+            ],
+        } if recover_lost_from_reads else None,
     )

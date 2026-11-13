@@ -35,6 +35,10 @@ def cli() -> tuple[str | None, dict]:
     ap.add_argument("--action-weight", type=float, help="loss weight of tokens after </think> (thinking stays 1)")
     ap.add_argument("--behaviour-target", help="e.g. call=0.70,stop=0.22,ask=0.05,no_call=0.03")
     ap.add_argument("--source-weights", help="e.g. synthetic=0.5")
+    ap.add_argument("--loss-mode", choices=list(C.LOSS_MODES),
+                    help="token_pool = stock loss (optionally --action-weight); per_part = one mean per part per row")
+    ap.add_argument("--loss-weights", help="per_part shares, e.g. think=0.35,decide=0.15,name=0.15,args=0.3")
+    ap.add_argument("--select-by", help="last (default checkpoint = final step) or an eval metric such as loss_action")
     ap.add_argument("--eval-every-frac", type=float, help="evaluate and save every this fraction of the steps")
     ap.add_argument("--eval-max-rows", type=int)
     ap.add_argument("--save-total-limit", type=int)
@@ -50,13 +54,14 @@ def cli() -> tuple[str | None, dict]:
 
 def load_data(cfg, tok, log):
 
-    batch = lambda texts: tok(texts, add_special_tokens=False)["input_ids"]
-    think_end = tok("</think>", add_special_tokens=False)["input_ids"]
+    def batch(texts):
+        enc = tok(texts, add_special_tokens=False, return_offsets_mapping=True)
+        return list(zip(enc["input_ids"], enc["offset_mapping"]))
     key = f"{cfg['model']}@{cfg['revision']}"
-    train = C.build_store(cfg["data"], batch, think_end, cfg["max_len"], cfg["token_cache"], key, log)
+    train = C.build_store(cfg["data"], batch, cfg["max_len"], cfg["token_cache"], key, log)
     evals = None
     if cfg["eval_data"]:
-        evals = C.build_store(cfg["eval_data"], batch, think_end, cfg["max_len"], cfg["token_cache"], key, log)
+        evals = C.build_store(cfg["eval_data"], batch, cfg["max_len"], cfg["token_cache"], key, log)
         if cfg["eval_max_rows"] and len(evals) > cfg["eval_max_rows"]:
             import random
             evals = evals.subset(sorted(random.Random(cfg["seed"]).sample(range(len(evals)), cfg["eval_max_rows"])))
@@ -134,7 +139,11 @@ def main():
         logging_steps=10, seed=cfg["seed"], report_to="none", per_device_eval_batch_size=1,
         remove_unused_columns=False, dataloader_num_workers=2, train_sampling_strategy="random",
         **({"ddp_find_unused_parameters": False} if world > 1 else {}))
-    if every:
+    select = cfg["select_by"] != "last"
+    if every and not select:
+        targs.update(eval_strategy="steps", eval_steps=every, save_strategy="steps", save_steps=every,
+                     save_total_limit=cfg["save_total_limit"])
+    elif every:
         targs.update(eval_strategy="steps", eval_steps=every, save_strategy="steps", save_steps=every,
                      save_total_limit=cfg["save_total_limit"], load_best_model_at_end=True,
                      metric_for_best_model=cfg["select_by"], greater_is_better=False)
@@ -155,7 +164,10 @@ def main():
                        data_collator=C.Collator(tok.pad_token_id if tok.pad_token_id is not None else tok.eos_token_id,
                                                 cfg["action_weight"]),
                        callbacks=C.make_callbacks(TrainerCallback, out, is_main, log))
-    trainer.model_accepts_loss_kwargs = True
+    mean_args = train.mean_args()
+    trainer.configure_loss(cfg["loss_mode"], cfg["loss_weights"], mean_args, cfg["arg_key_weight"], cfg["max_arg_factor"])
+    log(f"[loss] mode {cfg['loss_mode']}" + (f", weights {cfg['loss_weights']}, mean args per call {mean_args:.2f}"
+                                               if cfg["loss_mode"] == "per_part" else f", action_weight {cfg['action_weight']}"))
     if sampling:
         trainer.row_w = row_w
 
@@ -168,7 +180,7 @@ def main():
     if not trainer.is_world_process_zero():
         return
 
-    best_dir = out / ("lora_best" if every else "lora")
+    best_dir = out / ("lora_best" if (every and select) else "lora")
     model.save_pretrained(str(best_dir))
     processor.save_pretrained(str(best_dir))
     best = {"best_checkpoint": trainer.state.best_model_checkpoint, "best_metric": trainer.state.best_metric,
@@ -187,7 +199,7 @@ def main():
               "rows": len(train), "eval_rows": len(evals) if evals is not None else 0, "tokens": tc,
               "total_steps": total, "world": world}
     (out / "train_args.json").write_text(json.dumps(record, indent=1, default=str), encoding="utf-8")
-    log(f"[done] LoRA -> {best_dir}" + (f" | last -> {out / 'lora_last'}" if every else ""))
+    log(f"[done] LoRA -> {best_dir}" + (f" | last -> {out / 'lora_last'}" if (every and select) else ""))
 
 
 if __name__ == "__main__":

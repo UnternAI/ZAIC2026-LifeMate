@@ -29,12 +29,12 @@ def is_masked(row: dict) -> bool:
     return str(row.get("group") or "").endswith(MASKED)
 
 
-def same_step(full: dict, other: dict) -> bool:
+def same_step(full: dict, gold: dict, other: dict) -> bool:
 
     if not is_masked(other):
         return text_of(full) == text_of(other)
-    action = text_of(full).rsplit("</think>", 1)[1]
-    return other["segments"][0][0] == full["segments"][0][0] and other["segments"][-1][0] == action and text_of(other) == full["segments"][0][0] + "\n</think>" + action
+    action = text_of(gold).rsplit("</think>", 1)[1]
+    return other["segments"][0][0] == gold["segments"][0][0] and other["segments"][-1][0] == action and text_of(other) == gold["segments"][0][0] + "\n</think>" + action
 
 
 if __name__ == "__main__":

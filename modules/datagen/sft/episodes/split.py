@@ -189,5 +189,8 @@ def _trainer_source(meta: dict) -> str:
     return "synthetic" if source.endswith("synth") else source
 
 
+ROLE_SUFFIX = re.compile(r"-[a-z]+\d+$")
+
+
 def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()

@@ -237,7 +237,24 @@ def survives(
     cols = [[tuple(tn.key(t) for t in a) for a in c] for c in _lattice(r)]
     if any(_lattice_contains(cols, v) for v in readings):
         return "diff"
+    where = _number_hit(value, r)
+    if where is not None:
+        return where
     return _iso_date_hit(str(value), r, now_year)
+
+
+def _number_hit(value: object, r: SpeechRender) -> str | None:
+
+    try:
+        number = float(str(value))
+    except ValueError:
+        return None
+    from modules.datagen.checks.episode.textutil import has_number
+
+    for where, line in (("main", r.main), ("alt_whisper", r.alt_whisper)):
+        if line and has_number(number, to_spoken(line)):
+            return where
+    return None
 
 
 def value_survival(

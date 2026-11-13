@@ -54,10 +54,13 @@ DEFAULTS = {
     "loss_mode": "token_pool", "action_weight": 1.0, "loss_weights": None, "arg_key_weight": 0.3,
     "max_arg_factor": 3.0, "behaviour_target": None, "source_weights": None,
     "min_row_weight": 0.4, "max_row_weight": 2.0,
+    "sampler": "random", "source_share": None, "source_max_share": None, "source_groups": None, "sampler_by_step": True,
+    "samples_per_epoch": None, "max_repeat": 2.0, "group_cap": None, "sampler_strict": False,
     "eval_every_frac": None, "eval_max_rows": 400, "save_total_limit": 2, "select_by": "last",
     "resume": "no", "no_merge": False, "strict_args": True, "token_cache": None,
 }
-LIST_OR_DICT = {"behaviour_target", "source_weights", "loss_weights"}
+LIST_OR_DICT = {"behaviour_target", "source_weights", "loss_weights", "source_share", "source_max_share"}
+SAMPLERS = ("random", "weighted", "stratified")
 LOSS_MODES = ("token_pool", "per_part")
 
 PART_WEIGHTS = {"think": 0.35, "decide": 0.15, "name": 0.15, "args": 0.30, "cont": 0.10, "end": 0.05, "syntax": 0.05,
@@ -97,6 +100,12 @@ def load_config(yaml_path: str | None, cli: dict) -> dict:
             raise ValueError(f"behaviour_target must sum to 1, got {s}")
     if cfg["resume"] not in ("no", "auto"):
         raise ValueError("resume must be no | auto")
+    if cfg["sampler"] not in SAMPLERS:
+        raise ValueError(f"sampler must be one of {SAMPLERS}")
+    if cfg["sampler"] == "weighted" and not (cfg["behaviour_target"] or cfg["source_weights"]):
+        raise ValueError("sampler weighted needs behaviour_target or source_weights")
+    if cfg["sampler"] != "stratified" and (cfg["source_share"] or cfg["source_max_share"]):
+        raise ValueError("source_share / source_max_share need sampler: stratified")
     if cfg["loss_mode"] not in LOSS_MODES:
         raise ValueError(f"loss_mode must be one of {LOSS_MODES}")
     unknown = sorted(set(cfg["loss_weights"] or {}) - set(PART_WEIGHTS))
@@ -111,6 +120,7 @@ def load_config(yaml_path: str | None, cli: dict) -> dict:
 
 BEHAVIOURS = ("call", "stop", "ask", "no_call")
 _USER = re.compile(r"<\|im_start\|>user\n(?!<tool_response>)")
+_DONE_ASSISTANT = re.compile(r"<\|im_start\|>assistant\n.*?<\|im_end\|>", re.S)
 
 
 def infer_behaviour(segments) -> str:
@@ -127,13 +137,22 @@ def infer_behaviour(segments) -> str:
     return "stop" if "<tool_call>" in tail else "no_call"
 
 
+def infer_step(segments) -> int:
+    """How many assistant actions of the current user turn come before this step (0 = first step of the turn).
+    Counts the finished assistant turns after the last real user turn; the open turn being generated does not count."""
+    prompt = "".join(t for t, f in segments if not f)
+    starts = [m.start() for m in _USER.finditer(prompt)]
+    tail = prompt[starts[-1]:] if starts else prompt
+    return len(_DONE_ASSISTANT.findall(tail))
+
+
 K_PROMPT, K_THINK, K_DECIDE, K_NAME, K_KEY, K_VALUE, K_CONT, K_SYNTAX, K_REPLY, K_END = range(10)
 KIND_NAMES = {K_THINK: "think", K_DECIDE: "decide", K_NAME: "name", K_KEY: "key", K_VALUE: "value", K_CONT: "cont",
               K_SYNTAX: "syntax", K_REPLY: "reply", K_END: "end"}
 
 _PRIORITY = {K_DECIDE: 9, K_NAME: 8, K_VALUE: 7, K_KEY: 6, K_CONT: 5, K_END: 4, K_REPLY: 3, K_THINK: 2, K_SYNTAX: 1,
              K_PROMPT: 0}
-FORMAT_VERSION = 3
+FORMAT_VERSION = 4
 THINK_END, IM_END, TOOL_OPEN, FUNC_CLOSE = "</think>", "<|im_end|>", "<tool_call>", "</function>"
 _CALL = re.compile(r"<tool_call>\s*<function=([^>\n]+)>(.*?)</function>\s*</tool_call>", re.S)
 _PARAM = re.compile(r"<parameter=([^>\n]+)>\n?(.*?)\n?</parameter>", re.S)
@@ -306,8 +325,9 @@ def build_store(path, tokenize_batch, max_len: int, cache_dir=None, cache_key: s
             kinds.append(np.asarray(row_kinds, dtype=np.int8))
             args.append(np.asarray([min(a, 127) for a in row_args], dtype=np.int8))
             lens.append(len(row_ids))
+            step = int(r["step"]) if r.get("step") is not None else infer_step(segs)
             meta.append({"id": r.get("id"), "source": r.get("source", "unknown"), "behaviour": beh, "n_args": n_args,
-                         "parsed": parsed})
+                         "parsed": parsed, "step": step, "group": r.get("group") or f"{r.get('id')}#{step}"})
 
     batch = []
     with open(path, encoding="utf-8") as f:
@@ -454,6 +474,7 @@ def make_trainer_class(base):
 
     class SFTTrainer(base):
         row_w = None
+        epoch_sampler = None
         loss_mode = "token_pool"
         part_weights = dict(PART_WEIGHTS)
         mean_args, key_weight, max_arg_factor = 1.0, 0.3, 3.0
@@ -494,6 +515,8 @@ def make_trainer_class(base):
             return super().log(logs, *args, **kwargs)
 
         def _get_train_sampler(self, *args, **kwargs):
+            if self.epoch_sampler is not None:
+                return self.epoch_sampler
             if self.row_w is None:
                 return super()._get_train_sampler(*args, **kwargs)
             from torch.utils.data import WeightedRandomSampler

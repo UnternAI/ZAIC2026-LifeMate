@@ -133,6 +133,24 @@ def used(path: Path, family: str, runs: list[Path]) -> dict[str, list[str]]:
     return found
 
 
+def recheck(root: Path, family: str, train_catalog: Path, recipe: str | Path = RECIPE) -> dict[str, list[str]]:
+
+    from modules.datagen.sources.authored import distractors
+
+    _, excluded = recipe_lists(recipe)
+    catalog = {a["id"]: a for a in json.loads(train_catalog.read_text(encoding="utf-8"))["apps"] if a["id"] != "sys" and a["id"] not in excluded}
+    generic = distractors.generic_bigrams(catalog.values())
+    path = root / "distractors.json"
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    found: dict[str, list[str]] = {}
+    for slot, (_, said) in sorted(slot_texts(newest_pack(root, family)).items()):
+        hit = [app for app in doc.get(family, {}).get(slot, ()) if app in catalog and distractors.serves(catalog[app], said, generic)]
+        if hit:
+            found[slot] = hit
+            _drop(path, doc, family, slot, hit)
+    return found
+
+
 def profile(doc: dict, train_jsonl: Path, allowed: frozenset[str] | None = None) -> dict:
     counts, _ = train_shape(train_jsonl, allowed)
     ours = [OWN + len(apps) for slots in doc.values() for apps in slots.values()]

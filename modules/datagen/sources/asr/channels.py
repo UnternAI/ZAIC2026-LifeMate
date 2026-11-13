@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from typing import Sequence
 
@@ -92,12 +93,6 @@ class JointNoiseChannel:
 
     name = "noise"
 
-    def __init__(self, model, scale: float | None = None):
-        self.model = model
-        self.scale = float(model.meta.get("scale", 1.0)) if scale is None else scale
-
-
-        self.history_scale = float(model.meta.get("history_scale", 1.0))
 
     def _hyps(self, text: str, seed: tuple[int, ...], scale: float | None = None) -> tuple[dict[str, str], str]:
         from modules.datagen.sources.asr.noise_joint import lines
@@ -113,8 +108,15 @@ class JointNoiseChannel:
         *,
         history_audio: Sequence[str] = (),
     ) -> SpeechRender:
-        hyps, clean = self._hyps(utt.audio_text, (seed, 0))
-        earlier = self.scale * self.history_scale
+        scale = self.scale
+        if scale > 0 and self.session_shape > 0:
+            import numpy as np
+
+
+            rng = np.random.Generator(np.random.PCG64(np.random.SeedSequence((seed, 0xD3))))
+            scale *= float(rng.gamma(self.session_shape, 1.0 / self.session_shape))
+        hyps, clean = self._hyps(utt.audio_text, (seed, 0), scale)
+        earlier = scale * self.history_scale
         hist = tuple(
             render_block(self._hyps(t, (seed, k + 1), earlier)[0], history=True)[0]
             for k, t in enumerate(history_texts)

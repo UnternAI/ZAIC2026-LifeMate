@@ -59,6 +59,14 @@ class NoiseOptions(Contract):
 
     joint: bool = False
 
+    raw_detail: Path | None = None
+
+    @model_validator(mode="after")
+    def raw_requires_joint(self):
+        if self.raw_detail is not None and not self.joint:
+            raise ValueError("raw_detail requires joint: true")
+        return self
+
 
 class StudentRolloutOptions(Contract):
     mode: Literal["greedy"] = "greedy"

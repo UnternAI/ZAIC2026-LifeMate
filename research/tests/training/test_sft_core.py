@@ -67,3 +67,7 @@ def _args(out, **kw):
                 train_sampling_strategy="random", dataloader_num_workers=0)
     base.update(kw)
     return transformers.TrainingArguments(**base)
+
+
+def batch_enc(texts):
+    return [enc(t) for t in texts]

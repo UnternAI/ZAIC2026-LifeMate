@@ -54,7 +54,7 @@ DEFAULTS = {
     "action_weight": 1.0, "behaviour_target": None, "source_weights": None,
     "min_row_weight": 0.4, "max_row_weight": 2.0,
     "eval_every_frac": None, "eval_max_rows": 400, "save_total_limit": 2, "select_by": "loss_action",
-    "resume": "no", "no_merge": False, "strict_args": True,
+    "resume": "no", "no_merge": False, "strict_args": True, "token_cache": None,
 }
 LIST_OR_DICT = {"behaviour_target", "source_weights"}
 
@@ -120,46 +120,142 @@ def _find(seq, sub):
     return -1
 
 
-def encode_row(row: dict, encode, think_end: list[int], action_weight: float) -> dict:
+KIND_PROMPT, KIND_THINK, KIND_ACTION = 0, 1, 2
+FORMAT_VERSION = 1
 
-    segs = row["segments"] if "segments" in row else [[row["prompt"], 0], [row["completion"], 1]]
-    ids, lab, w, act = [], [], [], []
-    for text, has_loss in segs:
-        t = encode(text)
+
+def _segments(row):
+    return row["segments"] if "segments" in row else [[row["prompt"], 0], [row["completion"], 1]]
+
+
+def kinds_from_segments(segs, seg_ids, think_end):
+
+    ids, kinds = [], []
+    for (_, has_loss), t in zip(segs, seg_ids):
         ids += t
         if not has_loss:
-            lab += [-100] * len(t); w += [0.0] * len(t); act += [0] * len(t)
+            kinds += [KIND_PROMPT] * len(t)
             continue
         k = _find(t, think_end)
         cut = k + len(think_end) if k >= 0 else 0
-        lab += t
-        w += [1.0] * cut + [float(action_weight)] * (len(t) - cut)
-        act += [0] * cut + [1] * (len(t) - cut)
-    return {"input_ids": ids, "labels": lab, "loss_weights": w, "action_mask": act}
+        kinds += [KIND_THINK] * cut + [KIND_ACTION] * (len(t) - cut)
+    return ids, kinds
 
 
-def load_rows(path, encode, think_end, action_weight: float, max_len: int, log=print):
-    rows, skipped, inferred = [], 0, 0
-    with open(path, encoding="utf-8") as f:
-        for line in f:
-            if not line.strip():
-                continue
-            r = json.loads(line)
-            x = encode_row(r, encode, think_end, action_weight)
-            if len(x["input_ids"]) > max_len:
-                skipped += 1
+def expand(ids, kinds, action_weight: float) -> dict:
+    """Token ids + kinds -> labels (-100 on prompt), per-token loss weights and the action mask (plain lists)."""
+    ids, kinds = [int(x) for x in ids], [int(x) for x in kinds]
+    return {"input_ids": ids, "labels": [t if k else -100 for t, k in zip(ids, kinds)],
+            "loss_weights": [0.0 if k == KIND_PROMPT else (1.0 if k == KIND_THINK else float(action_weight)) for k in kinds],
+            "action_mask": [1 if k == KIND_ACTION else 0 for k in kinds]}
+
+
+def encode_row(row: dict, encode, think_end: list[int], action_weight: float) -> dict:
+    """One row with a one-text-at-a-time ``encode``; same result as the batched store (used by tests and checks)."""
+    segs = _segments(row)
+    return expand(*kinds_from_segments(segs, [encode(t) for t, _ in segs], think_end), action_weight)
+
+
+class RowStore:
+    """Rows as flat arrays (int32 ids, int8 kinds, int64 offsets) plus per-row metadata: about 5 bytes per token instead
+    of about 58 for Python lists, and DataLoader workers share it without copying."""
+
+    def __init__(self, ids, kinds, offsets, meta):
+        import numpy as np
+        self.ids = np.asarray(ids, dtype=np.int32)
+        self.kinds = np.asarray(kinds, dtype=np.int8)
+        self.offsets = np.asarray(offsets, dtype=np.int64)
+        self.meta = list(meta)
+
+    def __len__(self):
+        return len(self.meta)
+
+    def __getitem__(self, i):
+        a, b = self.offsets[i], self.offsets[i + 1]
+        return {"input_ids": self.ids[a:b], "kinds": self.kinds[a:b]}
+
+    def subset(self, idx):
+        import numpy as np
+        idx = list(idx)
+        ids = [self.ids[self.offsets[i]:self.offsets[i + 1]] for i in idx]
+        kinds = [self.kinds[self.offsets[i]:self.offsets[i + 1]] for i in idx]
+        return RowStore(np.concatenate(ids) if ids else [], np.concatenate(kinds) if kinds else [],
+                        np.concatenate([[0], np.cumsum([len(x) for x in ids])]), [self.meta[i] for i in idx])
+
+    def token_counts(self) -> dict:
+        import numpy as np
+        return {"input": int(len(self.ids)), "thinking": int(np.sum(self.kinds == KIND_THINK)),
+                "action": int(np.sum(self.kinds == KIND_ACTION))}
+
+    def save(self, stem):
+        import numpy as np
+        np.savez(str(stem) + ".npz", ids=self.ids, kinds=self.kinds, offsets=self.offsets)
+        Path(str(stem) + ".meta.json").write_text(json.dumps(self.meta, ensure_ascii=False), encoding="utf-8")
+
+    @classmethod
+    def load(cls, stem):
+        import numpy as np
+        z = np.load(str(stem) + ".npz")
+        meta = json.loads(Path(str(stem) + ".meta.json").read_text(encoding="utf-8"))
+        return cls(z["ids"], z["kinds"], z["offsets"], meta)
+
+
+def build_store(path, tokenize_batch, think_end, max_len: int, cache_dir=None, cache_key: str = "", log=print,
+                chunk: int = 256) -> RowStore:
+
+    import numpy as np
+    stem = None
+    if cache_dir:
+        key = hashlib.sha256(
+            f"{file_sha256(path)}|{cache_key}|{max_len}|{list(think_end)}|{FORMAT_VERSION}".encode()).hexdigest()
+        stem = Path(cache_dir) / f"{Path(path).stem}_{key[:16]}"
+        if Path(str(stem) + ".npz").is_file() and Path(str(stem) + ".meta.json").is_file():
+            store = RowStore.load(stem)
+            log(f"[data] {path}: {len(store)} rows from cache {stem}.npz")
+            return store
+    ids, kinds, lens, meta = [], [], [], []
+    count = Counter()
+
+    def flush(batch):
+        texts = [t for r in batch for t, _ in _segments(r)]
+        toks, k = tokenize_batch(texts), 0
+        for r in batch:
+            segs = _segments(r)
+            row_ids, row_kinds = kinds_from_segments(segs, toks[k:k + len(segs)], think_end)
+            k += len(segs)
+            if len(row_ids) > max_len:
+                count["skipped"] += 1
                 continue
             beh = r.get("behaviour")
             if beh is None:
-                beh = infer_behaviour(r["segments"]) if "segments" in r else "call"
-                inferred += 1
+                beh = infer_behaviour(segs)
+                count["inferred"] += 1
             if beh not in BEHAVIOURS:
                 raise ValueError(f"row {r.get('id')}: behaviour {beh!r} not in {BEHAVIOURS}")
-            x.update(id=r.get("id"), source=r.get("source", "unknown"), behaviour=beh)
-            rows.append(x)
-    log(f"[data] {path}: {len(rows)} rows, {skipped} longer than {max_len} tokens skipped, "
-        f"behaviour inferred for {inferred}")
-    return rows
+            ids.append(np.asarray(row_ids, dtype=np.int32))
+            kinds.append(np.asarray(row_kinds, dtype=np.int8))
+            lens.append(len(row_ids))
+            meta.append({"id": r.get("id"), "source": r.get("source", "unknown"), "behaviour": beh})
+
+    batch = []
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            if line.strip():
+                batch.append(json.loads(line))
+                if len(batch) == chunk:
+                    flush(batch)
+                    batch = []
+    if batch:
+        flush(batch)
+    store = RowStore(np.concatenate(ids) if ids else [], np.concatenate(kinds) if kinds else [],
+                     np.concatenate([[0], np.cumsum(lens)]), meta)
+    log(f"[data] {path}: {len(store)} rows, {count['skipped']} longer than {max_len} tokens skipped, "
+        f"behaviour inferred for {count['inferred']}")
+    if stem is not None:
+        stem.parent.mkdir(parents=True, exist_ok=True)
+        store.save(stem)
+        log(f"[data] cached -> {stem}.npz")
+    return store
 
 
 def file_sha256(path) -> str:
@@ -172,6 +268,7 @@ def file_sha256(path) -> str:
 
 def row_weights(rows, behaviour_target=None, source_weights=None, lo=0.4, hi=2.0):
 
+    rows = rows.meta if isinstance(rows, RowStore) else rows
     n = len(rows)
     share = Counter(r["behaviour"] for r in rows)
     out = []
@@ -194,15 +291,19 @@ def row_weights(rows, behaviour_target=None, source_weights=None, lo=0.4, hi=2.0
 
 
 class Collator:
-    def __init__(self, pad_id: int):
-        self.pad_id = pad_id
+    """Pads a batch on the right. Items are RowStore items (``input_ids`` + ``kinds``, expanded here with
+    ``action_weight``) or already expanded dicts (``input_ids``, ``labels``, ``loss_weights``, ``action_mask``)."""
+
+    def __init__(self, pad_id: int, action_weight: float = 1.0):
+        self.pad_id, self.action_weight = pad_id, action_weight
 
     def __call__(self, batch):
         import torch
+        batch = [expand(b["input_ids"], b["kinds"], self.action_weight) if "kinds" in b else b for b in batch]
         n = max(len(b["input_ids"]) for b in batch)
 
         def pad(key, value):
-            return torch.tensor([b[key] + [value] * (n - len(b[key])) for b in batch])
+            return torch.tensor([list(b[key]) + [value] * (n - len(b[key])) for b in batch])
         return {"input_ids": pad("input_ids", self.pad_id), "labels": pad("labels", -100),
                 "attention_mask": torch.tensor([[1] * len(b["input_ids"]) + [0] * (n - len(b["input_ids"])) for b in batch]),
                 "loss_weights": pad("loss_weights", 0.0).float(), "action_mask": pad("action_mask", 0)}

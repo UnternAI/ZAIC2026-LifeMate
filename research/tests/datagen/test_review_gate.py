@@ -38,3 +38,10 @@ def test_review_failures_go_back_to_the_stage_that_can_fix_them(monkeypatch):
     stage, rule = feedback.route(_row(["unneeded_call", "unrealistic_request"]))
     assert stage == "flows" and rule == "review:unneeded_call,unrealistic_request"
     assert feedback.route(_row(["unfulfilled_or_wrong_stop"]))[0] == "flows"
+
+
+def test_an_optional_free_text_argument_only_the_solver_sent_is_the_flows_to_decide(monkeypatch):
+    monkeypatch.setattr(feedback, "decided", lambda row: True)
+    monkeypatch.setattr(feedback, "pair_only", lambda row: False)
+    unit = _unit("text", [("EXTRA_WRITE_ARGS", "extra_fuzzy_args:fixit.book_visit:job_name")], rule="outcome_mismatch_undecidable")
+    assert feedback.route(unit) == ("flows", "optional_free_text:extra_fuzzy_args:fixit.book_visit:job_name")

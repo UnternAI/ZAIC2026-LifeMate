@@ -11,6 +11,7 @@ from modules.datagen.checks.episode import GateCtx
 from modules.datagen.checks.episode import TurnCtx
 from modules.datagen.checks.episode import unknown
 import modules.datagen.checks.episode.calc as calc
+import modules.datagen.checks.episode.asr as asr
 import modules.datagen.checks.episode.construct as construct
 import modules.datagen.checks.episode.episode as episode
 import modules.datagen.checks.episode.neardup as neardup
@@ -80,6 +81,7 @@ REQUIRED: dict[tuple[CaseKind, Behaviour], tuple[str, ...]] = {
 }
 
 GATES: dict[str, EpisodeGate] = {
+    asr.NAME: asr.read_recovery_gate,
     "RC2_QUALITY": rc2.rollout_quality,
     "SERVED_MODEL": episode.served_model_gate,
     "FINISH": episode.finish_gate,
@@ -131,6 +133,7 @@ ASK_WRITES = (
 
 
 CONDITIONAL: dict[str, tuple[tuple[str, ...], Callable[[Any, Any, GateCtx], bool]]] = {
+    asr.NAME: (BEHAVIOURS, asr.applicable),
     reference.NAME: (("act", "ask"), reference.applicable),
     "CALC": (BEHAVIOURS, calc.applicable),
     "XREF_VISIBLE": (("act", "read_only"), episode.xref_applicable),

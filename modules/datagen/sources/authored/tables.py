@@ -6,7 +6,10 @@ from dataclasses import dataclass
 from typing import Literal
 
 from modules.datagen.sources.authored.flows import FLOWS
+from modules.datagen.sources.authored.flows import session_shapes
+from modules.datagen.sources.authored.pack import TOPUP_FIRST_INDEX
 from modules.datagen.sources.authored.pack import WAVE_WORLDS
+from modules.datagen.sources.authored.pack import WORLDS
 from modules.datagen.sources.authored.pack import AuthoredPack
 from modules.datagen.sources.authored.pack import PackIssue
 from modules.datagen.sources.authored.pack import slot_key
@@ -26,6 +29,11 @@ class SlotPlan:
     style: Literal["spoken", "written"] = "spoken"
     rules: tuple[str, ...] = ()
 
+
+    alt_flows: tuple[str, ...] = ()
+    alt_history: tuple[str, ...] = ()
+    words: tuple[int, int] | None = None
+
     @property
     def key(self) -> str:
         return slot_key(self.world, self.index)
@@ -35,25 +43,40 @@ class SlotPlan:
 
         return self.world in WAVE_WORLDS
 
+    @property
+    def topup(self) -> bool:
 
-def _rows(world: int, rows: str) -> tuple[SlotPlan, ...]:
+        return self.world in WORLDS and self.index >= TOPUP_FIRST_INDEX
+
+
+def _rows(world: int, rows: str, start: int = 0) -> tuple[SlotPlan, ...]:
 
     out = []
-    for index, row in enumerate(r.split() for r in rows.split("|")):
+    for index, row in enumerate((r.split() for r in rows.split("|")), start):
         flow, reads, writes, history, *rest = row
+        flow, *alt_flows = flow.split("/")
+        history, *alt_history = history.split("/")
+        words = next((tuple(int(n) for n in x[1:].split("-")) for x in rest if x.startswith("~")), None)
         style = "written" if "written" in rest else "spoken"
         rules = tuple(r for x in rest if x.startswith("!") for r in x[1:].split("+"))
-        phen = tuple(p for x in rest if x != "written" and not x.startswith("!") for p in x.split("+"))
-        out.append(SlotPlan(world, index, flow, history, int(reads), int(writes), phen, style, rules))
+        phen = tuple(p for x in rest if x != "written" and x[0] not in "!~" for p in x.split("+"))
+        out.append(
+            SlotPlan(world, index, flow, history, int(reads), int(writes), phen, style, rules, tuple(alt_flows), tuple(alt_history), words)
+        )
     return tuple(out)
 
 
 ALL_TABLES: dict[str, tuple[SlotPlan, ...]] = {**SLOT_TABLES, **WAVE_TABLES}
 
 
-def slot_plans(table: str, wave: str | None = None) -> tuple[SlotPlan, ...]:
+def slot_plans(table: str, wave: str | None = None, topup: str | None = None) -> tuple[SlotPlan, ...]:
 
-    return SLOT_TABLES[table] + (WAVE_TABLES[wave] if wave else ())
+    return SLOT_TABLES[table] + (WAVE_TABLES[wave] if wave else ()) + (TOPUP_TABLES[topup] if topup else ())
+
+
+def derived_pairs(wave: str | None = None, topup: str | None = None) -> dict[str, str]:
+
+    return {**WAVE_DERIVED_PAIRS.get(wave or "", {}), **TOPUP_DERIVED_PAIRS.get(topup or "", {})}
 
 
 def summarize(tables: Sequence[str]) -> dict:
@@ -119,6 +142,6 @@ def target_gaps(summary: dict) -> list[str]:
     return out
 
 
-def plan_for(table: str, key: str, wave: str | None = None) -> SlotPlan | None:
+def plan_for(table: str, key: str, wave: str | None = None, topup: str | None = None) -> SlotPlan | None:
 
-    return next((s for s in slot_plans(table, wave) if s.key == key), None)
+    return next((s for s in slot_plans(table, wave, topup) if s.key == key), None)

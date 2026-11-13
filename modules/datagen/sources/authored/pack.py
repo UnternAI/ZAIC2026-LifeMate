@@ -39,7 +39,9 @@ TwinRole = Literal["v", "t"]
 WORLDS = (0, 1)
 WAVE_WORLDS = (2, 3)
 MANIFEST = "manifest.json"
-SLOT_RE = re.compile(r"^w([0-3])\.b(\d)$")
+
+SLOT_RE = re.compile(r"^w([0-3])\.b(1\d|\d)$")
+TOPUP_FIRST_INDEX = 8
 _FAMILY_ID = r"^[a-z][a-z0-9_]{2,40}$"
 
 
@@ -75,6 +77,10 @@ class FamilyDoc(Contract):
     wave: SkipJsonSchema[Literal["W1", "W2"] | None] = None
     wave_skip: SkipJsonSchema[tuple[str, ...]] = ()
 
+
+    topup: SkipJsonSchema[str | None] = None
+    topup_skip: SkipJsonSchema[tuple[str, ...]] = ()
+
     @model_validator(mode="after")
     def _wave_fields(self) -> FamilyDoc:
         if self.wave_skip and self.wave is None:
@@ -84,6 +90,20 @@ class FamilyDoc(Contract):
             raise ValueError(f"wave_skip holds distinct slot keys of the worlds {WAVE_WORLDS}: {bad or self.wave_skip}")
         return self
 
+    @model_validator(mode="after")
+    def _topup_fields(self) -> FamilyDoc:
+        if self.topup is not None:
+            from modules.datagen.sources.authored.tables import TOPUP_TABLES
+
+            if self.topup not in TOPUP_TABLES:
+                raise ValueError(f"topup {self.topup!r} is not a top-up table; one of {sorted(TOPUP_TABLES)}")
+        if self.topup_skip and self.topup is None:
+            raise ValueError("topup_skip needs a topup")
+        bad = [k for k in self.topup_skip if not is_topup_key(k)]
+        if bad or len(set(self.topup_skip)) != len(self.topup_skip):
+            raise ValueError(f"topup_skip holds distinct top-up slot keys (w0 / w1, b{TOPUP_FIRST_INDEX} and above): {bad or self.topup_skip}")
+        return self
+
     @model_serializer(mode="wrap")
     def _dump_without_unset_wave(self, handler: SerializerFunctionWrapHandler) -> dict:
         out = handler(self)
@@ -91,6 +111,10 @@ class FamilyDoc(Contract):
             out.pop("wave", None)
         if not out.get("wave_skip"):
             out.pop("wave_skip", None)
+        if out.get("topup") is None:
+            out.pop("topup", None)
+        if not out.get("topup_skip"):
+            out.pop("topup_skip", None)
         return out
 
 
@@ -162,6 +186,12 @@ class PackManifest(Contract):
     family_id: str = Field(pattern=_FAMILY_ID)
     stage: Stage
     files: tuple[PreparedAsset, ...]
+
+
+def is_topup_key(key: str) -> bool:
+
+    m = SLOT_RE.match(key)
+    return bool(m) and int(m.group(1)) in WORLDS and int(m.group(2)) >= TOPUP_FIRST_INDEX
 
 
 def parse_slot(key: str) -> tuple[int, int]:

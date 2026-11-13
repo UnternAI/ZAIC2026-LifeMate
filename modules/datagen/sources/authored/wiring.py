@@ -6,6 +6,7 @@ from typing import Callable
 from modules.datagen.sources.authored import flows as flow_lib
 from modules.datagen.sources.authored import lints
 from modules.datagen.sources.authored import tables
+from modules.datagen.sources.authored import topup
 from modules.datagen.sources.authored.pack import PackIssue
 
 if TYPE_CHECKING:
@@ -26,7 +27,7 @@ def app_lints(state: CheckState) -> list[PackIssue]:
 def _wave_plan(pack, key: str):
 
     plan = _slot_plan(pack, key)
-    return plan if isinstance(plan, tables.SlotPlan) and plan.wave else None
+    return plan if isinstance(plan, tables.SlotPlan) and (plan.wave or plan.topup) else None
 
 
 def _session_results(res) -> list | None:
@@ -48,14 +49,16 @@ def _asked(res) -> tuple[str, str] | None:
 
 def _paired_asked(state: CheckState, key: str) -> tuple[str, str] | None:
 
-    paired = tables.WAVE_DERIVED_PAIRS["W2"].get(key)
+    family = getattr(getattr(state, "pack", None), "family", None)
+    topup = tables.TOPUP_DERIVED_PAIRS.get(getattr(family, "topup", None) or "", {})
+    paired = tables.WAVE_DERIVED_PAIRS["W2"].get(key) or topup.get(key)
     return _asked(state.slots.get(paired)) if paired else None
 
 
 def _slot_plan(pack, key: str):
 
     try:
-        return tables.plan_for(pack.family.table, key, pack.family.wave)
+        return tables.plan_for(pack.family.table, key, pack.family.wave, getattr(pack.family, "topup", None))
     except (KeyError, ValueError, AttributeError):
         return key
 

@@ -3,13 +3,13 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import re
 import sys
 from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from training_code.sft_core import file_sha256 as sha256
+from training_code.sft_core import lineage, read_ids
 
 
 def read(path: Path):
@@ -22,33 +22,6 @@ def read(path: Path):
                     sys.exit(f"{path}:{n}: a row needs 'id' and 'segments'")
                 rows.append(r)
     return rows
-
-
-SESSION = re.compile(r"^((?:train|public|holdout)_\d+)")
-
-
-def lineage(row) -> set:
-    out = {str(row["id"])}
-    for v in (row.get("id"), row.get("key"), row.get("source_id"), row.get("session")):
-        m = SESSION.match(str(v or ""))
-        if m:
-            out.add(m.group(1))
-    return out
-
-
-def read_ids(path: Path) -> set:
-
-    ids = set()
-    with open(path, encoding="utf-8") as f:
-        for line in f:
-            t = line.strip()
-            if not t or t.startswith("#"):
-                continue
-            if t.startswith("{"):
-                ids |= lineage(json.loads(t))
-            else:
-                ids.add(t)
-    return ids
 
 
 def mix_of(rows):

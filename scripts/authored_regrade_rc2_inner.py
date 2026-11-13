@@ -9,6 +9,8 @@ from pathlib import Path
 import modules.datagen.checks.teacher as TE
 import modules.datagen.checks.thinking.step as S
 import modules.datagen.checks.thinking.temporal as T
+from modules.agent.v75.spoken import to_spoken
+from modules.datagen.checks.thinking.closing import closing_key
 
 MSG = re.compile(r"<\|im_start\|>(system|user|assistant)\n(.*?)(?:<\|im_end\|>|\Z)", re.S)
 CALL = re.compile(r"<function=([^>]+)>(.*?)</function>", re.S)
@@ -16,6 +18,14 @@ PARAM = re.compile(r"<parameter=([^>]+)>\n?(.*?)\n?</parameter>", re.S)
 RESP = re.compile(r"<tool_response>\n?(.*?)\n?</tool_response>", re.S)
 TOOLS = re.compile(r"<tools>\n(.*?)\n</tools>", re.S)
 THINK_END = "</think>"
+PREAMBLE_END = "</IMPORTANT>\n\n"
+
+
+def system_text(content: str) -> str:
+
+    if content.startswith("# Tools") and PREAMBLE_END in content:
+        return content.split(PREAMBLE_END, 1)[1]
+    return content
 
 
 def parse_calls(action: str) -> list[dict]:
@@ -42,7 +52,7 @@ def closing_hints() -> tuple[str, ...]:
     return ()
 
 
-def grade(row: dict, hints: tuple[str, ...]) -> dict:
+def grade(row: dict, hints: tuple[str, ...], texts: list[str] | None = None) -> dict:
     prompt, target = row["segments"][0][0], row["segments"][-1][0]
     reasoning, action = target.split(THINK_END, 1)
     action = action.replace("<|im_end|>", "").strip()
@@ -50,6 +60,8 @@ def grade(row: dict, hints: tuple[str, ...]) -> dict:
     system = msgs[0]["content"] if msgs and msgs[0]["role"] == "system" else ""
     found = TOOLS.search(system)
     tools = [json.loads(x) for x in found.group(1).splitlines() if x.strip()] if found else []
+    if msgs and msgs[0]["role"] == "system":
+        msgs[0]["content"] = system_text(system)
     specs = {t["function"]["name"]: t["function"] for t in tools}
     visible = "\n".join(m["content"] for m in msgs) + json.dumps(tools, ensure_ascii=False)
     users = [(i, m["content"]) for i, m in enumerate(msgs) if m["role"] == "user"]
@@ -64,9 +76,12 @@ def grade(row: dict, hints: tuple[str, ...]) -> dict:
         {"id": f"c{i}", "type": "function", "function": {"name": c["name"], "arguments": json.dumps(c["arguments"], ensure_ascii=False)}}
         for i, c in enumerate(calls)
     ]
+
+    hidden = S.leak_words(" ".join([*texts, *(to_spoken(t) for t in texts)]), "\n".join(m["content"] for m in msgs)) if texts else None
     sel = S.select_step(
         kind=kind, gold=gold, later_gold=None, specs=specs, visible=visible, reasoning=reasoning, calls=native,
         user_text=user_text, language_policy="english", last_user=last_user, results_after_user=results, hints=hints,
+        hidden_words=hidden,
     )
     reasons = list(sel.reasons)
     if TE.protocol_terms(reasoning, visible):
@@ -82,9 +97,15 @@ def grade(row: dict, hints: tuple[str, ...]) -> dict:
         reasons.append("closing_template")
     if kind in ("stop", "no_call") and not action:
         reasons.append("no_answer_text")
-    if native and T.check_teacher_response(visible, reasoning, native).status.value == "fail":
+    ext = T.uses_ext_resolver(visible) if hasattr(T, "uses_ext_resolver") else None
+    temporal = T.check_teacher_response(visible, reasoning, native) if native else None
+    if temporal is not None and temporal.status.value == "fail":
         reasons.append("temporal_fail")
-    return {"key": row.get("key") or row["id"], "kind": kind, "passed": not reasons, "reasons": reasons,
+    used = sorted({w.lower() for w in S.WORD_RE.findall(reasoning)} & set(hidden or ())) if "asr_leak" in reasons else []
+    return {"key": row.get("key") or row["id"], "kind": kind, "passed": not reasons, "reasons": reasons, "ext_resolver": ext,
+            "closing": closing_key(reasoning), "hidden_words_used": used, "hidden_words_checked": hidden is not None,
+            "temporal": temporal.status.value if temporal is not None else "n/a", "temporal_observed": (temporal.observed if temporal is not None else "")[:300],
+            "time_steps": len(T.IR_RE.findall(reasoning)) if hasattr(T, "IR_RE") else None,
             "thinking_chars": len(reasoning.strip()), "example": reasoning.strip()[:300].replace("\n", " ") if reasons else ""}
 
 
@@ -98,11 +119,17 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--rows", required=True, type=Path)
     ap.add_argument("--prompt-file", action="append", default=[], type=Path)
+    ap.add_argument("--reference", type=Path, help="json {row key: [clean transcript of the request, of each earlier user turn]}")
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--summary", required=True, type=Path)
     args = ap.parse_args()
     hints = tuple(p.read_text(encoding="utf-8") for p in args.prompt_file) + closing_hints()
-    verdicts = [grade(json.loads(line), hints) for line in args.rows.read_text(encoding="utf-8").splitlines() if line.strip()]
+    reference = json.loads(args.reference.read_text(encoding="utf-8")) if args.reference else {}
+    verdicts = []
+    for line in args.rows.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            row = json.loads(line)
+            verdicts.append(grade(row, hints, reference.get(row.get("key") or row["id"])))
     total, passed, reasons = Counter(), Counter(), Counter()
     by_kind: dict[str, Counter] = {}
     examples: dict[str, list[str]] = {}
@@ -125,10 +152,16 @@ def main() -> int:
         "by_kind": {k: {"passed": passed[k], "rows": total[k]} for k in sorted(total)},
         "reasons": dict(reasons.most_common()),
         "reasons_by_kind": {k: dict(v) for k, v in by_kind.items()},
+        "resolver": {"rows_graded_with_the_asr_aod_resolver": sum(1 for v in verdicts if v["ext_resolver"]), "rows": len(verdicts)},
+        "hidden_words": {"rows_checked": sum(1 for v in verdicts if v["hidden_words_checked"]),
+                         "used": [{"key": v["key"], "words": v["hidden_words_used"]} for v in verdicts if v["hidden_words_used"]][:60]},
+        "time_check": dict(Counter(v["temporal"] for v in verdicts)),
+        "time_derivations": {"rows_with_one": sum(1 for v in verdicts if v["time_steps"]), "derivations": sum(v["time_steps"] or 0 for v in verdicts)},
+        "time_check_not_passed": [{"key": v["key"], "status": v["temporal"], "observed": v["temporal_observed"]} for v in verdicts if v["temporal"] not in ("pass", "n/a")][:40],
         "examples": examples,
         "thinking_chars": {k: quantiles([v["thinking_chars"] for v in verdicts if v["kind"] == k]) for k in sorted(total)},
     }
-    args.out.write_text("".join(json.dumps({k: v[k] for k in ("key", "kind", "passed", "reasons")}, ensure_ascii=False) + "\n" for v in verdicts), encoding="utf-8")
+    args.out.write_text("".join(json.dumps({k: v[k] for k in ("key", "kind", "passed", "reasons", "closing")}, ensure_ascii=False) + "\n" for v in verdicts), encoding="utf-8")
     args.summary.write_text(json.dumps(summary, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     print(json.dumps({k: summary[k] for k in ("rows", "passed", "failed", "by_kind", "reasons")}, ensure_ascii=False))
     return 0

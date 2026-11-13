@@ -10,6 +10,8 @@ from collections import Counter
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from authored_regrade_rc2 import canonical_row
 
 
 def read(path: Path) -> list[dict]:

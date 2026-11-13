@@ -52,6 +52,58 @@ def runs(text: str, n: int = RUN) -> set[tuple[str, ...]]:
     return {tuple(words[i : i + n]) for i in range(len(words) - n + 1)}
 
 
+def state_names(env_dir: Path) -> tuple[set[str], set[str]]:
+
+    keys: set[str] = set()
+    values: set[str] = set()
+
+    def walk(node) -> None:
+        if isinstance(node, dict):
+            for k, v in node.items():
+                keys.add(str(k))
+                walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v)
+        elif isinstance(node, str) and len(node.split()) >= 3:
+            values.add(" ".join(node.casefold().split()))
+
+    for path in sorted(env_dir.glob("*/state.json")):
+        try:
+            state = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError:
+            continue
+        for app, data in state.items():
+            if app != "_meta":
+                walk(data)
+    return keys, values
+
+
+def pack_fields(version: Path) -> tuple[set[str], set[str]]:
+
+    names: set[str] = set()
+    values: set[str] = set()
+    for path in sorted((version / "apps").glob("*.json")):
+        app = json.loads(path.read_text(encoding="utf-8"))
+        for coll in app.get("collections") or ():
+            names.add(str(coll.get("name")))
+            names |= {str(f.get("name")) for f in coll.get("fields") or ()}
+
+    def walk(node) -> None:
+        if isinstance(node, dict):
+            for v in node.values():
+                walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v)
+        elif isinstance(node, str) and len(node.split()) >= 3:
+            values.add(" ".join(node.casefold().split()))
+
+    for path in sorted((version / "worlds").glob("*.json")):
+        walk((json.loads(path.read_text(encoding="utf-8")) or {}).get("entities"))
+    return names, values
+
+
 def latest_versions(root: Path) -> dict[str, Path]:
     out = {}
     for fam in sorted(p for p in (root / "packs").iterdir() if p.is_dir()):

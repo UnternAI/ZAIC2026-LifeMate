@@ -6,7 +6,7 @@ from pathlib import Path
 from modules.agent.react import ReactAgent, SpeechText
 from modules.agent.react.speech import user_audio_paths
 
-from .contract import V9Config, V75Contract, decoder
+from .contract import V9Config, AgentContract, decoder
 from .env import get_env
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -29,7 +29,7 @@ def profile_mismatches(cfg: V9Config) -> list[str]:
 
 
 class V9Agent(ReactAgent):
-    """Scored v7.5 agent (CLI and notebook default). Live ASR and local weights unless injected."""
+    """Scored agent used by the packaged CLI and notebook. Live ASR and local weights unless injected."""
 
     def __init__(self, cfg: V9Config | None = None, llm=None, transcriber=None):
         super().__init__(cfg or V9Config.from_env(), llm=llm, speech=transcriber)
@@ -44,14 +44,14 @@ class V9Agent(ReactAgent):
         self.speech = value
 
     def make_contract(self, catalog):
-        return V75Contract(catalog, self.cfg)
+        return AgentContract(catalog, self.cfg)
 
     def make_executor(self, contract):
         from modules.agent.react import ToolExecutor
-        from .execution import V75ExecutionPolicy
+        from .execution import ToolExecutionPolicy
 
         return ToolExecutor(self.catalog, self.cfg, contract.internal_tools(),
-                            policy=V75ExecutionPolicy(self.catalog, self.cfg))
+                            policy=ToolExecutionPolicy(self.catalog, self.cfg))
 
 
     def start(self, item: dict, env, texts: dict[str, str]):
@@ -59,7 +59,7 @@ class V9Agent(ReactAgent):
             _FORMAT_WARNED.append(self.cfg.rules)
             for why in [speech_format_mismatch(self.cfg.rules, texts[item["audio"]])] + profile_mismatches(self.cfg):
                 if why:
-                    print(f"[v75] WARNING: {why}", file=sys.stderr, flush=True)
+                    print(f"[agent] WARNING: {why}", file=sys.stderr, flush=True)
         return self.loop.start(item, env, texts)
 
     def messages(self, ep, level: int = 0) -> tuple[list[dict], list[dict]]:

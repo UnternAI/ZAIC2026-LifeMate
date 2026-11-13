@@ -1,0 +1,58 @@
+import importlib
+import os
+from pathlib import Path
+
+from .react.speech import SuppliedThenProvider, public_input, supplied_speech
+from .v9.agent import DEFAULT_MODEL, V9Agent
+
+OFFLINE_FLAGS = ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE", "HF_DATASETS_OFFLINE")
+
+
+class ProviderAgent(V9Agent):
+    require_speech_block = True
+
+    def setup(self, split):
+        for name in OFFLINE_FLAGS:
+            os.environ[name] = "1"
+        super().setup(split)
+
+    @property
+    def asr(self):
+        return self.speech.provider if isinstance(self.speech, SuppliedThenProvider) else None
+
+    @asr.setter
+    def asr(self, provider):
+        self.speech = SuppliedThenProvider(provider, rule_safety=self.cfg.asr_rule_safety)
+
+    @property
+    def asr_rule_safety(self) -> bool:
+        return self.cfg.asr_rule_safety
+
+    @asr_rule_safety.setter
+    def asr_rule_safety(self, value: bool):
+        self.cfg.asr_rule_safety = bool(value)
+        if isinstance(self.speech, SuppliedThenProvider):
+            self.speech.rule_safety = bool(value)
+
+    def build_backend(self):
+
+        from .v9.backend import LocalBackend
+
+        model = Path(os.environ.get("LLM_MODEL") or DEFAULT_MODEL)
+        return LocalBackend(model, gpu_memory_utilization=float(os.environ.get("LLM_GPU_MEM", "0.72")))
+
+    def build_speech(self, split):
+        provider = None
+        spec = os.environ.get("ASR_PROVIDER")
+        if spec:
+            mod, name = spec.split(":")
+            provider_type = getattr(importlib.import_module(mod), name)
+            provider = provider_type(rule_safety=True) if self.cfg.asr_rule_safety else provider_type()
+            provider.setup(split)
+        return SuppliedThenProvider(provider, rule_safety=self.cfg.asr_rule_safety)
+
+    def speech_input(self, sample):
+        return sample
+
+
+TriV75Agent = ProviderAgent

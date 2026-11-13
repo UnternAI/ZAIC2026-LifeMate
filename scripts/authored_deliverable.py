@@ -27,5 +27,11 @@ def _jsonl(path: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
+def _reply(row: dict) -> str:
+
+    last = str(((row.get("segments") or [[""]])[-1] or [""])[0])
+    return last.rsplit("</think>", 1)[-1].replace("<|im_end|>", "").strip()
+
+
 if __name__ == "__main__":
     raise SystemExit(main(sys.argv))

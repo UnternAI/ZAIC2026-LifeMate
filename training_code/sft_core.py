@@ -60,7 +60,8 @@ DEFAULTS = {
 LIST_OR_DICT = {"behaviour_target", "source_weights", "loss_weights"}
 LOSS_MODES = ("token_pool", "per_part")
 
-PART_WEIGHTS = {"think": 0.35, "decide": 0.15, "name": 0.15, "args": 0.30, "cont": 0.10, "syntax": 0.05, "reply": 0.10}
+PART_WEIGHTS = {"think": 0.35, "decide": 0.15, "name": 0.15, "args": 0.30, "cont": 0.10, "end": 0.05, "syntax": 0.05,
+                "reply": 0.10}
 
 
 def parse_mapping(text):
@@ -126,12 +127,13 @@ def infer_behaviour(segments) -> str:
     return "stop" if "<tool_call>" in tail else "no_call"
 
 
-K_PROMPT, K_THINK, K_DECIDE, K_NAME, K_KEY, K_VALUE, K_CONT, K_SYNTAX, K_REPLY = range(9)
+K_PROMPT, K_THINK, K_DECIDE, K_NAME, K_KEY, K_VALUE, K_CONT, K_SYNTAX, K_REPLY, K_END = range(10)
 KIND_NAMES = {K_THINK: "think", K_DECIDE: "decide", K_NAME: "name", K_KEY: "key", K_VALUE: "value", K_CONT: "cont",
-              K_SYNTAX: "syntax", K_REPLY: "reply"}
+              K_SYNTAX: "syntax", K_REPLY: "reply", K_END: "end"}
 
-_PRIORITY = {K_DECIDE: 8, K_NAME: 7, K_VALUE: 6, K_KEY: 5, K_CONT: 4, K_REPLY: 3, K_THINK: 2, K_SYNTAX: 1, K_PROMPT: 0}
-FORMAT_VERSION = 2
+_PRIORITY = {K_DECIDE: 9, K_NAME: 8, K_VALUE: 7, K_KEY: 6, K_CONT: 5, K_END: 4, K_REPLY: 3, K_THINK: 2, K_SYNTAX: 1,
+             K_PROMPT: 0}
+FORMAT_VERSION = 3
 THINK_END, IM_END, TOOL_OPEN, FUNC_CLOSE = "</think>", "<|im_end|>", "<tool_call>", "</function>"
 _CALL = re.compile(r"<tool_call>\s*<function=([^>\n]+)>(.*?)</function>\s*</tool_call>", re.S)
 _PARAM = re.compile(r"<parameter=([^>\n]+)>\n?(.*?)\n?</parameter>", re.S)
@@ -156,6 +158,7 @@ def tag_chars(text: str, arg_base: int = 0):
         mark(0, start, K_THINK)
     end = text.rfind(IM_END)
     end = end if end >= start and not text[end + len(IM_END):].strip() else n
+    mark(end, min(n, end + len(IM_END)), K_END)
     i = start
     while i < end and text[i].isspace():
         i += 1
@@ -406,8 +409,8 @@ def weighted_loss(logits, labels, weights, num_items_in_batch=None):
     return (nll * w).sum() / denom
 
 
-_SIMPLE_PARTS = (("think", K_THINK), ("decide", K_DECIDE), ("name", K_NAME), ("cont", K_CONT), ("syntax", K_SYNTAX),
-                 ("reply", K_REPLY))
+_SIMPLE_PARTS = (("think", K_THINK), ("decide", K_DECIDE), ("name", K_NAME), ("cont", K_CONT), ("end", K_END),
+                 ("syntax", K_SYNTAX), ("reply", K_REPLY))
 
 
 def row_parts(nll, kinds, args, mean_args: float, key_weight: float = 0.3, max_arg_factor: float = 3.0) -> dict:

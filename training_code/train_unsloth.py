@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import sys
 from pathlib import Path
@@ -56,6 +57,14 @@ def cli() -> tuple[str | None, dict]:
     ap.add_argument("--eval-max-rows", type=int)
     ap.add_argument("--save-total-limit", type=int)
     ap.add_argument("--resume", choices=["no", "auto"])
+    ap.add_argument("--stop-after-epoch", type=int, help="stop at the end of epoch N keeping the schedule; rerun the "
+                    "same --out to continue (e.g. run epochs 1-3 now, epoch 4 later or on another account)")
+    ap.add_argument("--save-every-frac", type=float, help="also save a resume checkpoint every this fraction of an "
+                    "epoch (e.g. 0.25); epoch adapters go to epochs/epoch-K")
+    ap.add_argument("--init-adapter", help="warm start: load this LoRA adapter (same r / alpha / target), then train "
+                    "with a new optimizer and schedule, e.g. on new synthetic data")
+    ap.add_argument("--force-resume", action="store_true", default=None,
+                    help="resume even if the checkpoint fingerprint differs (data, schedule or LoRA changed)")
     ap.add_argument("--no-merge", action="store_true", default=None, help="only save LoRA, no merged 16-bit copy")
     ap.add_argument("--token-cache", help="directory for tokenized data, keyed by sha256 of the data")
     ap.add_argument("--prepare-only", action="store_true",
@@ -122,7 +131,6 @@ def main():
     import torch
     import transformers
     from transformers import Trainer, TrainerCallback, TrainingArguments
-    from transformers.trainer_utils import get_last_checkpoint
 
     world = int(os.environ.get("WORLD_SIZE", "1"))
     rank = int(os.environ.get("RANK", "0"))
@@ -146,6 +154,15 @@ def main():
         use_gradient_checkpointing="unsloth", random_state=cfg["seed"])
     lora = C.check_lora_pairs([n for n, _ in model.named_parameters()], cfg["target"])
     log(f"[lora] target {cfg['target']}: {lora}")
+
+    resume = None
+    if cfg["resume"] == "auto":
+        resume = C.last_complete_checkpoint(out / "checkpoints")
+    init = None
+    if cfg["init_adapter"] and resume:
+        log(f"[init] {resume} exists: resuming it; init_adapter is not applied again (its weights are in the checkpoint)")
+    elif cfg["init_adapter"]:
+        init = C.load_init_adapter(model, cfg["init_adapter"], C.TARGET_PRESETS[cfg["target"]], cfg["r"], cfg["alpha"], log)
 
     train, evals = load_data(cfg, tok, log)
     sampler, row_w, mix = None, None, None
@@ -173,6 +190,7 @@ def main():
     per_update = cfg["batch_size"] * cfg["grad_accum"] * world
     per_epoch = len(sampler) if sampler is not None else len(train)
     total = cfg["max_steps"] if cfg["max_steps"] > 0 else int(per_epoch / per_update * cfg["epochs"])
+    steps_per_epoch = math.ceil(per_epoch / per_update)
     by_epoch = cfg["eval_every_frac"] == "epoch"
     every = (max(1, int(total * cfg["eval_every_frac"])) if (cfg["eval_every_frac"] and evals and not by_epoch)
              else None)
@@ -208,6 +226,11 @@ def main():
     else:
         targs.update(eval_strategy="epoch" if evals else "no", save_strategy="epoch",
                      save_total_limit=cfg["save_total_limit"])
+    if cfg["save_every_frac"]:
+        save_steps = max(1, round(steps_per_epoch * cfg["save_every_frac"]))
+        targs.update(save_strategy="steps", save_steps=save_steps)
+        log(f"[run] resume checkpoint every {save_steps} steps ({cfg['save_every_frac']} epoch), keep "
+            f"{cfg['save_total_limit']}; epoch adapters -> {out / 'epochs'}")
     known = TrainingArguments.__dataclass_fields__
     dropped = sorted(k for k in targs if k not in known)
     if dropped:
@@ -217,20 +240,39 @@ def main():
         log(f"[args] {msg} -> ignored")
     args = TrainingArguments(**{k: v for k, v in targs.items() if k in known})
 
+    init_sha = (init or {}).get("sha256") or (C.adapter_sha256(cfg["init_adapter"]) if cfg["init_adapter"] else None)
+    fp = C.run_fingerprint(cfg, world=world, rows=len(train), data_sha=C.file_sha256(cfg["data"]),
+                           eval_sha=C.file_sha256(cfg["eval_data"]) if cfg["eval_data"] else None, init_sha=init_sha)
+    if resume:
+        saved_fp = Path(resume) / "run_fingerprint.json"
+        if saved_fp.is_file():
+            hard, soft = C.fingerprint_mismatch(json.loads(saved_fp.read_text(encoding="utf-8")), fp)
+            for k, (a_, b_) in soft.items():
+                log(f"[resume] note: {k} was {a_}, now {b_}")
+            if hard:
+                msg = "; ".join(f"{k}: {a_} -> {b_}" for k, (a_, b_) in hard.items())
+                if not cfg["force_resume"]:
+                    raise SystemExit(f"[resume] {resume} belongs to a different run ({msg}). Use a new --out (or "
+                                     f"--init-adapter {resume} to warm start from it), or --force-resume.")
+                log(f"[resume] FORCED despite: {msg}")
+        else:
+            log(f"[resume] {resume} has no run_fingerprint.json (saved before this check existed): make sure the data "
+                f"file, epochs, lr, rows per update and LoRA settings are the ones of that run")
+
     Trainer_ = C.make_trainer_class(Trainer)
     trainer = Trainer_(model=model, args=args, train_dataset=train, eval_dataset=evals,
                        data_collator=C.Collator(tok.pad_token_id if tok.pad_token_id is not None else tok.eos_token_id,
                                                 cfg["action_weight"]),
-                       callbacks=C.make_callbacks(TrainerCallback, out, is_main, log))
+                       callbacks=C.make_callbacks(TrainerCallback, out, is_main, log,
+                                                  stop_after_epoch=cfg["stop_after_epoch"], fingerprint=fp,
+                                                  epoch_adapters=bool(cfg["save_every_frac"])))
     mean_args = train.mean_args()
     trainer.configure_loss(cfg["loss_mode"], cfg["loss_weights"], mean_args, cfg["arg_key_weight"], cfg["max_arg_factor"])
     log(f"[loss] mode {cfg['loss_mode']}" + (f", weights {cfg['loss_weights']}, mean args per call {mean_args:.2f}"
                                                if cfg["loss_mode"] == "per_part" else f", action_weight {cfg['action_weight']}"))
     trainer.epoch_sampler, trainer.row_w = sampler, row_w
 
-    resume = None
-    if cfg["resume"] == "auto" and (out / "checkpoints").is_dir():
-        resume = get_last_checkpoint(str(out / "checkpoints"))
+    if resume:
         log(f"[run] resume from {resume}")
     stats = trainer.train(resume_from_checkpoint=resume)
     log(str(stats))
@@ -254,10 +296,15 @@ def main():
               "data_sha256": C.file_sha256(cfg["data"]),
               "eval_sha256": C.file_sha256(cfg["eval_data"]) if cfg["eval_data"] else None,
               "rows": len(train), "eval_rows": len(evals) if evals is not None else 0, "tokens": tc,
-              "total_steps": total, "world": world}
+              "total_steps": total, "world": world, "init_adapter": init, "fingerprint": fp,
+              "stopped_at": {"global_step": trainer.state.global_step, "epoch": trainer.state.epoch,
+                             "max_steps": trainer.state.max_steps}}
     (out / "train_args.json").write_text(json.dumps(record, indent=1, default=str), encoding="utf-8")
     log(f"[done] LoRA -> {best_dir}" + (f" | last -> {out / 'lora_last'}" if ((every or by_epoch) and select) else "")
         + f" | checkpoints -> {out / 'checkpoints'}")
+    if trainer.state.global_step < trainer.state.max_steps:
+        log(f"[done] stopped at step {trainer.state.global_step}/{trainer.state.max_steps} (epoch {trainer.state.epoch:.2f}):"
+            f" rerun with the same output folder to continue the same schedule")
 
 
 if __name__ == "__main__":

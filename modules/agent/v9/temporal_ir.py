@@ -189,6 +189,9 @@ def _words_to_digits(s: str) -> str:
 
 
 _PERIOD = r"(?:sáng|trưa|chiều|tối|đêm|khuya)"
+
+_DAY_WORDS = frozenset("thứ hai ba tư bốn năm sáu bảy chủ nhật này sau tới trước tuần hôm ngày mùng mồng tháng nay mai mốt "
+                       "qua kia đó lúc vào".split())
 _REL_DAY = re.compile(r"\b(?:ngày\s+)?hôm\s+trước\b|\btrước\s+hôm\b|\btrước\s+(?:đó\s+)?(?:một|1)\s+ngày\b|\b(?:ngày\s+)?hôm\s+sau\b|\bhôm\s+đó\b")
 
 
@@ -279,6 +282,12 @@ def _anchor(e: str, now: datetime, ext: bool = False) -> datetime | None:
     after = re.match(rf"\s*(?:\S+\s+)?{PER}\b", s[t.end():])
     before = re.search(rf"\b{PER}\s+{mid}(?:lúc\s+)?$", s[:t.start()])
     per = per_lead or (after.group(1) if after else before.group(1) if before else None)
+    if per is None and ext:
+
+
+        far = re.search(rf"(?<!bữa )(?<!ăn )\b{PER}\s+((?:\S+\s+){{1,6}}?)$", s[:t.start()])
+        if far and sum(w not in _DAY_WORDS and not w.isdigit() for w in far.group(2).split()) <= 1:
+            per = far.group(1)
     shift = 0
     if per in ("chiều", "tối") and h < 12:
         h += 12

@@ -43,6 +43,14 @@ def sentences(text: str) -> list[str]:
     return [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", text or "") if s.strip()]
 
 
+def names_option(note: str, value: object) -> bool:
+
+    phrase = re.sub(r"[_\-\s]+", " ", fold(value)).strip()
+    if len(phrase) < 4:
+        return False
+    return re.search(rf"(?<!\w){re.escape(phrase)}(?!\w)", fold(note)) is not None
+
+
 def contains_term(text: str, term: str) -> bool:
 
     t = norm(term)

@@ -16,6 +16,7 @@ from modules.datagen.checks.episode.calc import verified_results
 from modules.datagen.checks.episode.calc import _stated_before
 from modules.datagen.checks.episode.provenance import _text_has
 from modules.datagen.checks.episode.textutil import contains_term
+from modules.datagen.checks.episode.textutil import names_option
 from modules.datagen.checks.episode.textutil import leaves
 from modules.datagen.contracts.native import GateResult
 

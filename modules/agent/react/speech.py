@@ -23,7 +23,7 @@ def user_audio_paths(item: dict) -> list[str]:
 
 
 def supplied_speech(sample: dict) -> dict[str, str]:
-
+    """`user_speech` blocks already attached to the sample (batch ASR). Never falls back to reference text."""
     out = {}
     for turn in [*sample.get("history", []), sample]:
         if turn.get("audio") and isinstance(turn.get("user_speech"), str):
@@ -82,7 +82,7 @@ class SuppliedThenProvider:
             self.evidence = "unverified_supplied_speech"
         if set(user_audio_paths(item)) - texts.keys():
             if self.provider is None:
-                raise ValueError("Attach user_speech to every user turn, or set ASR_PROVIDER=module:Class for Hậu's ASR runtime")
+                raise ValueError("Attach user_speech to every user turn, or set ASR_PROVIDER=module:Class for live ASR")
             had_supplied = bool(texts)
             texts.update(self.provider.transcribe(item))
             if self.rule_safety and not had_supplied:

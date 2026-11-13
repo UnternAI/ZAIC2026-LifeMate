@@ -1,9 +1,9 @@
 from importlib import import_module
 
-__all__ = ["ASRPipeline", "GipConfig", "GipDecoder", "WhisperDecoder", "transcriber_for_split"]
+__all__ = ["ASRPipeline", "GipConfig", "GipDecoder", "WhisperDecoder", "transcriber_for_split", "EnsembleASRProvider"]
 
 _EXPORTS = {"ASRPipeline": ".pipeline", "transcriber_for_split": ".pipeline",
-            "GipConfig": ".gip", "GipDecoder": ".gip", "WhisperDecoder": ".whisper"}
+            "GipConfig": ".gip", "GipDecoder": ".gip", "WhisperDecoder": ".whisper", "EnsembleASRProvider": ".provider"}
 
 
 def __getattr__(name):

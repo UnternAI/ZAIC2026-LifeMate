@@ -119,7 +119,7 @@ class V75Agent(Agent):
         self._count_decoded(self.backend)
         llm = self.backend
         if self.cfg.temporal_ir:
-            llm = TemporalIR(llm, spoken=self.cfg.temporal_ir_spoken)
+            llm = TemporalIR(llm, spoken=self.cfg.temporal_ir_spoken, ext=self.cfg.temporal_ir_ext)
         if self.cfg.think_budget:
             llm = BudgetForcing(llm, self.cfg.think_budget, self.cfg.action_budget, loop=self.cfg.loop_detect)
         return llm

@@ -51,6 +51,15 @@ def closing_sentence(reasoning: str) -> str:
     return parts[-1] if parts else ""
 
 
+_REPLY_WORD = re.compile(r"\b(?:reply|respond|response|answer|finish)\b|\bkeep (?:it )?(?:short|brief)\b", re.I)
+
+
+def is_closing_template(sentence: str) -> bool:
+    if not sentence or not _REPLY_WORD.search(sentence) or len(sentence) > 120:
+        return False
+    return len(_CLOSING_FILLER.sub(" ", sentence).split()) <= 2
+
+
 def hint_talk(reasoning: str, visible: str) -> list[str]:
     low = (visible or "").lower()
     return [m.group(0) for m in HINT_TALK.finditer(reasoning or "") if m.group(0).lower() not in low]

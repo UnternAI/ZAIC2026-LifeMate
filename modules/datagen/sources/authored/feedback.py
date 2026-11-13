@@ -76,6 +76,14 @@ def _is_note(gate: str) -> bool:
     return gate in NOTE_GATES or gate.startswith("THINK_")
 
 
+def _about_notes(failure: dict) -> bool:
+
+    gate = failure["gate"]
+    if _is_note(gate) or gate == "CALC":
+        return True
+    return gate == "PROVENANCE" and str(failure.get("code") or "").startswith("uncited_value")
+
+
 def diff_kinds(
     gold_only: Sequence[dict], solver_only: Sequence[dict], catalog: dict
 ) -> list[str]:

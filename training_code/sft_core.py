@@ -59,6 +59,9 @@ DEFAULTS = {
     "exclude_groups": None, "dev_frac": None, "dev_seed": 3407,
     "eval_every_frac": None, "eval_max_rows": 400, "save_total_limit": 2, "select_by": "last",
     "resume": "no", "no_merge": False, "strict_args": True, "token_cache": None,
+
+
+    "stop_after_epoch": None, "save_every_frac": None, "init_adapter": None, "force_resume": False,
 }
 LIST_OR_DICT = {"behaviour_target", "source_weights", "loss_weights", "source_share", "source_max_share"}
 SAMPLERS = ("random", "weighted", "stratified")
@@ -115,6 +118,17 @@ def load_config(yaml_path: str | None, cli: dict) -> dict:
             raise ValueError(f"behaviour_target must sum to 1, got {s}")
     if cfg["resume"] not in ("no", "auto"):
         raise ValueError("resume must be no | auto")
+    if cfg["stop_after_epoch"] is not None:
+        cfg["stop_after_epoch"] = int(cfg["stop_after_epoch"])
+        if cfg["stop_after_epoch"] < 1:
+            raise ValueError("stop_after_epoch must be >= 1")
+    if cfg["save_every_frac"] is not None:
+        cfg["save_every_frac"] = float(cfg["save_every_frac"])
+        if not 0 < cfg["save_every_frac"] <= 1:
+            raise ValueError("save_every_frac must be in (0, 1] (a fraction of one epoch)")
+        if cfg["select_by"] != "last":
+            raise ValueError("save_every_frac needs select_by last (best-checkpoint selection saves on the eval steps)")
+    cfg["force_resume"] = str(cfg["force_resume"]).lower() in ("1", "true", "yes", "on")
     if cfg["sampler"] not in SAMPLERS:
         raise ValueError(f"sampler must be one of {SAMPLERS}")
     if cfg["sampler"] == "weighted" and not (cfg["behaviour_target"] or cfg["source_weights"]):
@@ -377,6 +391,83 @@ def build_store(path, tokenize_batch, max_len: int, cache_dir=None, cache_key: s
     return store
 
 
+FINGERPRINT_HARD = ("data_sha256", "eval_sha256", "rows", "rows_per_update", "epochs", "max_steps", "lr", "scheduler",
+                    "warmup_ratio", "optim", "weight_decay", "seed", "r", "alpha", "target", "loss_mode", "loss_weights",
+                    "sampler", "source_share", "source_max_share", "samples_per_epoch", "behaviour_target",
+                    "source_weights", "exclude_groups", "dev_frac", "dev_seed", "init_adapter_sha256", "model", "revision",
+                    "max_len")
+FINGERPRINT_SOFT = ("world", "grad_accum", "batch_size", "eval_every_frac", "save_every_frac", "save_total_limit",
+                    "stop_after_epoch", "eval_max_rows")
+
+
+def run_fingerprint(cfg: dict, *, world: int, rows: int, data_sha: str, eval_sha, init_sha) -> dict:
+    fp = {k: cfg.get(k) for k in FINGERPRINT_HARD + FINGERPRINT_SOFT if k in cfg}
+    fp.update(world=world, rows=rows, rows_per_update=cfg["batch_size"] * cfg["grad_accum"] * world,
+              data_sha256=data_sha, eval_sha256=eval_sha, init_adapter_sha256=init_sha)
+    return json.loads(json.dumps(fp, default=str))
+
+
+def fingerprint_mismatch(saved: dict, now: dict):
+    """(hard, soft): {key: (saved, now)} for keys that differ. Hard = the resumed run would not continue the same run."""
+    diff = lambda keys: {k: (saved.get(k), now.get(k)) for k in keys if saved.get(k) != now.get(k)}
+    return diff(FINGERPRINT_HARD), diff(FINGERPRINT_SOFT)
+
+
+CKPT_FILES = ("trainer_state.json", "optimizer.pt", "scheduler.pt")
+
+
+def last_complete_checkpoint(ckpt_dir):
+    """Newest checkpoint-N that was fully written (Trainer writes trainer_state.json after the model, optimizer and
+    scheduler). A run killed while saving (credit or time limit) leaves an incomplete folder: it is skipped."""
+    ckpt_dir = Path(ckpt_dir)
+    if not ckpt_dir.is_dir():
+        return None
+    cands = sorted((int(m.group(1)), p) for p in ckpt_dir.iterdir()
+                   if p.is_dir() and (m := re.fullmatch(r"checkpoint-(\d+)", p.name)))
+    for _, p in reversed(cands):
+        has_model = any((p / f).is_file() for f in ("adapter_model.safetensors", "adapter_model.bin",
+                                                     "model.safetensors", "pytorch_model.bin"))
+        if has_model and all((p / f).is_file() for f in CKPT_FILES):
+            return str(p)
+    return None
+
+
+def adapter_sha256(adapter_dir) -> str:
+    d = Path(adapter_dir)
+    f = d / "adapter_model.safetensors"
+    return file_sha256(f if f.is_file() else d / "adapter_model.bin")
+
+
+def load_init_adapter(model, adapter_dir, target_modules, r: int, alpha: int, log=print) -> dict:
+    """Warm start: copy LoRA weights of a saved adapter (e.g. checkpoint-4140) into the freshly built PEFT model. The
+    adapter must have the same rank, alpha and target modules. Optimizer and schedule start new. Returns a report."""
+    from peft import set_peft_model_state_dict
+    d = Path(adapter_dir)
+    ac = json.loads((d / "adapter_config.json").read_text(encoding="utf-8"))
+    want, got = set(target_modules), set(ac.get("target_modules") or [])
+    if ac.get("r") != r or ac.get("lora_alpha") != alpha or (got and got != want):
+        raise ValueError(f"init adapter {d} has r {ac.get('r')} alpha {ac.get('lora_alpha')} targets {sorted(got)}; "
+                         f"this run builds r {r} alpha {alpha} targets {sorted(want)}")
+    if (d / "adapter_model.safetensors").is_file():
+        from safetensors.torch import load_file
+        sd = load_file(str(d / "adapter_model.safetensors"))
+    else:
+        import torch
+        sd = torch.load(str(d / "adapter_model.bin"), map_location="cpu")
+    res = set_peft_model_state_dict(model, sd)
+    unexpected = list(getattr(res, "unexpected_keys", []) or [])
+    missing = [k for k in (getattr(res, "missing_keys", []) or []) if "lora_" in k]
+    if unexpected or missing:
+        raise ValueError(f"init adapter {d}: {len(unexpected)} unexpected keys (e.g. {unexpected[:2]}), "
+                         f"{len(missing)} LoRA weights not loaded (e.g. {missing[:2]})")
+    moved = sum(int(p.detach().abs().sum().item() > 0) for n, p in model.named_parameters() if "lora_B" in n)
+    rep = {"adapter": str(d), "tensors": len(sd), "lora_B_nonzero": moved, "sha256": adapter_sha256(d)}
+    log(f"[init] LoRA warm start from {d}: {len(sd)} tensors, {moved} lora_B matrices non-zero")
+    if moved == 0:
+        raise ValueError(f"init adapter {d}: every lora_B is zero (an untrained adapter?)")
+    return rep
+
+
 def file_sha256(path) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -622,7 +713,8 @@ def make_trainer_class(base):
     return SFTTrainer
 
 
-def make_callbacks(base_cls, out_dir: Path, is_main, log=print):
+def make_callbacks(base_cls, out_dir: Path, is_main, log=print, stop_after_epoch=None, fingerprint=None,
+                   epoch_adapters=False):
     """``base_cls`` is transformers.TrainerCallback. Line-by-line log file, a check that every LoRA family trains (non-zero
     lora_B gradient at the first optimizer step, lora_B moved at the first step with lr > 0), and a copy of the adapter at the last step (``lora_last``)."""
     out_dir = Path(out_dir)
@@ -694,4 +786,33 @@ def make_callbacks(base_cls, out_dir: Path, is_main, log=print):
             if state.global_step == state.max_steps and model is not None and is_main():
                 model.save_pretrained(str(out_dir / "lora_last"))
 
-    return [LineLog(), LoraUpdated(), SaveLast()]
+    class StopAfterEpoch(base_cls):
+        """Stop at the end of epoch N WITHOUT changing the schedule (unlike max_steps): the checkpoint saved there resumes
+        epoch N+1 of the same cosine. Used to split a run across budgets or accounts."""
+        def on_epoch_end(self, args, state, control, **kw):
+            if stop_after_epoch and state.epoch is not None and state.epoch >= stop_after_epoch - 1e-6 \
+                    and state.global_step < state.max_steps:
+                control.should_save = True
+                control.should_training_stop = True
+                log(f"[stop] end of epoch {stop_after_epoch} (step {state.global_step}/{state.max_steps}): saving and "
+                    f"stopping; rerun with the same output folder to continue")
+
+    class CheckpointNotes(base_cls):
+
+        def on_save(self, args, state, control, **kw):
+            if not is_main():
+                return
+            ck = Path(args.output_dir) / f"checkpoint-{state.global_step}"
+            if fingerprint is not None and ck.is_dir():
+                (ck / "run_fingerprint.json").write_text(json.dumps(fingerprint, indent=1), encoding="utf-8")
+            log(f"[ckpt] saved {ck} (epoch {state.epoch:.2f})")
+
+    class EpochAdapter(base_cls):
+
+        def on_epoch_end(self, args, state, control, model=None, **kw):
+            if epoch_adapters and model is not None and is_main() and state.epoch is not None:
+                d = out_dir / "epochs" / f"epoch-{round(state.epoch)}"
+                model.save_pretrained(str(d))
+                log(f"[ckpt] epoch adapter {d} (step {state.global_step})")
+
+    return [LineLog(), LoraUpdated(), SaveLast(), StopAfterEpoch(), CheckpointNotes(), EpochAdapter()]

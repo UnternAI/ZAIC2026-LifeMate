@@ -37,7 +37,21 @@ def history_lines(history: list, limit: int, results: bool = False) -> list[str]
     return out
 
 
-def digest(item: dict, limit: int, history_results: bool = False) -> str:
+def other_apps(context: dict, calls: list) -> list[str]:
+
+    used = set()
+    for call in calls:
+        name = (call.get("arguments") or {}).get("tool_name") if call.get("name") == ASK else call.get("name")
+        used.add(str(name).split(".")[0])
+    out = []
+    for app, spec in (context.get("installed_apps") or {}).items():
+        if app not in used and app != "sys":
+            tools = ", ".join(str(t).split(".", 1)[-1] for t in (spec or {}).get("tools") or ())
+            out.append(f"{app} [{short(tools, 110)}]")
+    return out
+
+
+def digest(item: dict, limit: int, history_results: bool = False, others: bool = False) -> str:
     meta = _obj(item.get("_meta") or {})
     context = _obj(item.get("context") or {})
     label = _obj(item.get("label") or {})
@@ -51,6 +65,10 @@ def digest(item: dict, limit: int, history_results: bool = False) -> str:
     if hist:
         lines += ["earlier turns:", *hist]
     lines.append(f"request: \"{item.get('audio_text')}\"")
+    if others:
+        rest = other_apps(context, calls)
+        if rest:
+            lines.append("other installed apps (not called): " + "; ".join(rest))
     lines.append("verified calls:" if calls else "verified calls: none (the assistant answered without a tool)")
     for i, call in enumerate(calls):
         if call.get("name") == ASK:
@@ -95,8 +113,11 @@ def main(argv: list[str]) -> int:
     sha = lambda text: hashlib.sha256(text.encode("utf-8")).hexdigest()
     texts, shas = {}, {}
     for it in items:
+
+
         first, full = digest(it, args.result_chars), digest(it, args.result_chars, history_results=True)
-        texts[it["id"]] = first if sha(first) in judged else full
+        new = digest(it, args.result_chars, history_results=True, others=True)
+        texts[it["id"]] = first if sha(first) in judged else full if sha(full) in judged else new
         shas[it["id"]] = sha(texts[it["id"]])
     (out / "all_cases.json").write_text(json.dumps(shas, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     total = len(items)

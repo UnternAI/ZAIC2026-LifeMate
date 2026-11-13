@@ -30,6 +30,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--force", action="store_true", help="replace an existing output folder")
     ap.add_argument("--report", action="append", default=[], metavar="NAME=FILE",
                     help="a report to keep in <out>/reports/ (e.g. trainer_check.json=<output of authored_trainer_check.py>)")
+    ap.add_argument("--limits", type=Path, action="append", default=[], help="text files, one known limit per line, printed in the README")
     ap.add_argument("--selftest", action="store_true")
     args = ap.parse_args(argv[1:])
     if args.selftest:
@@ -47,7 +48,8 @@ def main(argv: list[str]) -> int:
             raise SystemExit(f"{out} exists; pass --force to replace it")
         shutil.rmtree(out)
     attach = {n: Path(f) for n, f in (x.split("=", 1) for x in args.report)}
-    result = build([load_set(name, Path(d).resolve()) for name, d in pairs], out, attach)
+    limits = [x.strip() for f in args.limits for x in f.read_text(encoding="utf-8").splitlines() if x.strip()]
+    result = build([load_set(name, Path(d).resolve()) for name, d in pairs], out, attach, limits)
     print(json.dumps(result, ensure_ascii=False, indent=1))
     return 0 if result["ok"] else 1
 

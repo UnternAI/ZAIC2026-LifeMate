@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from modules.datagen.sources.authored.flows import FLOWS
+from modules.datagen.sources.authored.pack import WAVE_WORLDS
 from modules.datagen.sources.authored.pack import AuthoredPack
 from modules.datagen.sources.authored.pack import PackIssue
 from modules.datagen.sources.authored.pack import slot_key
@@ -23,10 +24,16 @@ class SlotPlan:
     writes: int = 0
     phenomena: tuple[str, ...] = ()
     style: Literal["spoken", "written"] = "spoken"
+    rules: tuple[str, ...] = ()
 
     @property
     def key(self) -> str:
         return slot_key(self.world, self.index)
+
+    @property
+    def wave(self) -> bool:
+
+        return self.world in WAVE_WORLDS
 
 
 def _rows(world: int, rows: str) -> tuple[SlotPlan, ...]:
@@ -35,9 +42,18 @@ def _rows(world: int, rows: str) -> tuple[SlotPlan, ...]:
     for index, row in enumerate(r.split() for r in rows.split("|")):
         flow, reads, writes, history, *rest = row
         style = "written" if "written" in rest else "spoken"
-        phen = tuple(p for x in rest if x != "written" for p in x.split("+"))
-        out.append(SlotPlan(world, index, flow, history, int(reads), int(writes), phen, style))
+        rules = tuple(r for x in rest if x.startswith("!") for r in x[1:].split("+"))
+        phen = tuple(p for x in rest if x != "written" and not x.startswith("!") for p in x.split("+"))
+        out.append(SlotPlan(world, index, flow, history, int(reads), int(writes), phen, style, rules))
     return tuple(out)
+
+
+ALL_TABLES: dict[str, tuple[SlotPlan, ...]] = {**SLOT_TABLES, **WAVE_TABLES}
+
+
+def slot_plans(table: str, wave: str | None = None) -> tuple[SlotPlan, ...]:
+
+    return SLOT_TABLES[table] + (WAVE_TABLES[wave] if wave else ())
 
 
 def summarize(tables: Sequence[str]) -> dict:
@@ -103,6 +119,6 @@ def target_gaps(summary: dict) -> list[str]:
     return out
 
 
-def plan_for(table: str, key: str) -> SlotPlan | None:
+def plan_for(table: str, key: str, wave: str | None = None) -> SlotPlan | None:
 
-    return next((s for s in SLOT_TABLES[table] if s.key == key), None)
+    return next((s for s in slot_plans(table, wave) if s.key == key), None)

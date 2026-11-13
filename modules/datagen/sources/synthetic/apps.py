@@ -431,6 +431,10 @@ class SynthApps:
 
         return ctx.asr["noise"] if "noise" in ctx.asr else None
 
+    def _speech_seed(self, ctx: RunCtx, slot: PlanRow, a: Authored, k: int) -> int:
+
+        return speech_seed(slot.seed, a.role, k)
+
 
     async def repair_case(self, slot, case, tickets, ctx, *, round_index):
         from modules.datagen.sources.synthetic.repair import repair_request

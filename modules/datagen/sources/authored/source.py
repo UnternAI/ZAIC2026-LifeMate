@@ -166,6 +166,20 @@ class AuthoredFamiliesSource(SynthApps):
         return fam.apps[ROLES.index(role)].spec.id
 
 
+    def _speech_seed(self, ctx: RunCtx, slot: PlanRow, a: Authored, k: int) -> int:
+
+        from modules.datagen.sources.synthetic.apps import speech_seed
+
+        if self.cfg.c2_authored_noise_seed_mode != "source_v1" or self.speech_choice(ctx, slot, a, k) != NOISE:
+            return super()._speech_seed(ctx, slot, a, k)
+        key = canonical_hash({
+            "namespace": "authored-noise-source-v1",
+            "source": self.identity_manifest(),
+            "source_ref": slot.source_ref,
+            "seed": self.cfg.run.seed,
+        })
+        return speech_seed(int(key[:8], 16), a.role, k)
+
     def _case(
         self,
         ctx: RunCtx,
@@ -188,7 +202,6 @@ class AuthoredFamiliesSource(SynthApps):
         from modules.datagen.sources.base import case_asr_gates
         from modules.datagen.sources.base import history_values_lost
         from modules.datagen.sources.base import with_speech
-        from modules.datagen.sources.synthetic.apps import speech_seed
 
         if case.public.utterance.block is None or self.speech_choice(ctx, slot, a, k) != NOISE:
             return case
@@ -200,7 +213,7 @@ class AuthoredFamiliesSource(SynthApps):
 
             if all(g.status != "fail" for g in gates.values()) and not history_values_lost(case.public, year, case.gold.calls):
                 break
-            public = with_speech(case.public, channel, speech_seed(slot.seed, a.role, k) + REDRAW_STEP * j)
+            public = with_speech(case.public, channel, self._speech_seed(ctx, slot, a, k) + REDRAW_STEP * j)
             case = dataclasses.replace(case, public=public)
         return case
 

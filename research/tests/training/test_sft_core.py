@@ -118,10 +118,33 @@ def _resume_args(out, **kw):
     return _args(out, **{**base, **kw})
 
 
-def _run(out, model, cbs_kw=None, resume=None, **kw):
+def _run(out, model, cbs_kw=None, resume=None, sampler="random", **kw):
+    data = _dataset(12)
     t = C.make_trainer_class(transformers.Trainer)(
-        model=model, args=_resume_args(out / "checkpoints", **kw), train_dataset=_dataset(12), data_collator=C.Collator(0),
+        model=model, args=_resume_args(out / "checkpoints", **kw), train_dataset=data, data_collator=C.Collator(0),
         callbacks=C.make_callbacks(transformers.TrainerCallback, out, lambda: True, lambda m: None, **(cbs_kw or {})))
     t.configure_loss("per_part", mean_args=1.0)
+    if sampler == "weighted":
+        t.row_w, _ = C.row_weights(data, {"call": 0.5, "stop": 0.5}, {"synthetic": 0.3})
+    elif sampler == "stratified":
+        from training_code.sft_sampler import StratifiedSampler
+        t.epoch_sampler = StratifiedSampler([{"id": r["id"], "source": r["source"], "behaviour": r["behaviour"]} for r in data],
+                                            samples_per_epoch=12, seed=5)
     t.train(resume_from_checkpoint=resume)
     return t
+
+
+def _same_weights(a, b):
+    for (n, p1), (_, p2) in zip(a.model.named_parameters(), b.model.named_parameters()):
+        assert torch.allclose(p1, p2, atol=1e-6), n
+
+
+def test_weighted_sampler_epochs_differ_and_repeat_per_epoch():
+    data = _dataset(12)
+    w, _ = C.row_weights(data, {"call": 0.5, "stop": 0.5}, {"synthetic": 0.3})
+    s = C.EpochWeightedSampler(w, 12, seed=3)
+    e0, e1 = list(s), list(s)
+    s.set_epoch(1)
+    assert e0 == e1 and list(s) != e0
+    s.set_epoch(0)
+    assert list(s) == e0

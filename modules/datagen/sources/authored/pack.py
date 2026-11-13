@@ -9,7 +9,11 @@ from pathlib import Path
 from typing import Literal
 
 from pydantic import Field
+from pydantic import SerializerFunctionWrapHandler
 from pydantic import ValidationError
+from pydantic import model_serializer
+from pydantic import model_validator
+from pydantic.json_schema import SkipJsonSchema
 
 from modules.datagen.agents.native.writers import DomainCard
 from modules.datagen.contracts.episodes.gen import AppSpecGen
@@ -33,8 +37,9 @@ Stage = Literal["apps", "flows", "scenarios", "asr"]
 TwinRole = Literal["v", "t"]
 
 WORLDS = (0, 1)
+WAVE_WORLDS = (2, 3)
 MANIFEST = "manifest.json"
-SLOT_RE = re.compile(r"^w([01])\.b(\d)$")
+SLOT_RE = re.compile(r"^w([0-3])\.b(\d)$")
 _FAMILY_ID = r"^[a-z][a-z0-9_]{2,40}$"
 
 
@@ -65,6 +70,28 @@ class FamilyDoc(Contract):
     dev_synth: bool
     apps: tuple[AppEntry, ...]
     traps: tuple[str, ...] = ()
+
+
+    wave: SkipJsonSchema[Literal["W1", "W2", "W3C"] | None] = None
+    wave_skip: SkipJsonSchema[tuple[str, ...]] = ()
+
+    @model_validator(mode="after")
+    def _wave_fields(self) -> FamilyDoc:
+        if self.wave_skip and self.wave is None:
+            raise ValueError("wave_skip needs a wave")
+        bad = [k for k in self.wave_skip if not (SLOT_RE.match(k) and int(k[1]) in WAVE_WORLDS)]
+        if bad or len(set(self.wave_skip)) != len(self.wave_skip):
+            raise ValueError(f"wave_skip holds distinct slot keys of the worlds {WAVE_WORLDS}: {bad or self.wave_skip}")
+        return self
+
+    @model_serializer(mode="wrap")
+    def _dump_without_unset_wave(self, handler: SerializerFunctionWrapHandler) -> dict:
+        out = handler(self)
+        if out.get("wave") is None:
+            out.pop("wave", None)
+        if not out.get("wave_skip"):
+            out.pop("wave_skip", None)
+        return out
 
 
 class LinkDoc(Contract):
@@ -144,6 +171,15 @@ def parse_slot(key: str) -> tuple[int, int]:
     return int(m.group(1)), int(m.group(2))
 
 
+def declared_worlds(root: Path) -> tuple[int, ...]:
+
+    try:
+        raw = json.loads((root / "family.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return WORLDS
+    return (*WORLDS, *WAVE_WORLDS) if isinstance(raw, dict) and raw.get("wave") else WORLDS
+
+
 def _sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -168,6 +204,7 @@ class AuthoredPack:
 
 
     root: Path
+    world_set: tuple[int, ...] = WORLDS
     family: FamilyDoc | None = None
     apps: dict[str, AppSpecGen] = field(default_factory=dict)
     links: tuple[LinkDoc, ...] = ()
@@ -192,7 +229,7 @@ class AuthoredPack:
         root = cls.resolve_root(path)
         if not root.is_dir():
             raise PackError(f"pack directory not found: {root}")
-        pack = cls(root=root)
+        pack = cls(root=root, world_set=declared_worlds(root))
         for rel in pack._listing():
             pack._read(rel)
         pack._structure()
@@ -250,7 +287,7 @@ class AuthoredPack:
         if (
             self.family is None
             or set(self.apps) != set(ROLES)
-            or set(self.worlds) != set(WORLDS)
+            or set(self.worlds) != set(self.world_set)
             or "links.json" not in self.digests
         ):
             return None
@@ -272,9 +309,11 @@ class AuthoredPack:
         if not select:
             return keys
         tokens = [t.strip() for t in select.split(",") if t.strip()]
+        worlds = tuple(f"w{w}" for w in self.world_set)
         for t in tokens:
-            if t not in ("w0", "w1"):
-                parse_slot(t)
+            if t not in worlds and parse_slot(t)[0] not in self.world_set:
+
+                raise PackError(f"slot {t!r} is not of the form w<0|1>.b<digit>")
         out = [k for k in keys if k in tokens or k.split(".")[0] in tokens]
         if not out:
             raise PackError(f"selector {select!r} matches no slot of the pack")

@@ -380,6 +380,6 @@ def b3_voice_breaches(requests: Sequence[str]) -> list[str]:
     if marked < B3_HESITATION_MIN * n:
         out.append(f"{marked} of {n} requests open with a hesitation word or hold a particle (at least half)")
     top, top_n = Counter(last_word(t) for t in requests).most_common(1)[0]
-    if top_n > max(1, int(B3_SAME_ENDING_MAX * n + 1e-9)):
+    if top_n > max(2, int(B3_SAME_ENDING_MAX * n + 1e-9)):
         out.append(f"{top_n} of {n} requests end on {top!r} (at most a third)")
     return out

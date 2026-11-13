@@ -115,7 +115,9 @@ class JointNoiseModel:
         n, cn = float(own.get("n", 0)), float(cls["n"])
         c = own.get("c") or [0, 0, 0, 0]
         p = [(c[i] + ALPHA * cls["c"][i] / cn) / (n + ALPHA) for i in range(4)]
-        errors = [x * scale for x in p[1:]]
+
+
+        errors = [p[1] * scale, p[2] * scale * float(self.meta.get("alt_only", 1.0)), p[3] * scale * float(self.meta.get("both_boost", 1.0))]
         total = sum(errors)
         if total > MAX_ERROR:
             errors = [x * MAX_ERROR / total for x in errors]
@@ -213,7 +215,7 @@ def _garble(word: str, rng: np.random.Generator) -> str:
             new = word[: -1 if len(word) < 6 else -2]
         else:
             cut = int(rng.integers(2, max(3, len(word) - 1)))
-            new = f"{word[:cut]} {word[cut:]}"
+            new = f"{word[:cut]} {word[cut:-1]}".strip()
         if new != word:
             return new
     return word[:-1]
@@ -247,7 +249,7 @@ def written_line(text: str, clean: Sequence[str], forms: Sequence[str], rng: np.
     from modules.datagen.sources.asr.base import to_spoken
 
     out: list[str] = []
-    i = 0
+    i, carry = 0, ""
     for chunk in text.split():
         lead, core, trail = _CHUNK.match(chunk).groups()
         spoken = to_spoken(core).split() if core else []
@@ -257,17 +259,20 @@ def written_line(text: str, clean: Sequence[str], forms: Sequence[str], rng: np.
         i += len(spoken)
         if got == spoken:
             keep = not any(c.isdigit() for c in core) or rng.random() < DIGIT_KEEP
-            out.append(chunk if keep else lead + " ".join(spoken) + trail)
+            out.append(carry + (chunk if keep else lead + " ".join(spoken) + trail))
+            carry = ""
             continue
         words = [w for f in got for w in f.split()]
         if not words:
             if trail and out and out[-1][-1:].isalnum():
                 out[-1] += trail
+            carry += lead
             continue
         body = " ".join(words)
         if core[:1].isupper():
             body = body[:1].upper() + body[1:]
-        out.append(lead + body + trail)
+        out.append(carry + lead + body + trail)
+        carry = ""
     if i != len(clean) or not out:
         return None
     line = " ".join(out)

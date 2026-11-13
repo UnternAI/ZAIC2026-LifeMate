@@ -122,7 +122,7 @@ def numbers_in_text(text: str) -> list[float]:
         if m.group(2):
             mult = _SUFFIX[m.group(2)]
             out.append(v * mult + (mult / 2 if m.group(3) else 0))
-    return out
+    return out + _year_counts(text)
 
 
 def same_number(a: float, b: float) -> bool:

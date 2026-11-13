@@ -1,3 +1,5 @@
+"""Docker entrypoint (`AGENT=modules.agent.provider:ProviderAgent`): the agent fed by attached `user_speech` blocks or
+an ASR provider (`ASR_PROVIDER=module:Class`). Same engine, contract and backend as V9Agent. Never creates a ToolEnv."""
 import importlib
 import os
 from pathlib import Path
@@ -35,7 +37,7 @@ class ProviderAgent(V9Agent):
             self.speech.rule_safety = bool(value)
 
     def build_backend(self):
-
+        """The Docker-validated in-process backend (unchanged; 0.72 leaves room for the ASR models on the GPU)."""
         from .v9.backend import LocalBackend
 
         model = Path(os.environ.get("LLM_MODEL") or REPO_ROOT / self.cfg.model_path)

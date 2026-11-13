@@ -26,7 +26,8 @@ MASKED = ("_action_only", "_response_only")
 
 
 def is_masked(row: dict) -> bool:
-    return str(row.get("group") or "").endswith(MASKED)
+    group = str(row.get("group") or "")
+    return group in ("action_only", "response_only") or group.endswith(MASKED)
 
 
 def same_step(full: dict, gold: dict, other: dict) -> bool:

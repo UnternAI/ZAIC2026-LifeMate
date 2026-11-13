@@ -32,6 +32,14 @@ from modules.datagen.agents.prompts.packs.visibility import (
 CHECKER_ID = "teacher_selection.v1"
 
 
+HINT_TALK = re.compile(
+
+
+    r"\bper the note\b|\bnote format\b|\b(?:speech|review|free-?text|language|checklist|email) note\b|\bsolution writer\b",
+    re.I,
+)
+
+
 def hint_talk(reasoning: str, visible: str) -> list[str]:
     low = (visible or "").lower()
     return [m.group(0) for m in HINT_TALK.finditer(reasoning or "") if m.group(0).lower() not in low]
@@ -145,6 +153,22 @@ def _selection_code(reason: str) -> str:
     if reason.endswith("differs from gold"):
         return "selection_argument_differs"
     return "selection_fidelity_not_written"
+
+
+def _source_tool_name_arg(projection, arguments):
+
+    try:
+        args = json.loads(arguments) if isinstance(arguments, str) else arguments
+    except (TypeError, ValueError):
+        return arguments
+    if isinstance(args, dict) and isinstance(args.get("tool_name"), str):
+        try:
+            source = projection.source_name(args["tool_name"])
+        except ValueError:
+            return arguments
+        if source != args["tool_name"]:
+            return json.dumps({**args, "tool_name": source}, ensure_ascii=False)
+    return arguments
 
 
 def validate_teacher_prompt(*, tools, messages, reference, live=False):

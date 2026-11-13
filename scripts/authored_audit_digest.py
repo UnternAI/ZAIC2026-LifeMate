@@ -6,6 +6,8 @@ import json
 import sys
 from pathlib import Path
 
+from authored_audit_chunks import audit_sha, speech_lines, tool_lines, source_binding
+
 ASK = "sys.ask_missing_info"
 
 
@@ -141,31 +143,36 @@ def main(argv: list[str]) -> int:
             if line.strip():
                 session = json.loads(line)
                 trained.setdefault(session["id"], {})[track] = session
+    catalog = json.loads((export / "sft/asr/synth_catalog.json").read_text(encoding="utf-8"))
+    tools = {t["name"]: t for app in catalog.get("apps", ()) for t in app.get("tools", ())}
     out = args.out.resolve() if args.out else export / "audit"
     out.mkdir(parents=True, exist_ok=True)
     for old in out.glob("digest_*.md"):
         old.unlink()
 
-
     judged: set[str] = set()
     if args.cache and args.cache.is_file():
         rows = [json.loads(line) for line in args.cache.read_text(encoding="utf-8").splitlines() if line.strip()]
         judged = {r["sha"] for r in rows if r.get("verdict") in ("ok", "reject")}
-    sha = lambda text: hashlib.sha256(text.encode("utf-8")).hexdigest()
     texts, shas = {}, {}
     differing = 0
     for it in items:
-
-
-        first, full = digest(it, args.result_chars), digest(it, args.result_chars, history_results=True)
-        new = digest(it, args.result_chars, history_results=True, others=True)
+        text = digest(it, args.result_chars, history_results=True, others=True)
         extra = trained_block(it, trained.get(it["id"]) or {}, args.result_chars)
         if extra:
-            texts[it["id"]] = new + "\n" + extra
+            text += "\n" + extra
             differing += 1
-        else:
-            texts[it["id"]] = first if sha(first) in judged else full if sha(full) in judged else new
-        shas[it["id"]] = sha(texts[it["id"]])
+        session = (trained.get(it["id"]) or {}).get("asr")
+        if session is None:
+            raise SystemExit(f"{it['id']}: no speech session; audit input is incomplete")
+        text += "\n" + "\n".join(tool_lines(session, tools, text) + speech_lines(session))
+
+        complete = {"case": it, "trained": trained.get(it["id"]), "tools": tools}
+        identity = hashlib.sha256(json.dumps(complete, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+        text += "\ncomplete input sha256: " + identity
+        texts[it["id"]] = text
+        shas[it["id"]] = audit_sha(text)
+    (out / "binding.json").write_text(json.dumps(source_binding(export), ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     (out / "all_cases.json").write_text(json.dumps(shas, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     total = len(items)
     items = [it for it in items if shas[it["id"]] not in judged]

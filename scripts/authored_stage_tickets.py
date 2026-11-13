@@ -45,8 +45,9 @@ def scope_of(stage: str, code: str, slot: str | None) -> list[str]:
     if stage == "apps":
         return list(APPS_SCOPE)
     if stage == "flows":
-        own = [f"flows/{name}.json"]
-        return own + list(APPS_SCOPE) if code.split(":")[0] in NEEDS_APPS else own
+
+
+        return [f"flows/{name}.json", *APPS_SCOPE]
     if stage == "scenarios":
         return [
             f"scenarios/{name}.json",

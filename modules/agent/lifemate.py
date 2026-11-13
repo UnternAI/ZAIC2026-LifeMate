@@ -21,7 +21,7 @@ class LifeMateAgent(ProviderAgent):
     """Packaged name; shared runtime by default, provider runtime only when explicitly selected."""
 
     def __init__(self, cfg: V9Config | None = None, llm=None, transcriber=None):
-        super().__init__(cfg, llm=llm, transcriber=transcriber)
+        super().__init__(cfg or V9Config.from_env(default_preset="aod2"), llm=llm, transcriber=transcriber)
         self.asr_provider = asr_provider_from_env()
         self.runtime_name = runtime_from_env()
 

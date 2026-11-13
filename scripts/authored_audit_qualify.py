@@ -4,6 +4,8 @@ import argparse
 import hashlib
 import json
 import math
+import os
+import plistlib
 import re
 import subprocess
 import sys

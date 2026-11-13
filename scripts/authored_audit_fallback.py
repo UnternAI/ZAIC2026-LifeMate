@@ -15,6 +15,7 @@ from pathlib import Path
 
 import authored_audit_chunks as chunks
 
+
 BUDGETS = {"gen2_main": 1828, "gen1_main": 1900}
 SCRIPT_SHA = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 
@@ -82,7 +83,7 @@ def histories(snapshot, set_name, spec, explicit):
         if old and Path(old["export"]).resolve() == Path(spec["export"]).resolve():
             run = candidate.parent / "runs" / set_name
             receipts = sorted(run.glob("chunk*/*.receipt.json"))
-            if receipts or candidate == snapshot:
+            if receipts or any(run.glob("chunk*.final.json")) or candidate == snapshot:
                 found.append((candidate, old, run, receipts))
     return found
 

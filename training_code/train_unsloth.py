@@ -46,7 +46,12 @@ def cli() -> tuple[str | None, dict]:
     ap.add_argument("--loss-mode", choices=list(C.LOSS_MODES),
                     help="token_pool = stock loss (optionally --action-weight); per_part = one mean per part per row")
     ap.add_argument("--loss-weights", help="per_part shares, e.g. think=0.35,decide=0.15,name=0.15,args=0.3")
-    ap.add_argument("--select-by", help="last (default checkpoint = final step) or an eval metric such as loss_action")
+    ap.add_argument("--select-by", help="last (default: the final step) or the dev metric that picks the best "
+                    "checkpoint: loss_action, loss, part_<part> (lower is better) or acc_action, acc_values, acc_name, "
+                    "acc_decide (higher is better)")
+    ap.add_argument("--dev-frac", type=float, help="without --eval-data: hold out this fraction of rows as whole "
+                    "sessions (every step and variant of an id) for dev, e.g. 0.05")
+    ap.add_argument("--dev-seed", type=int, help="seed of the session split (default 3407)")
     ap.add_argument("--eval-every-frac", type=float, help="evaluate and save every this fraction of the steps")
     ap.add_argument("--eval-max-rows", type=int)
     ap.add_argument("--save-total-limit", type=int)
@@ -76,7 +81,18 @@ def load_data(cfg, tok, log):
             raise SystemExit("exclude_groups removed every training row")
         train = train.subset(keep)
     evals = None
-    if cfg["eval_data"]:
+    if cfg["dev_frac"] and not cfg["eval_data"]:
+        tr, dv, dev_ids = C.split_dev_sessions(train.meta, float(cfg["dev_frac"]), cfg["dev_seed"])
+        evals, train = train.subset(dv), train.subset(tr)
+        log(f"[data] dev split by session: {len(dev_ids)} sessions, {len(evals)} dev rows, {len(train)} train rows "
+            f"(dev_frac {cfg['dev_frac']}, seed {cfg['dev_seed']}); dev behaviour "
+            f"{dict(sorted(Counter(m['behaviour'] for m in evals.meta).items()))}")
+        cfg["dev_ids"] = dev_ids
+        if cfg["eval_max_rows"] and len(evals) > cfg["eval_max_rows"]:
+            import random
+            evals = evals.subset(sorted(random.Random(cfg["seed"]).sample(range(len(evals)), cfg["eval_max_rows"])))
+            log(f"[data] dev subsampled to {len(evals)} rows (seed {cfg['seed']})")
+    elif cfg["eval_data"]:
         evals = C.build_store(cfg["eval_data"], batch, cfg["max_len"], cfg["token_cache"], key, log)
         if cfg["eval_max_rows"] and len(evals) > cfg["eval_max_rows"]:
             import random
@@ -170,13 +186,20 @@ def main():
         remove_unused_columns=False, dataloader_num_workers=2, train_sampling_strategy="random",
         **({"ddp_find_unused_parameters": False} if world > 1 else {}))
     select = cfg["select_by"] != "last"
+    if select and not evals:
+        raise SystemExit(f"--select-by {cfg['select_by']} needs dev rows: pass --eval-data or --dev-frac")
+    if select and not every:
+        raise SystemExit("--select-by needs --eval-every-frac (evaluate and save on the same steps)")
     if every and not select:
         targs.update(eval_strategy="steps", eval_steps=every, save_strategy="steps", save_steps=every,
                      save_total_limit=cfg["save_total_limit"])
     elif every:
         targs.update(eval_strategy="steps", eval_steps=every, save_strategy="steps", save_steps=every,
                      save_total_limit=cfg["save_total_limit"], load_best_model_at_end=True,
-                     metric_for_best_model=cfg["select_by"], greater_is_better=False)
+                     metric_for_best_model=cfg["select_by"],
+                     greater_is_better=C.select_greater_is_better(cfg["select_by"]))
+        log(f"[run] keep the checkpoint with the {'highest' if C.select_greater_is_better(cfg['select_by']) else 'lowest'}"
+            f" eval_{cfg['select_by']} -> lora_best/ (final step -> lora_last/)")
     else:
         targs.update(eval_strategy="epoch" if evals else "no", save_strategy="epoch",
                      save_total_limit=cfg["save_total_limit"])

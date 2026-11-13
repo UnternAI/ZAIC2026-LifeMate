@@ -48,6 +48,9 @@ class ProviderAgent(V9Agent):
             mod, name = spec.split(":")
             provider_type = getattr(importlib.import_module(mod), name)
             provider = provider_type(rule_safety=True) if self.cfg.asr_rule_safety else provider_type()
+
+            if self.cfg.speech_format is not None and hasattr(provider, "speech_format"):
+                provider.speech_format = self.cfg.speech_format
             provider.setup(split)
         return SuppliedThenProvider(provider, rule_safety=self.cfg.asr_rule_safety)
 

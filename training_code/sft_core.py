@@ -51,12 +51,21 @@ DEFAULTS = {
     "epochs": 2.0, "max_steps": -1, "lr": 2e-4, "scheduler": "cosine", "warmup_ratio": 0.03,
     "weight_decay": 0.01, "max_grad_norm": 1.0, "optim": "adamw_8bit",
     "batch_size": 1, "grad_accum": 8, "seed": 3407,
-    "action_weight": 1.0, "behaviour_target": None, "source_weights": None,
+    "loss_mode": "token_pool", "action_weight": 1.0, "loss_weights": None, "arg_key_weight": 0.3,
+    "max_arg_factor": 3.0, "behaviour_target": None, "source_weights": None,
     "min_row_weight": 0.4, "max_row_weight": 2.0,
-    "eval_every_frac": None, "eval_max_rows": 400, "save_total_limit": 2, "select_by": "loss_action",
+    "sampler": "random", "source_share": None, "source_max_share": None, "source_groups": None, "sampler_by_step": True,
+    "samples_per_epoch": None, "max_repeat": 2.0, "group_cap": None, "sampler_strict": False,
+    "exclude_groups": None,
+    "eval_every_frac": None, "eval_max_rows": 400, "save_total_limit": 2, "select_by": "last",
     "resume": "no", "no_merge": False, "strict_args": True, "token_cache": None,
 }
-LIST_OR_DICT = {"behaviour_target", "source_weights"}
+LIST_OR_DICT = {"behaviour_target", "source_weights", "loss_weights", "source_share", "source_max_share"}
+SAMPLERS = ("random", "weighted", "stratified")
+LOSS_MODES = ("token_pool", "per_part")
+
+PART_WEIGHTS = {"think": 0.35, "decide": 0.15, "name": 0.15, "args": 0.30, "cont": 0.10, "end": 0.05, "syntax": 0.05,
+                "reply": 0.10}
 
 
 def parse_mapping(text):
@@ -84,6 +93,8 @@ def load_config(yaml_path: str | None, cli: dict) -> dict:
     cfg.update({k: v for k, v in cli.items() if v is not None and k in DEFAULTS})
     for k in LIST_OR_DICT:
         cfg[k] = parse_mapping(cfg[k])
+    eg = cfg["exclude_groups"]
+    cfg["exclude_groups"] = sorted({x.strip() for x in (eg.split(",") if isinstance(eg, str) else eg or []) if x.strip()})
     if cfg["target"] not in TARGET_PRESETS:
         raise ValueError(f"target must be one of {sorted(TARGET_PRESETS)}")
     if cfg["behaviour_target"]:
@@ -92,11 +103,27 @@ def load_config(yaml_path: str | None, cli: dict) -> dict:
             raise ValueError(f"behaviour_target must sum to 1, got {s}")
     if cfg["resume"] not in ("no", "auto"):
         raise ValueError("resume must be no | auto")
+    if cfg["sampler"] not in SAMPLERS:
+        raise ValueError(f"sampler must be one of {SAMPLERS}")
+    if cfg["sampler"] == "weighted" and not (cfg["behaviour_target"] or cfg["source_weights"]):
+        raise ValueError("sampler weighted needs behaviour_target or source_weights")
+    if cfg["sampler"] != "stratified" and (cfg["source_share"] or cfg["source_max_share"]):
+        raise ValueError("source_share / source_max_share need sampler: stratified")
+    if cfg["loss_mode"] not in LOSS_MODES:
+        raise ValueError(f"loss_mode must be one of {LOSS_MODES}")
+    unknown = sorted(set(cfg["loss_weights"] or {}) - set(PART_WEIGHTS))
+    if unknown:
+        raise ValueError(f"unknown loss_weights {unknown}; parts are {sorted(PART_WEIGHTS)}")
+    cfg["loss_weights"] = {**PART_WEIGHTS, **(cfg["loss_weights"] or {})}
+    if cfg["loss_weights"]["think"] <= 0:
+        raise ValueError("loss_weights.think must be > 0: a zero thinking loss lets the model drift back to its native "
+                         "thinking style")
     return cfg
 
 
 BEHAVIOURS = ("call", "stop", "ask", "no_call")
 _USER = re.compile(r"<\|im_start\|>user\n(?!<tool_response>)")
+_DONE_ASSISTANT = re.compile(r"<\|im_start\|>assistant\n.*?<\|im_end\|>", re.S)
 
 
 def infer_behaviour(segments) -> str:
@@ -113,57 +140,123 @@ def infer_behaviour(segments) -> str:
     return "stop" if "<tool_call>" in tail else "no_call"
 
 
-def _find(seq, sub):
-    for i in range(len(seq) - len(sub) + 1):
-        if seq[i:i + len(sub)] == sub:
-            return i
-    return -1
+def infer_step(segments) -> int:
+    """How many assistant actions of the current user turn come before this step (0 = first step of the turn).
+    Counts the finished assistant turns after the last real user turn; the open turn being generated does not count."""
+    prompt = "".join(t for t, f in segments if not f)
+    starts = [m.start() for m in _USER.finditer(prompt)]
+    tail = prompt[starts[-1]:] if starts else prompt
+    return len(_DONE_ASSISTANT.findall(tail))
 
 
-KIND_PROMPT, KIND_THINK, KIND_ACTION = 0, 1, 2
-FORMAT_VERSION = 1
+K_PROMPT, K_THINK, K_DECIDE, K_NAME, K_KEY, K_VALUE, K_CONT, K_SYNTAX, K_REPLY, K_END = range(10)
+KIND_NAMES = {K_THINK: "think", K_DECIDE: "decide", K_NAME: "name", K_KEY: "key", K_VALUE: "value", K_CONT: "cont",
+              K_SYNTAX: "syntax", K_REPLY: "reply", K_END: "end"}
+
+_PRIORITY = {K_DECIDE: 9, K_NAME: 8, K_VALUE: 7, K_KEY: 6, K_CONT: 5, K_END: 4, K_REPLY: 3, K_THINK: 2, K_SYNTAX: 1,
+             K_PROMPT: 0}
+FORMAT_VERSION = 5
+THINK_END, IM_END, TOOL_OPEN, FUNC_CLOSE = "</think>", "<|im_end|>", "<tool_call>", "</function>"
+_CALL = re.compile(r"<tool_call>\s*<function=([^>\n]+)>(.*?)</function>\s*</tool_call>", re.S)
+_PARAM = re.compile(r"<parameter=([^>\n]+)>\n?(.*?)\n?</parameter>", re.S)
 
 
 def _segments(row):
     return row["segments"] if "segments" in row else [[row["prompt"], 0], [row["completion"], 1]]
 
 
-def kinds_from_segments(segs, seg_ids, think_end):
+def tag_chars(text: str, arg_base: int = 0):
 
-    ids, kinds = [], []
-    for (_, has_loss), t in zip(segs, seg_ids):
-        ids += t
-        if not has_loss:
-            kinds += [KIND_PROMPT] * len(t)
-            continue
-        k = _find(t, think_end)
-        cut = k + len(think_end) if k >= 0 else 0
-        kinds += [KIND_THINK] * cut + [KIND_ACTION] * (len(t) - cut)
-    return ids, kinds
+    n = len(text)
+    kinds, args = [K_SYNTAX] * n, [0] * n
+
+    def mark(lo, hi, kind, arg=0):
+        for i in range(lo, hi):
+            kinds[i], args[i] = kind, arg
+    start = 0
+    e = text.find(THINK_END)
+    if e >= 0:
+        start = e + len(THINK_END)
+        mark(0, start, K_THINK)
+    end = text.rfind(IM_END)
+    end = end if end >= start and not text[end + len(IM_END):].strip() else n
+    mark(end, min(n, end + len(IM_END)), K_END)
+    i = start
+    while i < end and text[i].isspace():
+        i += 1
+    if i >= end:
+        return kinds, args, 0, True
+    if not text.startswith(TOOL_OPEN, i):
+        mark(i, i + 1, K_DECIDE)
+        mark(i + 1, end, K_REPLY)
+        return kinds, args, 0, True
+    n_args, first, last = arg_base, True, i
+    for m in _CALL.finditer(text, i, end):
+        mark(m.start(), m.start() + len(TOOL_OPEN), K_DECIDE if first else K_CONT)
+        mark(*m.span(1), K_NAME)
+        for q in _PARAM.finditer(text, *m.span(2)):
+            n_args += 1
+            mark(q.start(), q.start(1), K_CONT, n_args)
+            mark(*q.span(1), K_KEY, n_args)
+            mark(*q.span(2), K_VALUE, n_args)
+        mark(m.end(2), m.end(2) + len(FUNC_CLOSE), K_CONT)
+        first, last = False, m.end()
+    if first:
+        mark(i, i + len(TOOL_OPEN), K_DECIDE)
+        mark(i + len(TOOL_OPEN), end, K_VALUE)
+        return kinds, args, 0, False
+    return kinds, args, n_args - arg_base, not text[last:end].strip()
 
 
-def expand(ids, kinds, action_weight: float) -> dict:
-    """Token ids + kinds -> labels (-100 on prompt), per-token loss weights and the action mask (plain lists)."""
-    ids, kinds = [int(x) for x in ids], [int(x) for x in kinds]
-    return {"input_ids": ids, "labels": [t if k else -100 for t, k in zip(ids, kinds)],
-            "loss_weights": [0.0 if k == KIND_PROMPT else (1.0 if k == KIND_THINK else float(action_weight)) for k in kinds],
-            "action_mask": [1 if k == KIND_ACTION else 0 for k in kinds]}
+def tag_tokens(text: str, offsets, has_loss, arg_base: int = 0):
+    """Kind and argument index per token of one segment, from the tokenizer's character offsets."""
+    if not has_loss:
+        return [K_PROMPT] * len(offsets), [0] * len(offsets), 0, True
+    ck, ca, n_args, parsed = tag_chars(text, arg_base)
+    kinds, args = [], []
+    for lo, hi in offsets:
+        best = max(range(lo, hi), key=lambda i: _PRIORITY[ck[i]], default=None)
+        kinds.append(K_SYNTAX if best is None else ck[best])
+        args.append(0 if best is None else ca[best])
 
 
-def encode_row(row: dict, encode, think_end: list[int], action_weight: float) -> dict:
-    """One row with a one-text-at-a-time ``encode``; same result as the batched store (used by tests and checks)."""
+    start = next((i for i, k in enumerate(ck) if k == K_DECIDE), None)
+    rest = K_SYNTAX if start is not None and text.startswith(TOOL_OPEN, start) else K_REPLY
+    seen = False
+    for i, k in enumerate(kinds):
+        if k == K_DECIDE:
+            if seen:
+                kinds[i] = rest
+            seen = True
+    return kinds, args, n_args, parsed
+
+
+def tag_row(segs, toks):
+    """``toks`` = (ids, offsets) per segment -> flat ids, kinds, args and (n_args, parsed) of the row."""
+    ids, kinds, args, n_args, parsed = [], [], [], 0, True
+    for (text, has_loss), (t, off) in zip(segs, toks):
+        k, a, n, ok = tag_tokens(text, off, has_loss, n_args)
+        ids += list(t); kinds += k; args += a
+        n_args += n; parsed = parsed and ok
+    return ids, kinds, args, n_args, parsed
+
+
+def encode_row(row: dict, tokenize) -> dict:
+    """One row with ``tokenize(text) -> (ids, offsets)``; same result as the batched store (tests and checks)."""
     segs = _segments(row)
-    return expand(*kinds_from_segments(segs, [encode(t) for t, _ in segs], think_end), action_weight)
+    ids, kinds, args, n_args, parsed = tag_row(segs, [tokenize(t) for t, _ in segs])
+    return {"input_ids": ids, "kinds": kinds, "args": [min(a, 127) for a in args], "n_args": n_args, "parsed": parsed}
 
 
 class RowStore:
-    """Rows as flat arrays (int32 ids, int8 kinds, int64 offsets) plus per-row metadata: about 5 bytes per token instead
-    of about 58 for Python lists, and DataLoader workers share it without copying."""
+    """Rows as flat arrays (int32 ids, int8 kinds, int8 argument index, int64 offsets) plus per-row metadata: about
+    6 bytes per token instead of about 58 for Python lists, and DataLoader workers share it without copying."""
 
-    def __init__(self, ids, kinds, offsets, meta):
+    def __init__(self, ids, kinds, args, offsets, meta):
         import numpy as np
         self.ids = np.asarray(ids, dtype=np.int32)
         self.kinds = np.asarray(kinds, dtype=np.int8)
+        self.args = np.asarray(args, dtype=np.int8)
         self.offsets = np.asarray(offsets, dtype=np.int64)
         self.meta = list(meta)
 
@@ -172,24 +265,33 @@ class RowStore:
 
     def __getitem__(self, i):
         a, b = self.offsets[i], self.offsets[i + 1]
-        return {"input_ids": self.ids[a:b], "kinds": self.kinds[a:b]}
+        return {"input_ids": self.ids[a:b], "kinds": self.kinds[a:b], "args": self.args[a:b]}
 
     def subset(self, idx):
         import numpy as np
         idx = list(idx)
-        ids = [self.ids[self.offsets[i]:self.offsets[i + 1]] for i in idx]
-        kinds = [self.kinds[self.offsets[i]:self.offsets[i + 1]] for i in idx]
-        return RowStore(np.concatenate(ids) if ids else [], np.concatenate(kinds) if kinds else [],
+        cut = lambda arr: [arr[self.offsets[i]:self.offsets[i + 1]] for i in idx]
+        cat = lambda xs: np.concatenate(xs) if xs else []
+        ids = cut(self.ids)
+        return RowStore(cat(ids), cat(cut(self.kinds)), cat(cut(self.args)),
                         np.concatenate([[0], np.cumsum([len(x) for x in ids])]), [self.meta[i] for i in idx])
 
     def token_counts(self) -> dict:
         import numpy as np
-        return {"input": int(len(self.ids)), "thinking": int(np.sum(self.kinds == KIND_THINK)),
-                "action": int(np.sum(self.kinds == KIND_ACTION))}
+        out = {"input": int(len(self.ids))}
+        out.update({name: int(np.sum(self.kinds == k)) for k, name in KIND_NAMES.items()})
+        out["thinking"] = out["think"]
+        out["action"] = int(np.sum(self.kinds > K_THINK))
+        return out
+
+    def mean_args(self) -> float:
+        """Mean number of arguments over the rows that call a tool with at least one argument (>= 1)."""
+        n = [m["n_args"] for m in self.meta if m.get("n_args")]
+        return max(1.0, sum(n) / len(n)) if n else 1.0
 
     def save(self, stem):
         import numpy as np
-        np.savez(str(stem) + ".npz", ids=self.ids, kinds=self.kinds, offsets=self.offsets)
+        np.savez(str(stem) + ".npz", ids=self.ids, kinds=self.kinds, args=self.args, offsets=self.offsets)
         Path(str(stem) + ".meta.json").write_text(json.dumps(self.meta, ensure_ascii=False), encoding="utf-8")
 
     @classmethod
@@ -197,23 +299,22 @@ class RowStore:
         import numpy as np
         z = np.load(str(stem) + ".npz")
         meta = json.loads(Path(str(stem) + ".meta.json").read_text(encoding="utf-8"))
-        return cls(z["ids"], z["kinds"], z["offsets"], meta)
+        return cls(z["ids"], z["kinds"], z["args"], z["offsets"], meta)
 
 
-def build_store(path, tokenize_batch, think_end, max_len: int, cache_dir=None, cache_key: str = "", log=print,
+def build_store(path, tokenize_batch, max_len: int, cache_dir=None, cache_key: str = "", log=print,
                 chunk: int = 256) -> RowStore:
 
     import numpy as np
     stem = None
     if cache_dir:
-        key = hashlib.sha256(
-            f"{file_sha256(path)}|{cache_key}|{max_len}|{list(think_end)}|{FORMAT_VERSION}".encode()).hexdigest()
+        key = hashlib.sha256(f"{file_sha256(path)}|{cache_key}|{max_len}|{FORMAT_VERSION}".encode()).hexdigest()
         stem = Path(cache_dir) / f"{Path(path).stem}_{key[:16]}"
         if Path(str(stem) + ".npz").is_file() and Path(str(stem) + ".meta.json").is_file():
             store = RowStore.load(stem)
             log(f"[data] {path}: {len(store)} rows from cache {stem}.npz")
             return store
-    ids, kinds, lens, meta = [], [], [], []
+    ids, kinds, args, lens, meta = [], [], [], [], []
     count = Counter()
 
     def flush(batch):
@@ -221,7 +322,7 @@ def build_store(path, tokenize_batch, think_end, max_len: int, cache_dir=None, c
         toks, k = tokenize_batch(texts), 0
         for r in batch:
             segs = _segments(r)
-            row_ids, row_kinds = kinds_from_segments(segs, toks[k:k + len(segs)], think_end)
+            row_ids, row_kinds, row_args, n_args, parsed = tag_row(segs, toks[k:k + len(segs)])
             k += len(segs)
             if len(row_ids) > max_len:
                 count["skipped"] += 1
@@ -232,10 +333,16 @@ def build_store(path, tokenize_batch, think_end, max_len: int, cache_dir=None, c
                 count["inferred"] += 1
             if beh not in BEHAVIOURS:
                 raise ValueError(f"row {r.get('id')}: behaviour {beh!r} not in {BEHAVIOURS}")
+            count["unparsed"] += not parsed
             ids.append(np.asarray(row_ids, dtype=np.int32))
             kinds.append(np.asarray(row_kinds, dtype=np.int8))
+            args.append(np.asarray([min(a, 127) for a in row_args], dtype=np.int8))
             lens.append(len(row_ids))
-            meta.append({"id": r.get("id"), "source": r.get("source", "unknown"), "behaviour": beh})
+            step = int(r["step"]) if r.get("step") is not None else infer_step(segs)
+            meta.append({"id": r.get("id"), "key": r.get("key"), "source": r.get("source", "unknown"),
+                         "behaviour": beh, "n_args": n_args, "parsed": parsed, "step": step,
+                         "group": r.get("group"),
+                         "repeat_key": r.get("repeat_key") or f"{r.get('id')}#{step}"})
 
     batch = []
     with open(path, encoding="utf-8") as f:
@@ -247,10 +354,10 @@ def build_store(path, tokenize_batch, think_end, max_len: int, cache_dir=None, c
                     batch = []
     if batch:
         flush(batch)
-    store = RowStore(np.concatenate(ids) if ids else [], np.concatenate(kinds) if kinds else [],
-                     np.concatenate([[0], np.cumsum(lens)]), meta)
-    log(f"[data] {path}: {len(store)} rows, {count['skipped']} longer than {max_len} tokens skipped, "
-        f"behaviour inferred for {count['inferred']}")
+    cat = lambda xs: np.concatenate(xs) if xs else []
+    store = RowStore(cat(ids), cat(kinds), cat(args), np.concatenate([[0], np.cumsum(lens)]), meta)
+    log(f"[data] {path}: {len(store)} rows, {count['skipped']} longer than {max_len} tokens skipped, behaviour inferred "
+        f"for {count['inferred']}, tool calls not in the expected format: {count['unparsed']}")
     if stem is not None:
         stem.parent.mkdir(parents=True, exist_ok=True)
         store.save(stem)
@@ -291,36 +398,40 @@ def row_weights(rows, behaviour_target=None, source_weights=None, lo=0.4, hi=2.0
 
 
 class Collator:
-    """Pads a batch on the right. Items are RowStore items (``input_ids`` + ``kinds``, expanded here with
-    ``action_weight``) or already expanded dicts (``input_ids``, ``labels``, ``loss_weights``, ``action_mask``)."""
+    """Pads a batch on the right. Items hold ``input_ids``, ``kinds`` and ``args`` (RowStore items or ``encode_row``)."""
 
     def __init__(self, pad_id: int, action_weight: float = 1.0):
         self.pad_id, self.action_weight = pad_id, action_weight
 
     def __call__(self, batch):
         import torch
-        batch = [expand(b["input_ids"], b["kinds"], self.action_weight) if "kinds" in b else b for b in batch]
         n = max(len(b["input_ids"]) for b in batch)
 
         def pad(key, value):
-            return torch.tensor([list(b[key]) + [value] * (n - len(b[key])) for b in batch])
-        return {"input_ids": pad("input_ids", self.pad_id), "labels": pad("labels", -100),
+            return torch.tensor([[int(x) for x in b[key]] + [value] * (n - len(b[key])) for b in batch])
+        ids, kinds = pad("input_ids", self.pad_id), pad("kinds", K_PROMPT)
+        w = torch.where(kinds == K_THINK, 1.0, float(self.action_weight)) * (kinds != K_PROMPT)
+        return {"input_ids": ids, "labels": torch.where(kinds != K_PROMPT, ids, -100),
                 "attention_mask": torch.tensor([[1] * len(b["input_ids"]) + [0] * (n - len(b["input_ids"])) for b in batch]),
-                "loss_weights": pad("loss_weights", 0.0).float(), "action_mask": pad("action_mask", 0)}
+                "loss_weights": w.float(), "kinds": kinds, "arg_ids": pad("args", 0)}
 
 
-def token_nll(logits, labels, chunk: int = 2048):
-    """Per-position next-token NLL (float32), shape labels[:, 1:]. Logits are upcast chunk by chunk to bound memory."""
+def token_nll(logits, labels, chunk: int = 2048, with_hits: bool = False):
+    """Per-position next-token NLL (float32), shape labels[:, 1:]. Logits are upcast chunk by chunk to bound memory.
+    ``with_hits`` also returns whether the argmax equals the label."""
     import torch
     import torch.nn.functional as F
     tgt = labels[:, 1:]
     out = torch.zeros(tgt.shape, dtype=torch.float32, device=logits.device)
+    hits = torch.zeros(tgt.shape, dtype=torch.bool, device=logits.device) if with_hits else None
     for s in range(0, tgt.size(1), chunk):
         e = min(tgt.size(1), s + chunk)
         lg = logits[:, s:e].float()
         out[:, s:e] = F.cross_entropy(lg.reshape(-1, lg.size(-1)), tgt[:, s:e].reshape(-1),
                                       ignore_index=-100, reduction="none").view(tgt.size(0), e - s)
-    return out
+        if with_hits:
+            hits[:, s:e] = lg.argmax(-1) == tgt[:, s:e]
+    return (out, hits) if with_hits else out
 
 
 def weighted_loss(logits, labels, weights, num_items_in_batch=None):
@@ -333,25 +444,94 @@ def weighted_loss(logits, labels, weights, num_items_in_batch=None):
     return (nll * w).sum() / denom
 
 
-def make_trainer_class(base):
+_SIMPLE_PARTS = (("think", K_THINK), ("decide", K_DECIDE), ("name", K_NAME), ("cont", K_CONT), ("end", K_END),
+                 ("syntax", K_SYNTAX), ("reply", K_REPLY))
 
+
+def row_parts(nll, kinds, args, mean_args: float, key_weight: float = 0.3, max_arg_factor: float = 3.0) -> dict:
+
+    import torch
+    out = {}
+    for name, code in _SIMPLE_PARTS:
+        m = kinds == code
+        if m.any():
+            out[name] = nll[m].mean()
+    n = int(args.max()) if args.numel() else 0
+    if n > 0:
+        idx = args.long()
+
+        def per_arg(code):
+            m = (kinds == code).to(nll.dtype)
+            tot = torch.zeros(n + 1, dtype=nll.dtype, device=nll.device).index_add_(0, idx, nll * m)
+            cnt = torch.zeros(n + 1, dtype=nll.dtype, device=nll.device).index_add_(0, idx, m)
+            return (tot / cnt.clamp_min(1.0))[1:]
+        each = key_weight * per_arg(K_KEY) + (1.0 - key_weight) * per_arg(K_VALUE)
+        out["args"] = each.sum() * min(1.0, max_arg_factor * mean_args / n) / mean_args
+    return out
+
+
+def per_part_loss(nll, kinds, args, weights: dict, mean_args: float, key_weight: float = 0.3,
+                  max_arg_factor: float = 3.0):
+    """per_part: mean over rows of sum_p weights[p] x part_p. Returns (loss, {part: (sum over rows, rows having it)})."""
+    total, stats = nll.new_zeros(()), {}
+    for b in range(nll.size(0)):
+        for name, v in row_parts(nll[b], kinds[b], args[b], mean_args, key_weight, max_arg_factor).items():
+            total = total + weights[name] * v
+            s0, n0 = stats.get(name, (0.0, 0))
+            stats[name] = (s0 + float(v.detach()), n0 + 1)
+    return total / nll.size(0), stats
+
+
+def make_trainer_class(base):
+    """``base`` is transformers.Trainer. Adds the two loss modes, a weighted row sampler and an evaluation that reports
+    the loss per part and the exact-match rate of the decision, the tool name and the argument values."""
     import torch
 
     class SFTTrainer(base):
         row_w = None
+        epoch_sampler = None
+        loss_mode = "token_pool"
+        part_weights = dict(PART_WEIGHTS)
+        mean_args, key_weight, max_arg_factor = 1.0, 0.3, 3.0
+
+        def configure_loss(self, mode, part_weights=None, mean_args=1.0, key_weight=0.3, max_arg_factor=3.0):
+            self.loss_mode, self.mean_args = mode, float(mean_args)
+            self.part_weights = {**PART_WEIGHTS, **(part_weights or {})}
+            self.key_weight, self.max_arg_factor = key_weight, max_arg_factor
+
+
+            self.model_accepts_loss_kwargs = mode == "token_pool"
+            self._parts = {}
 
         def compute_loss(self, model, inputs, return_outputs=False, num_items_in_batch=None):
-            w = inputs.pop("loss_weights")
-            inputs.pop("action_mask", None)
+            w, kinds, args = inputs.pop("loss_weights"), inputs.pop("kinds"), inputs.pop("arg_ids")
             labels = inputs.pop("labels")
             out = model(**inputs)
-            loss = weighted_loss(out.logits, labels, w, num_items_in_batch)
-            if (num_items_in_batch is not None and getattr(self.args, "average_tokens_across_devices", False)
-                    and self.accelerator.num_processes > 1):
-                loss = loss * self.accelerator.num_processes
+            if self.loss_mode == "per_part":
+                nll = token_nll(out.logits, labels)
+                loss, stats = per_part_loss(nll, kinds[:, 1:], args[:, 1:], self.part_weights, self.mean_args,
+                                            self.key_weight, self.max_arg_factor)
+                if model.training:
+                    for k, (s, n) in stats.items():
+                        s0, n0 = self._parts.get(k, (0.0, 0))
+                        self._parts[k] = (s0 + s, n0 + n)
+            else:
+                loss = weighted_loss(out.logits, labels, w, num_items_in_batch)
+                if (num_items_in_batch is not None and getattr(self.args, "average_tokens_across_devices", False)
+                        and self.accelerator.num_processes > 1):
+                    loss = loss * self.accelerator.num_processes
             return (loss, out) if return_outputs else loss
 
+        def log(self, logs, *args, **kwargs):
+            parts = getattr(self, "_parts", None)
+            if parts and "loss" in logs:
+                logs = {**logs, **{f"part_{k}": round(s / max(1, n), 4) for k, (s, n) in parts.items()}}
+                self._parts = {}
+            return super().log(logs, *args, **kwargs)
+
         def _get_train_sampler(self, *args, **kwargs):
+            if self.epoch_sampler is not None:
+                return self.epoch_sampler
             if self.row_w is None:
                 return super()._get_train_sampler(*args, **kwargs)
             from torch.utils.data import WeightedRandomSampler
@@ -364,23 +544,40 @@ def make_trainer_class(base):
             model = self.model
             was_training = model.training
             model.eval()
-            dev = self.args.device
-            sums = torch.zeros(4, dtype=torch.float64, device=dev)
+            names = [n for n, _ in _SIMPLE_PARTS] + ["args"]
+            acc = ("decide", "name", "values", "action")
+
+            sums = torch.zeros(4 + 2 * len(names) + 2 * len(acc), dtype=torch.float64, device=self.args.device)
             with torch.no_grad():
                 for batch in dl:
                     batch = self._prepare_inputs(batch)
-                    labels, act = batch.pop("labels"), batch.pop("action_mask")
+                    labels, kinds, args = batch.pop("labels"), batch.pop("kinds")[:, 1:], batch.pop("arg_ids")[:, 1:]
                     batch.pop("loss_weights", None)
-                    nll = token_nll(model(**batch).logits, labels).double()
-                    sup = labels[:, 1:] != -100
-                    a = (act[:, 1:] == 1) & sup
-                    t = (act[:, 1:] == 0) & sup
-                    sums += torch.stack([(nll * t).sum(), t.sum().double(), (nll * a).sum(), a.sum().double()])
-            sums = self.accelerator.reduce(sums, reduction="sum")
-            th, nt, ac, na = sums.tolist()
-            metrics = {f"{metric_key_prefix}_loss": (th + ac) / max(1.0, nt + na),
-                       f"{metric_key_prefix}_loss_thinking": th / max(1.0, nt),
-                       f"{metric_key_prefix}_loss_action": ac / max(1.0, na)}
+                    nll, hits = token_nll(model(**batch).logits, labels, with_hits=True)
+                    t, a = kinds == K_THINK, kinds > K_THINK
+                    sums[:4] += torch.stack([(nll * t).sum(), t.sum(), (nll * a).sum(), a.sum()]).double()
+                    for b in range(nll.size(0)):
+                        parts = row_parts(nll[b], kinds[b], args[b], self.mean_args, self.key_weight, self.max_arg_factor)
+                        for i, n in enumerate(names):
+                            if n in parts:
+                                sums[4 + 2 * i] += parts[n].double(); sums[5 + 2 * i] += 1
+                        masks = (kinds[b] == K_DECIDE, kinds[b] == K_NAME, kinds[b] == K_VALUE, a[b])
+                        for i, m in enumerate(masks):
+                            if m.any():
+                                j = 4 + 2 * len(names) + 2 * i
+                                sums[j] += hits[b][m].all().double(); sums[j + 1] += 1
+            sums = self.accelerator.reduce(sums, reduction="sum").tolist()
+            th, nt, ac, na = sums[:4]
+            pre = metric_key_prefix
+            metrics = {f"{pre}_loss": (th + ac) / max(1.0, nt + na), f"{pre}_loss_thinking": th / max(1.0, nt),
+                       f"{pre}_loss_action": ac / max(1.0, na)}
+            for i, n in enumerate(names):
+                if sums[5 + 2 * i]:
+                    metrics[f"{pre}_part_{n}"] = sums[4 + 2 * i] / sums[5 + 2 * i]
+            for i, n in enumerate(acc):
+                j = 4 + 2 * len(names) + 2 * i
+                if sums[j + 1]:
+                    metrics[f"{pre}_acc_{n}"] = sums[j] / sums[j + 1]
             self.log(metrics)
             self.control = self.callback_handler.on_evaluate(self.args, self.state, self.control, metrics)
             if was_training:

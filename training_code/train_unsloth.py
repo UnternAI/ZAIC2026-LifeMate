@@ -35,6 +35,18 @@ def cli() -> tuple[str | None, dict]:
     ap.add_argument("--action-weight", type=float, help="loss weight of tokens after </think> (thinking stays 1)")
     ap.add_argument("--behaviour-target", help="e.g. call=0.70,stop=0.22,ask=0.05,no_call=0.03")
     ap.add_argument("--source-weights", help="e.g. synthetic=0.5")
+    ap.add_argument("--sampler", choices=list(C.SAMPLERS), help="random | weighted | stratified")
+    ap.add_argument("--source-share", help="stratified: fixed shares, e.g. train_asr=0.45,hammer=0.25,...")
+    ap.add_argument("--source-max-share", help="stratified: caps on natural shares, e.g. synthetic=0.15")
+    ap.add_argument("--samples-per-epoch", type=int, help="stratified: rows drawn per epoch (default: number of rows)")
+    ap.add_argument("--max-repeat", type=float, help="stratified: max draws of one row per epoch (>= 1)")
+    ap.add_argument("--group-cap", type=int, help="stratified: max draws of one (session, step) per epoch")
+    ap.add_argument("--exclude-groups", help="drop training rows whose 'group' label is listed, e.g. "
+                    "action_only,response_only (ablation: no masked rows) or reused_old")
+    ap.add_argument("--loss-mode", choices=list(C.LOSS_MODES),
+                    help="token_pool = stock loss (optionally --action-weight); per_part = one mean per part per row")
+    ap.add_argument("--loss-weights", help="per_part shares, e.g. think=0.35,decide=0.15,name=0.15,args=0.3")
+    ap.add_argument("--select-by", help="last (default checkpoint = final step) or an eval metric such as loss_action")
     ap.add_argument("--eval-every-frac", type=float, help="evaluate and save every this fraction of the steps")
     ap.add_argument("--eval-max-rows", type=int)
     ap.add_argument("--save-total-limit", type=int)
@@ -50,13 +62,22 @@ def cli() -> tuple[str | None, dict]:
 
 def load_data(cfg, tok, log):
 
-    batch = lambda texts: tok(texts, add_special_tokens=False)["input_ids"]
-    think_end = tok("</think>", add_special_tokens=False)["input_ids"]
+    def batch(texts):
+        enc = tok(texts, add_special_tokens=False, return_offsets_mapping=True)
+        return list(zip(enc["input_ids"], enc["offset_mapping"]))
     key = f"{cfg['model']}@{cfg['revision']}"
-    train = C.build_store(cfg["data"], batch, think_end, cfg["max_len"], cfg["token_cache"], key, log)
+    train = C.build_store(cfg["data"], batch, cfg["max_len"], cfg["token_cache"], key, log)
+    from collections import Counter
+    log(f"[data] rows per group: {dict(sorted(Counter(m.get('group') for m in train.meta).items(), key=str))}")
+    if cfg["exclude_groups"]:
+        keep = [i for i, m in enumerate(train.meta) if m.get("group") not in cfg["exclude_groups"]]
+        log(f"[data] exclude_groups {cfg['exclude_groups']}: {len(train)} -> {len(keep)} rows")
+        if not keep:
+            raise SystemExit("exclude_groups removed every training row")
+        train = train.subset(keep)
     evals = None
     if cfg["eval_data"]:
-        evals = C.build_store(cfg["eval_data"], batch, think_end, cfg["max_len"], cfg["token_cache"], key, log)
+        evals = C.build_store(cfg["eval_data"], batch, cfg["max_len"], cfg["token_cache"], key, log)
         if cfg["eval_max_rows"] and len(evals) > cfg["eval_max_rows"]:
             import random
             evals = evals.subset(sorted(random.Random(cfg["seed"]).sample(range(len(evals)), cfg["eval_max_rows"])))
@@ -111,17 +132,31 @@ def main():
     log(f"[lora] target {cfg['target']}: {lora}")
 
     train, evals = load_data(cfg, tok, log)
-    sampling = bool(cfg["behaviour_target"] or cfg["source_weights"])
-    row_w, mix = C.row_weights(train, cfg["behaviour_target"], cfg["source_weights"],
-                               cfg["min_row_weight"], cfg["max_row_weight"])
-    log(f"[data] behaviour mix {json.dumps(mix)}")
+    sampler, row_w, mix = None, None, None
+    if cfg["sampler"] == "stratified":
+        from training_code.sft_sampler import StratifiedSampler
+        sampler = StratifiedSampler(
+            train.meta, behaviour_target=cfg["behaviour_target"], source_share=cfg["source_share"],
+            source_max_share=cfg["source_max_share"], source_groups=cfg["source_groups"], by_step=cfg["sampler_by_step"],
+            samples_per_epoch=cfg["samples_per_epoch"], max_repeat=cfg["max_repeat"], group_cap=cfg["group_cap"],
+            seed=cfg["seed"], strict=cfg["sampler_strict"])
+        mix = sampler.report
+        first = sampler.epoch_indices(0)
+        log(f"[sampler] plan {json.dumps(mix)}")
+        log(f"[sampler] epoch 0: {json.dumps(sampler.last_stats)}")
+        del first
+    elif cfg["sampler"] == "weighted":
+        row_w, mix = C.row_weights(train, cfg["behaviour_target"], cfg["source_weights"],
+                                   cfg["min_row_weight"], cfg["max_row_weight"])
+        log(f"[sampler] weighted, with replacement: {json.dumps(mix)}")
     tc = train.token_counts()
     n_sup = tc["thinking"] + tc["action"]
     log(f"[data] {tc['input'] / 1e6:.1f}M input tokens, {n_sup / 1e3:.0f}k supervised, "
         f"action share {tc['action'] / max(1, n_sup):.1%} of supervised tokens")
 
     per_update = cfg["batch_size"] * cfg["grad_accum"] * world
-    total = cfg["max_steps"] if cfg["max_steps"] > 0 else int(len(train) / per_update * cfg["epochs"])
+    per_epoch = len(sampler) if sampler is not None else len(train)
+    total = cfg["max_steps"] if cfg["max_steps"] > 0 else int(per_epoch / per_update * cfg["epochs"])
     every = max(1, int(total * cfg["eval_every_frac"])) if (cfg["eval_every_frac"] and evals) else None
     log(f"[run] world={world} rows per update={per_update} total steps~{total} eval/save every {every}")
 
@@ -134,7 +169,11 @@ def main():
         logging_steps=10, seed=cfg["seed"], report_to="none", per_device_eval_batch_size=1,
         remove_unused_columns=False, dataloader_num_workers=2, train_sampling_strategy="random",
         **({"ddp_find_unused_parameters": False} if world > 1 else {}))
-    if every:
+    select = cfg["select_by"] != "last"
+    if every and not select:
+        targs.update(eval_strategy="steps", eval_steps=every, save_strategy="steps", save_steps=every,
+                     save_total_limit=cfg["save_total_limit"])
+    elif every:
         targs.update(eval_strategy="steps", eval_steps=every, save_strategy="steps", save_steps=every,
                      save_total_limit=cfg["save_total_limit"], load_best_model_at_end=True,
                      metric_for_best_model=cfg["select_by"], greater_is_better=False)
@@ -155,9 +194,11 @@ def main():
                        data_collator=C.Collator(tok.pad_token_id if tok.pad_token_id is not None else tok.eos_token_id,
                                                 cfg["action_weight"]),
                        callbacks=C.make_callbacks(TrainerCallback, out, is_main, log))
-    trainer.model_accepts_loss_kwargs = True
-    if sampling:
-        trainer.row_w = row_w
+    mean_args = train.mean_args()
+    trainer.configure_loss(cfg["loss_mode"], cfg["loss_weights"], mean_args, cfg["arg_key_weight"], cfg["max_arg_factor"])
+    log(f"[loss] mode {cfg['loss_mode']}" + (f", weights {cfg['loss_weights']}, mean args per call {mean_args:.2f}"
+                                               if cfg["loss_mode"] == "per_part" else f", action_weight {cfg['action_weight']}"))
+    trainer.epoch_sampler, trainer.row_w = sampler, row_w
 
     resume = None
     if cfg["resume"] == "auto" and (out / "checkpoints").is_dir():
@@ -168,7 +209,7 @@ def main():
     if not trainer.is_world_process_zero():
         return
 
-    best_dir = out / ("lora_best" if every else "lora")
+    best_dir = out / ("lora_best" if (every and select) else "lora")
     model.save_pretrained(str(best_dir))
     processor.save_pretrained(str(best_dir))
     best = {"best_checkpoint": trainer.state.best_model_checkpoint, "best_metric": trainer.state.best_metric,
@@ -187,7 +228,7 @@ def main():
               "rows": len(train), "eval_rows": len(evals) if evals is not None else 0, "tokens": tc,
               "total_steps": total, "world": world}
     (out / "train_args.json").write_text(json.dumps(record, indent=1, default=str), encoding="utf-8")
-    log(f"[done] LoRA -> {best_dir}" + (f" | last -> {out / 'lora_last'}" if every else ""))
+    log(f"[done] LoRA -> {best_dir}" + (f" | last -> {out / 'lora_last'}" if (every and select) else ""))
 
 
 if __name__ == "__main__":

@@ -39,15 +39,21 @@ def resolve(expr: str) -> str | None:
 TIME_RE = re.compile(r"(\d{1,2})\s*[:h]\s*(\d{2})(?!\d)")
 
 
-def resolve_ctx(expr: str, now: datetime | None) -> str | None:
+_NUM = r"\d+(?:[.,]\d+)?"
 
-    r = resolve(expr)
-    if r is not None or now is None:
-        return r
-    try:
-        return _resolve_spoken(expr, now)
-    except (ValueError, OverflowError, KeyError, IndexError, TypeError):
-        return None
+
+def _num_value(tok: str) -> float:
+    return float(tok.replace(",", "."))
+
+
+def _fmt_num(v: float) -> str:
+    if abs(v - round(v)) < 1e-9:
+        return str(int(round(v)))
+    return f"{v:.6f}".rstrip("0").rstrip(".")
+
+
+def _is_span(expr: str) -> bool:
+    return _span_parts(_words_to_digits(expr.strip().lower())) is not None
 
 
 def rewrite_last(text: str, solver=None) -> str | None:

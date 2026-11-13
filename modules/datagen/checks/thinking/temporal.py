@@ -48,6 +48,10 @@ def temporal_values(arguments: dict) -> dict[str, str]:
     return out
 
 
+_NUMERIC = re.compile(r"^-?\d+(?:\.\d+)?$")
+_GROUPED = re.compile(r"-?\d{1,3}(?:[.,]\d{3})+(?![\d])|-?\d+(?:[.,]\d+)?")
+
+
 def _same(a: str, b: str) -> bool:
 
     if a == b:
@@ -78,7 +82,7 @@ def ir_steps(
         if m.group(2):
             r = RESULT_RE.search(m.group(2))
             written = r.group(0) if r else m.group(2).strip()
-        steps.append((expr, written, resolve_ctx(expr, now)))
+        steps.append((expr, written, resolve_ctx(expr, now, ext=True)))
     return steps
 
 

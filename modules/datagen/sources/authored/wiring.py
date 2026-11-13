@@ -48,7 +48,8 @@ def _asked(res) -> tuple[str, str] | None:
 
 def _paired_asked(state: CheckState, key: str) -> tuple[str, str] | None:
 
-    paired = tables.WAVE_DERIVED_PAIRS["W2"].get(key)
+    wave = getattr(state.pack.family, "wave", None)
+    paired = tables.WAVE_DERIVED_PAIRS.get(wave, {}).get(key)
     return _asked(state.slots.get(paired)) if paired else None
 
 

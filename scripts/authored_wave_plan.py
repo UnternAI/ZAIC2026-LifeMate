@@ -143,7 +143,7 @@ def candidates(apps: dict[str, dict]) -> dict:
     }
 
 
-def slot_entry(plan, cand: dict) -> dict:
+def slot_entry(plan, cand: dict, *, wave: str | None = None) -> dict:
 
     from modules.datagen.sources.authored.flows import FLOWS
     from modules.datagen.sources.authored.tables import WAVE_RULES
@@ -164,7 +164,10 @@ def slot_entry(plan, cand: dict) -> dict:
         mine["ask_datetime"] = cand["ask_datetime"]
         if not cand["ask_datetime"]:
             missing.append("no write of the main app has a required date or date-time parameter")
-    if plan.flow in ("A7", "D7"):
+    history_pair = wave == "W3C" and (
+        plan.flow == "A3" or (plan.flow == "X3" and "derived" in plan.rules)
+    )
+    if plan.flow in ("A7", "D7") or history_pair:
         mine["missing_value"] = cand["missing_value"]
         if not mine["missing_value"]:
             missing.append("no required non-id, non-enum, non-temporal value parameter in the main app")
@@ -241,7 +244,7 @@ def plan_family(root: Path, family: str, wave: str, seed: int, copy: bool) -> di
         raise SystemExit(f"{family}: v{n} is not sealed (run the offline check of the base version first)")
     apps = {role: _load(base / "apps" / f"{role}.json") for role in ROLES}
     cand = candidates(apps)
-    slots = {p.key: slot_entry(p, cand) for p in WAVE_TABLES[wave]}
+    slots = {p.key: slot_entry(p, cand, wave=wave) for p in WAVE_TABLES[wave]}
     bind_pairs(wave, slots)
     skip = sorted(k for k, s in slots.items() if s["skip"])
     if copy:

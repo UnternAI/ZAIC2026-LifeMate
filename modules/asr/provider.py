@@ -70,8 +70,11 @@ class EnsembleASRProvider:
             raise RuntimeError("Whisper v2 refuses CPU")
         torch.manual_seed(20261106)
         torch.cuda.manual_seed_all(20261106)
+        from modules.asr.whisper import whisper_precision
+
+        self.whisper_precision = whisper_precision()
         self.whisper = WhisperForConditionalGeneration.from_pretrained(
-            whisper_dir, local_files_only=True, torch_dtype=torch.bfloat16
+            whisper_dir, local_files_only=True, torch_dtype=getattr(torch, self.whisper_precision)
         ).cuda().eval()
         self.processor = WhisperProcessor.from_pretrained(whisper_dir, local_files_only=True)
         self.whisper.generation_config.forced_decoder_ids = None
@@ -169,7 +172,7 @@ class EnsembleASRProvider:
         features = self.processor.feature_extractor([wave], sampling_rate=sr, return_tensors="pt").input_features
         with torch.inference_mode():
             ids = self.whisper.generate(
-                input_features=features.to("cuda", torch.bfloat16),
+                input_features=features.to("cuda", getattr(torch, getattr(self, "whisper_precision", "bfloat16"))),
                 language="vi",
                 task="transcribe",
                 num_beams=1,

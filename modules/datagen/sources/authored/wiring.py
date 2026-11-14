@@ -50,8 +50,9 @@ def _asked(res) -> tuple[str, str] | None:
 def _paired_asked(state: CheckState, key: str) -> tuple[str, str] | None:
 
     family = getattr(getattr(state, "pack", None), "family", None)
-    pairs = tables.TOPUP_DERIVED_PAIRS.get(getattr(family, "topup", None) or "", {})
-    if key in pairs:
+    pairs = tables.topup_pairs(getattr(family, "topup", None))
+
+    if key in pairs or "chain3_known" in getattr(_wave_plan(getattr(state, "pack", None), key), "rules", ()):
         return topup.target_of(state, key)
     paired = tables.WAVE_DERIVED_PAIRS["W2"].get(key)
     return _asked(state.slots.get(paired)) if paired else None

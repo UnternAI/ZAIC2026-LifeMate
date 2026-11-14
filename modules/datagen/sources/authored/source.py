@@ -35,7 +35,7 @@ if TYPE_CHECKING:
     from modules.datagen.sources.curriculum.cells import Cell
     from modules.datagen.world.state import WorldSpec
 
-MAX_SLOTS = 40
+MAX_SLOTS = 60
 FLOW_TAG = "flow:"
 STYLE_TAG = "style:"
 ASR_TAG = "asr:"

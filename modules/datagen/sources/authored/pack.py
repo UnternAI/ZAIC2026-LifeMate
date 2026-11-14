@@ -41,8 +41,10 @@ WORLDS = (0, 1)
 WAVE_WORLDS = (2, 3)
 MANIFEST = "manifest.json"
 
-SLOT_RE = re.compile(r"^w([0-3])\.b(1\d|\d)$")
+SLOT_INDEX = r"[12]\d|\d"
+SLOT_RE = re.compile(rf"^w([0-3])\.b({SLOT_INDEX})$")
 TOPUP_FIRST_INDEX = 8
+TOPUP_JOIN = "+"
 _FAMILY_ID = r"^[a-z][a-z0-9_]{2,40}$"
 
 
@@ -96,8 +98,9 @@ class FamilyDoc(Contract):
         if self.topup is not None:
             from modules.datagen.sources.authored.tables import TOPUP_TABLES
 
-            if self.topup not in TOPUP_TABLES:
-                raise ValueError(f"topup {self.topup!r} is not a top-up table; one of {sorted(TOPUP_TABLES)}")
+            names = topup_names(self.topup)
+            if not names or any(n not in TOPUP_TABLES for n in names) or len(set(names)) != len(names) or TOPUP_JOIN.join(names) != self.topup:
+                raise ValueError(f"topup {self.topup!r} is not a top-up table; one of {sorted(TOPUP_TABLES)} (several: joined by {TOPUP_JOIN!r}, each once)")
         if self.topup_skip and self.topup is None:
             raise ValueError("topup_skip needs a topup")
         bad = [k for k in self.topup_skip if not is_topup_key(k)]
@@ -164,6 +167,17 @@ class DecidedByDoc(Contract):
     value: JsonValue
     text_en: str
 
+    op: SkipJsonSchema[Literal["lt", "le", "gt", "ge", "eq", "ne"] | None] = None
+    limit: SkipJsonSchema[JsonValue | None] = None
+
+    @model_serializer(mode="wrap")
+    def _dump_without_unset_comparison(self, handler: SerializerFunctionWrapHandler) -> dict:
+        out = handler(self)
+        if out.get("op") is None:
+            out.pop("op", None)
+            out.pop("limit", None)
+        return out
+
 
 class FlowDoc(Contract):
 
@@ -205,6 +219,11 @@ class PackManifest(Contract):
     family_id: str = Field(pattern=_FAMILY_ID)
     stage: Stage
     files: tuple[PreparedAsset, ...]
+
+
+def topup_names(topup: str | None) -> tuple[str, ...]:
+
+    return tuple(n for n in (topup or "").split(TOPUP_JOIN) if n)
 
 
 def is_topup_key(key: str) -> bool:

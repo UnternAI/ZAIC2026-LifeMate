@@ -153,10 +153,12 @@ def _asked(state: CheckState, key: str | None) -> tuple[str, str] | None:
 def target_of(state: CheckState, key: str) -> tuple[str, str] | None:
 
     pack = state.pack
-    paired = tables.TOPUP_DERIVED_PAIRS.get(pack.family.topup or "", {}).get(key)
+    paired = tables.topup_pairs(pack.family.topup).get(key)
     if paired in pack.flows:
         return _asked(state, paired)
     doc, plan = pack.flows.get(key), tables.plan_for(pack.family.table, key, pack.family.wave, pack.family.topup)
+    if doc is not None and plan is not None and "chain3_known" in plan.rules:
+        return chain3_known_target(pack, doc)
     if doc is None or plan is None or "M" not in pack.apps:
         return None
     tools, main, calls = lints._tools(pack.apps.values()), pack.apps["M"].app_id, doc.blueprint.calls
@@ -287,13 +289,14 @@ def turn_number_proof(state: CheckState, key: str, texts: Sequence[str], profile
     return same and lints._history_unique([_plain(t) for t in texts], param, ref.literal, reference_year(now))
 
 
-def pack_voice(pack: AuthoredPack) -> dict:
+def pack_voice(pack: AuthoredPack, keys: Iterable[str] | None = None) -> dict:
 
     requests: list[str] = []
     with_history = history_calls = 0
     every = {k: {x for r in sc.requests.values() for x in exchanges(r.history_texts)} for k, sc in pack.scenarios.items()}
     duplicates = []
-    slots = sorted((k for k in pack.scenarios if is_topup_key(k)), key=parse_slot)
+    wanted = None if keys is None else set(keys)
+    slots = sorted((k for k in pack.scenarios if is_topup_key(k) and (wanted is None or k in wanted)), key=parse_slot)
     for key in slots:
         sc, doc = pack.scenarios[key], pack.flows.get(key)
         requests += [v.audio_text for r in sc.requests.values() for v in r.variants]
@@ -305,14 +308,14 @@ def pack_voice(pack: AuthoredPack) -> dict:
     return {"slots": slots, "requests": requests, "with_history": with_history, "history_calls": history_calls, "duplicates": duplicates}
 
 
-def voice_breaches(profile: dict, duplicates: Sequence[str], *, pooled: bool) -> list[str]:
+def voice_breaches(profile: dict, duplicates: Sequence[str], *, pooled: bool, skip: Sequence[str] = ()) -> list[str]:
 
     if not profile.get("requests"):
         return []
     out = [f"earlier-turn exchange reused: {d}" for d in duplicates]
     for name, (side, limit) in VOICE_POOLED.items():
         got = profile.get(name)
-        if got is None or (not pooled and name not in VOICE_ABSOLUTE):
+        if got is None or name in skip or (not pooled and name not in VOICE_ABSOLUTE):
             continue
         if (side == "max" and got > limit) or (side == "min" and got < limit):
             out.append(f"{name} {got:g} ({'at most' if side == 'max' else 'at least'} {limit:g})")
@@ -367,6 +370,10 @@ def reads_used_otherwise(pack: AuthoredPack, key: str) -> frozenset[int]:
         return frozenset({0})
     if "pair_from_lookup" in plan.rules and doc.decided_by is not None and doc.decided_by.step == 0:
         return frozenset({0})
+
+
+    if "chain3_recover" in plan.rules and doc.decided_by is not None and doc.decided_by.step == 0:
+        return frozenset({0})
     return frozenset()
 
 
@@ -379,3 +386,46 @@ def b3_voice_breaches(requests: Sequence[str]) -> list[str]:
     if marked < B3_HESITATION_MIN * n:
         return [f"{marked} of {n} requests open with a hesitation word or hold a particle (at least half)"]
     return []
+
+
+CHAIN3_WHY_WORDS = 6
+
+CHAIN3_VOICE_FREE = ("ends_nhe_pct", "hesitation_or_particle_pct")
+CHAIN3_ASK_FORMATS = ("date", "date-time")
+
+
+def _app_letters(apps: Sequence[str]) -> str:
+
+    seen: dict[str, str] = {}
+    return "".join(seen.setdefault(a, "ABCDEFGH"[len(seen)]) for a in apps)
+
+
+def _row_prefix(path: str | None) -> str | None:
+
+    parts = (path or "").split(".")
+    at = next((n for n, part in enumerate(parts) if part.isdigit()), None)
+    return None if at is None else ".".join(parts[: at + 1])
+
+
+def chain3_known_target(pack: AuthoredPack, doc: Any) -> tuple[str, str] | None:
+
+    tools, calls = lints._tools(pack.apps.values()), doc.blueprint.calls
+    found = [
+        (c.tool, n)
+        for i, c in enumerate(calls)
+        if c.tool in tools and tools[c.tool].kind == "write" and any(r.kind == "result" and r.step is not None and 0 <= r.step < i for r in c.args.values())
+        for n, r in c.args.items()
+        if r.kind == "history"
+    ]
+    return found[0] if len(found) == 1 else None
+
+
+def closing_texts(pack: AuthoredPack, doc: Any) -> list[tuple[int, str, Any]]:
+
+    tools, calls = lints._tools(pack.apps.values()), doc.blueprint.calls
+    if not calls or any(c.tool not in tools for c in calls) or tools[calls[-1].tool].kind != "write":
+        return []
+    if not any(tools[c.tool].kind == "read" for c in calls[:-1]):
+        return []
+    last = len(calls) - 1
+    return [(last, n, r) for n, r in calls[last].args.items() if (p := lints._param(tools[calls[last].tool], n)) is not None and p.fuzzy]

@@ -24,6 +24,9 @@ class Flow:
     twin: bool = False
     note: str = ""
 
+
+    table: str = ""
+
     @property
     def apps(self) -> int:
 
@@ -156,10 +159,21 @@ def collisions(ids: tuple[str, ...] | None = None) -> set[tuple[str, str]]:
     for a in ids or tuple(FLOWS):
         fa = FLOWS[a]
         for b, fb in FLOWS.items():
-            if a == b or (fa.twin, fa.behaviour) != (fb.twin, fb.behaviour) or not fa.steps:
+            if a == b or (fa.twin, fa.behaviour) != (fb.twin, fb.behaviour) or not fa.steps or fa.table != fb.table:
                 continue
             if role_realisations(fa) & role_realisations(fb):
                 out.add(tuple(sorted((a, b))))
+    return out
+
+
+def same_calls(ids: tuple[str, ...]) -> set[tuple[str, str]]:
+
+    out = set()
+    for a in ids:
+        fa = FLOWS[a]
+        for b, fb in FLOWS.items():
+            if fa.table != fb.table and (fa.twin, fa.behaviour) == (fb.twin, fb.behaviour) and fa.steps and role_realisations(fa) & role_realisations(fb):
+                out.add((a, b))
     return out
 
 

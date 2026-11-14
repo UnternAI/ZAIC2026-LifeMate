@@ -13,6 +13,7 @@ from modules.datagen.sources.authored.pack import WORLDS
 from modules.datagen.sources.authored.pack import AuthoredPack
 from modules.datagen.sources.authored.pack import PackIssue
 from modules.datagen.sources.authored.pack import slot_key
+from modules.datagen.sources.authored.pack import topup_names
 
 History = Literal["none", "prior_task", "answer_question"]
 
@@ -77,14 +78,52 @@ _B3_COMMON = "same_quantity+needed_reads+required_args+optional_args+one_referen
 TOPUP_DROP_ORDER["B3"] = tuple((B3_SCENARIOS[k],) for k in ("K6", "K4", "K3", "K2", "K5", "K1"))
 
 
+B5_FIRST_INDEX = 20
+_B5_COMMON = "chain3_edge+needed_reads+write_args+optional_args+allow_digits+one_reference+plausible"
+_B5_LONG = f"chain3_apps+chain3_closing_text+{_B5_COMMON}"
+TOPUP_TABLES["B5"] = _rows(
+    0,
+    f"F4 2 2 none ~25-40 !chain3_fan_in+{_B5_LONG}"
+    f" | T3/T3r 0 3 none ~22-38 !chain3_three_orders+calc+{_B5_LONG}"
+    f" | C5 1 3 none ~30-45 !chain3_across+{_B5_LONG}"
+    f" | R4 2 2 none ~20-35 !chain3_recover+{_B5_LONG}",
+    B5_FIRST_INDEX,
+) + _rows(
+    1,
+    f"F4c 1 2 prior_task ~20-36 !chain3_known+derived+from_turn+shortest+{_B5_COMMON}"
+    f" | T3q 0 2 none ~16-30 !chain3_two_then_ask+{_B5_COMMON}"
+    f" | C5f 1 2 none ~28-42 !chain3_condition_false+condition+{_B5_COMMON}"
+    f" | R4c 1 2 none ~16-30 !chain3_found_first+{_B5_COMMON}",
+    B5_FIRST_INDEX,
+)
+
+
+TOPUP_STACKS = frozenset({"B5"})
+
+
+def drop_order(topup: str) -> tuple[tuple[str, ...], ...]:
+
+    return CHAIN3_DROP_ORDER if topup == "B5" else TOPUP_DROP_ORDER.get(topup, ())
+
+
+def topup_plans(topup: str | None) -> tuple[SlotPlan, ...]:
+
+    return tuple(s for name in topup_names(topup) for s in TOPUP_TABLES[name])
+
+
+def topup_pairs(topup: str | None) -> dict[str, str]:
+
+    return {d: a for name in topup_names(topup) for d, a in TOPUP_DERIVED_PAIRS.get(name, {}).items()}
+
+
 def slot_plans(table: str, wave: str | None = None, topup: str | None = None) -> tuple[SlotPlan, ...]:
 
-    return SLOT_TABLES[table] + (WAVE_TABLES[wave] if wave else ()) + (TOPUP_TABLES[topup] if topup else ())
+    return SLOT_TABLES[table] + (WAVE_TABLES[wave] if wave else ()) + topup_plans(topup)
 
 
 def derived_pairs(wave: str | None = None, topup: str | None = None) -> dict[str, str]:
 
-    return {**WAVE_DERIVED_PAIRS.get(wave or "", {}), **TOPUP_DERIVED_PAIRS.get(topup or "", {})}
+    return {**WAVE_DERIVED_PAIRS.get(wave or "", {}), **topup_pairs(topup)}
 
 
 def summarize(tables: Sequence[str]) -> dict:

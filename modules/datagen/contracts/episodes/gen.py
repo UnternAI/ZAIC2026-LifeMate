@@ -5,6 +5,9 @@ from typing import Literal
 from pydantic import ConfigDict
 from pydantic import Field
 from pydantic import JsonValue
+from pydantic import SerializerFunctionWrapHandler
+from pydantic import model_serializer
+from pydantic.json_schema import SkipJsonSchema
 
 from modules.datagen.contracts.native import Contract
 
@@ -108,6 +111,16 @@ class ValueRefGen(Contract):
     path: str | None = None
     expr: str | None = None
     literal: JsonValue | None = None
+
+
+    translated_from: SkipJsonSchema[str | None] = None
+
+    @model_serializer(mode="wrap")
+    def _dump_without_unset_translation(self, handler: SerializerFunctionWrapHandler) -> dict:
+        out = handler(self)
+        if out.get("translated_from") is None:
+            out.pop("translated_from", None)
+        return out
 
 
 class PlannedCallGen(Contract):

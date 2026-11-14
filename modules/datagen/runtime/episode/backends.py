@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Awaitable
 from collections.abc import Callable
 from collections.abc import Sequence
@@ -11,7 +10,6 @@ from typing import Protocol
 
 import modules.datagen.runtime.episode.rows as rows
 from modules.datagen.runtime.episode.adapter import final_text
-from modules.datagen.runtime.episode.adapter import harness_modules
 from modules.datagen.runtime.episode.blind import teacher_messages
 from modules.datagen.runtime.episode.blind import teacher_tools
 from modules.datagen.runtime.providers.base import ChatRequest

@@ -133,6 +133,8 @@ def ungrounded_free_text(case: Any, ctx: GateCtx) -> list[dict]:
     spoken = speech_texts(case, "text", ctx)
     texts = [t for t in spoken.values() if t] or [case.public.utterance.audio_text]
     speech_vi = is_vietnamese(" ".join(texts))
+    marked = "text_lang:en" in getattr(case, "tags", ())
+    authored = ((_author(case, ctx) or {}).get("blueprint") or {}).get("calls", ()) if marked else ()
     out = []
     for key, kind in case.gold.provenance.items():
         if kind not in GROUNDED_KINDS:
@@ -143,7 +145,14 @@ def ungrounded_free_text(case: Any, ctx: GateCtx) -> list[dict]:
         props = tools.get(call["name"], {}).get("parameters", {}).get("properties", {})
         if props.get(arg, {}).get("x-match") != "fuzzy" or not isinstance(value, str):
             continue
-        if is_vietnamese(value) != speech_vi:
+        if marked:
+            index = int(slot.removeprefix("call_"))
+            planned = authored[index] if index < len(authored) else {}
+            ref = (planned.get("args") or {}).get(arg) or {}
+            if (f"translation:{key}" in case.tags and kind == "free_text" and ref.get("kind") == "free_text" and ref.get("translated_from")
+                    and planned.get("tool") == call["name"] and ref.get("literal") == value):
+                continue
+        elif is_vietnamese(value) != speech_vi:
             continue
         said = to_spoken(value)
         best = max(max(span_f1(value, t), span_f1(said, t)) for t in texts)

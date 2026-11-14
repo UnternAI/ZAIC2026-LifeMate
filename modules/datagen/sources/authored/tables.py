@@ -88,7 +88,12 @@ _B5_LONG = f"chain3_apps+chain3_closing_text+{_B5_COMMON}"
 _B5_ORDERS = f"chain3_apps+{_B5_COMMON}"
 
 
-T_TIME_IN_TEXT = ("sms.send", "notes.create")
+B6_ENGLISH_SHARE = 0.10
+
+
+def tool_fits_kind(tool: str, kind: str) -> bool:
+
+    return tool in B6_KIND_TOOLS.get(kind, (tool,)) and kind in B6_TOOL_KINDS.get(tool, (kind,))
 
 
 B6_FIRST_INDEX = 25

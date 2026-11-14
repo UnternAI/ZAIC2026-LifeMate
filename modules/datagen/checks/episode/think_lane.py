@@ -52,7 +52,8 @@ def solver_hints(ctx: Any) -> tuple[str, ...]:
 
 def gate_inputs(cfg: Any, solver_text: str, *more: str) -> dict[str, Any]:
 
-    if not english_frame(cfg.gates) or "solver_hints" not in {
+    routed_rc2 = getattr(cfg.gates, "teacher_policy", None) == "rc2"
+    if (not english_frame(cfg.gates) and not routed_rc2) or "solver_hints" not in {
         f.name for f in fields(GateCtx)
     }:
         return {}

@@ -26,6 +26,7 @@ from modules.datagen.contracts.native import canonical_bytes
 from modules.datagen.contracts.native import canonical_hash
 from modules.datagen.runtime.paths import REPO
 from modules.datagen.sources.asr.authored import AsrHypsGen
+from modules.datagen.sources.authored.authorization_pair import AuthorizationPair
 from modules.datagen.sources.curriculum.cells import Cell
 from modules.datagen.sources.prepared_synthetic import MAX_ASSET_BYTES
 from modules.datagen.sources.prepared_synthetic import PreparedAsset
@@ -41,7 +42,7 @@ WORLDS = (0, 1)
 WAVE_WORLDS = (2, 3)
 MANIFEST = "manifest.json"
 
-SLOT_INDEX = r"3[0-2]|[12]\d|\d"
+SLOT_INDEX = r"3[0-4]|[12]\d|\d"
 SLOT_RE = re.compile(rf"^w([0-3])\.b({SLOT_INDEX})$")
 TOPUP_FIRST_INDEX = 8
 TOPUP_JOIN = "+"
@@ -83,6 +84,7 @@ class FamilyDoc(Contract):
 
     topup: SkipJsonSchema[str | None] = None
     topup_skip: SkipJsonSchema[tuple[str, ...]] = ()
+    authorization_pair: SkipJsonSchema[AuthorizationPair | None] = None
 
     @model_validator(mode="after")
     def _wave_fields(self) -> FamilyDoc:
@@ -106,6 +108,12 @@ class FamilyDoc(Contract):
         bad = [k for k in self.topup_skip if not is_topup_key(k)]
         if bad or len(set(self.topup_skip)) != len(self.topup_skip):
             raise ValueError(f"topup_skip holds distinct top-up slot keys (w0 / w1, b{TOPUP_FIRST_INDEX} and above): {bad or self.topup_skip}")
+        if self.authorization_pair is not None:
+            pair = self.authorization_pair
+            if "B8" not in topup_names(self.topup) or pair.family != self.family_id or (pair.act_slot, pair.withdrawn_slot) != ("w1.b33", "w1.b34"):
+                raise ValueError("authorization_pair must bind this family's registered B8 slots")
+            if pair.act_slot in self.topup_skip or pair.withdrawn_slot in self.topup_skip:
+                raise ValueError("B8 pair members cannot be individually skipped")
         return self
 
     @model_serializer(mode="wrap")
@@ -119,6 +127,8 @@ class FamilyDoc(Contract):
             out.pop("topup", None)
         if not out.get("topup_skip"):
             out.pop("topup_skip", None)
+        if out.get("authorization_pair") is None:
+            out.pop("authorization_pair", None)
         return out
 
 

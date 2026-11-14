@@ -116,7 +116,7 @@ TOPUP_TABLES["B7"] = _rows(
 )
 
 
-TOPUP_STACKS = frozenset({"B5", "B6"})
+TOPUP_STACKS = frozenset({"B5", "B6", "B8"})
 
 
 def flow_plan(plan: SlotPlan, flow: str | None) -> SlotPlan:

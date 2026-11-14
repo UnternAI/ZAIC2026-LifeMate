@@ -51,6 +51,10 @@ def test_the_plan_freezes_the_gate_and_the_history_order(tmp_path):
     assert st.plan_options(run_args(tmp_path, "--rate-retries", "2")) == default
 
 
+def folder_bytes(folder: Path) -> dict[str, bytes]:
+    return {str(p.relative_to(folder)): p.read_bytes() for p in sorted(folder.rglob("*")) if p.is_file()}
+
+
 def test_width_is_one_flag_over_chunk_processes():
     assert st.layout(16, 10) == [4, 4, 4, 4]
     assert st.layout(16, 1) == [16]

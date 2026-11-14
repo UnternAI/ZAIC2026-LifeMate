@@ -47,6 +47,7 @@ def check_lora_pairs(param_names, preset: str) -> dict:
 DEFAULTS = {
     "data": None, "eval_data": None, "model": "unsloth/Qwen3.5-4B", "revision": None,
     "out": "outputs/qwen35-4b-lifemate", "max_len": 16384, "load_4bit": False,
+    "grad_ckpt": "unsloth",
     "r": 16, "alpha": 16, "lora_dropout": 0.0, "use_rslora": False, "target": "base128",
     "epochs": 2.0, "max_steps": -1, "lr": 2e-4, "scheduler": "cosine", "warmup_ratio": 0.03,
     "weight_decay": 0.01, "max_grad_norm": 1.0, "optim": "adamw_8bit",
@@ -433,7 +434,7 @@ FINGERPRINT_HARD = ("data_sha256", "eval_sha256", "rows", "rows_per_update", "ep
 
                     "replay_share", "replay_sha256", "exclude_ids_sha256", "rows_new", "rows_replay")
 FINGERPRINT_SOFT = ("world", "grad_accum", "batch_size", "eval_every_frac", "save_every_frac", "save_total_limit",
-                    "stop_after_epoch", "eval_max_rows", "select_by")
+                    "stop_after_epoch", "eval_max_rows", "select_by", "grad_ckpt")
 
 
 def run_fingerprint(cfg: dict, *, world: int, rows: int, data_sha: str, eval_sha, init_sha, extra=None) -> dict:

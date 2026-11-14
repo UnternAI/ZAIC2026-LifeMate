@@ -1,5 +1,6 @@
 import asyncio
 import json
+import pytest
 
 from modules.datagen.world.semantic_alias import (
     AliasBundleGen,

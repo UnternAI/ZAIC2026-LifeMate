@@ -337,6 +337,9 @@ class Config(_Cfg):
             from modules.datagen.sources.curriculum.splits import read_id_list
 
             value = {"configuration": value, "c3_ids": sorted(set(read_id_list(self.cases.c3.ids_file)))}
+        if self.cases.c3.alias_table_file:
+            value = {"configuration": value, "c3_alias_table_sha256": hashlib.sha256(
+                Path(self.cases.c3.alias_table_file).read_bytes()).hexdigest()}
         if self.c2_source == "authored_families":
             from modules.datagen.sources.authored.pack import AuthoredPack
 

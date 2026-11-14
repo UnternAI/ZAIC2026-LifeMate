@@ -27,6 +27,7 @@ from modules.datagen.sft.episodes import write_jsonl
 from modules.datagen.sft.episodes import write_text
 from modules.datagen.sources.base import load_case
 from modules.datagen.world.state import WorldSpec
+from modules.datagen.sft.episodes.renamed import one_sided, shown_gold_label, shown_initial_entry, source_speech, source_provenance
 
 RECORD = "authored_candidate_export.v1"
 SET_NAME = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
@@ -167,6 +168,45 @@ def _add_case(
             target.add_asr(audio, text)
     for entry in _catalog_entries(rt, run, case.env.installed):
         target.add_app(entry)
+
+
+def _add_renamed_case(rt: Any, run: RunDir, target: _Split, case: CaseSpec, meta: dict) -> None:
+
+    from modules.datagen.sources.base import train_samples
+    from modules.datagen.world.rename import RenameMap
+    from modules.datagen.sft.episodes.c3_compatibility import require_compatible
+
+    speech = source_speech(case)
+    require_compatible(target.apps, case.public.catalog)
+    env = rt.train_env(case.env.train_id)
+    initial = env.export_initial_entry()
+    results = []
+    for call in case.gold.calls:
+        args = call.get("arguments") or {}
+        if not env.validate(call["name"], args)["ok"]:
+            raise SplitError("C3 gold schema rejected on replay")
+        result = env.call(call["name"], args)
+        if isinstance(result, dict) and result.get("ok") is False:
+            raise SplitError("C3 gold call rejected on replay")
+        results.append(result)
+    if env.get_state_hash() != case.gold.final_hash:
+        raise SplitError("C3 gold replay hash differs from stored gold hash")
+    rmap = RenameMap(**BlobStore(run.blobs).get_json(case.env.rename_sha))
+    final = train_samples()[case.env.train_id]["label"].get("final_state", {})
+    label = shown_gold_label(case, rmap, results, final)
+    apps = sorted({rmap.apps.get(a, a) for a in gold_apps(case)})
+    target.items[case.case_id] = case.public.to_item() | {
+        "label": label,
+        "_meta": meta | {"apps": apps, "multi_app": len(apps) > 1,
+                         "gold_state_hash": case.gold.final_hash, "requires_original_train": True}
+                         | source_provenance(case),
+    }
+    target.worlds[case.case_id] = {"id": case.case_id, "entry": shown_initial_entry(case, rmap, initial)}
+    for entry in case.public.catalog["apps"]:
+        if entry["id"] != SYS_APP:
+            target.add_app(entry)
+    for audio, text in sorted(speech.items()):
+        target.add_asr(audio, text)
 
 
 CASE_OF_AUDIO = re.compile(r"(lmgen-[a-z0-9]+-[0-9a-f]+-[a-z]+\d+)")

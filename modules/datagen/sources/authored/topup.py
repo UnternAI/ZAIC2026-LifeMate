@@ -437,7 +437,12 @@ def closing_texts(pack: AuthoredPack, doc: Any) -> list[tuple[int, str, Any]]:
     if not any(tools[c.tool].kind == "read" for c in calls[:-1]):
         return []
     last = len(calls) - 1
-    return [(last, n, r) for n, r in calls[last].args.items() if (p := lints._param(tools[calls[last].tool], n)) is not None and p.fuzzy]
+    t_last = uses_t(doc) and known_tools.is_t_tool(calls[last].tool)
+    return [
+        (last, n, r)
+        for n, r in calls[last].args.items()
+        if (p := lints._param(tools[calls[last].tool], n)) is not None and p.fuzzy and (not t_last or known_tools.text_role(calls[last].tool, n) == "message")
+    ]
 
 
 B6_NAMES = 2

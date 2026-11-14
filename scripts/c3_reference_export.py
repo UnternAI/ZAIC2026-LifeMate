@@ -6,7 +6,7 @@ from collections import Counter
 import json
 from pathlib import Path
 
-from modules.datagen.contracts.native import ArtifactRef, canonical_hash
+from modules.datagen.contracts.native import ArtifactRef, Contract, canonical_hash
 from modules.datagen.runtime.paths import run_layout
 from modules.datagen.runtime.storage.episode_store.blobs import BlobStore
 from modules.datagen.sft.episodes import sql, write_jsonl, write_text
@@ -29,6 +29,20 @@ def missing_attempt_disposition(disposition):
         "rejected": "rejected", "unsent": "unsent",
         "blocked_infra": "blocked_infra",
     }.get(disposition, "unknown")
+
+
+class SelectedAttempt(Contract):
+    case_id: str
+    run: str
+    case_sha: str
+    attempt_id: str
+
+
+def load_selection(path):
+    items = [SelectedAttempt.model_validate(r) for r in json.loads(path.read_text())]
+    if not items or len(items) != len({r.case_id for r in items}):
+        raise ValueError("selection must contain unique nonempty case identities")
+    return {r.case_id: r for r in items}
 
 
 if __name__ == "__main__":

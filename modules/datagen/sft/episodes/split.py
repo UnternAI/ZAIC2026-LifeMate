@@ -114,8 +114,14 @@ class _Split:
     worlds: dict[str, dict] = field(default_factory=dict)
     asr: dict[str, str] = field(default_factory=dict)
     apps: dict[str, dict] = field(default_factory=dict)
+    projected_sys: dict | None = None
 
     def add_app(self, entry: dict) -> None:
+        if entry["id"] == SYS_APP:
+            if self.projected_sys is not None and self.projected_sys != entry:
+                raise SplitError("sys has two different projected catalog entries")
+            self.projected_sys = entry
+            return
         old = self.apps.get(entry["id"])
         if old is not None and old != entry:
             raise SplitError(f"app {entry['id']}: two different catalog entries")
@@ -177,7 +183,7 @@ def _add_renamed_case(rt: Any, run: RunDir, target: _Split, case: CaseSpec, meta
     from modules.datagen.sft.episodes.c3_compatibility import require_compatible
 
     speech = source_speech(case)
-    require_compatible(target.apps, case.public.catalog)
+    require_compatible(target.apps | ({SYS_APP: target.projected_sys} if target.projected_sys is not None else {}), case.public.catalog)
     env = rt.train_env(case.env.train_id)
     initial = env.export_initial_entry()
     results = []
@@ -203,8 +209,7 @@ def _add_renamed_case(rt: Any, run: RunDir, target: _Split, case: CaseSpec, meta
     }
     target.worlds[case.case_id] = {"id": case.case_id, "entry": shown_initial_entry(case, rmap, initial)}
     for entry in case.public.catalog["apps"]:
-        if entry["id"] != SYS_APP:
-            target.add_app(entry)
+        target.add_app(entry)
     for audio, text in sorted(speech.items()):
         target.add_asr(audio, text)
 

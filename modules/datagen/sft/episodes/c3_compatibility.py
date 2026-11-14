@@ -19,8 +19,6 @@ class CatalogIncompatibility(ExportError):
 def app_entries(catalog: dict) -> dict[str, dict]:
     entries = {}
     for app in catalog["apps"]:
-        if app["id"] == "sys":
-            continue
         if app["id"] in entries and entries[app["id"]] != app:
             raise CatalogIncompatibility([app["id"]])
         entries[app["id"]] = app

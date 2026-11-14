@@ -216,7 +216,10 @@ class AuthoredFamiliesSource(SynthApps):
     def _redraw_noise(self, ctx: RunCtx, slot: PlanRow, a: Authored, k: int, case: CaseSpec) -> CaseSpec:
 
         from modules.datagen.checks.episode.textutil import reference_year
+        from modules.datagen.sources.asr.case_mix import RELEASE_AFTER
+        from modules.datagen.sources.asr.case_mix import record_tags
         from modules.datagen.sources.base import case_asr_gates
+        from modules.datagen.sources.base import history_texts
         from modules.datagen.sources.base import history_values_lost
         from modules.datagen.sources.base import with_speech
         from modules.datagen.sources.synthetic.apps import speech_seed
@@ -225,14 +228,23 @@ class AuthoredFamiliesSource(SynthApps):
             return case
         channel = ctx.asr.get("noise")
         year = reference_year(case.public.context.get("current_time"))
+        first = speech_seed(slot.seed, a.role, k)
+        mixed = getattr(channel, "case_mix", None) is not None
+        used, release = first, False
         for j in range(1, NOISE_REDRAWS + 1):
             gates = case_asr_gates(case, "asr", ctx.blobs)
 
 
             if all(g.status != "fail" for g in gates.values()) and not history_values_lost(case.public, year, case.gold.calls):
                 break
-            public = with_speech(case.public, channel, speech_seed(slot.seed, a.role, k) + REDRAW_STEP * j)
+            used, release = first + REDRAW_STEP * j, mixed and j > RELEASE_AFTER
+            public = with_speech(case.public, channel, used, mix_seed=first if mixed else None, mix_release=release)
             case = dataclasses.replace(case, public=public)
+        if mixed:
+            records = channel.records(
+                case.public.utterance, history_texts(case.public), used, mix_seed=first, mix_release=release
+            )
+            case = dataclasses.replace(case, tags=case.tags | record_tags(records))
         return case
 
 

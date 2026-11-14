@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from pydantic import ConfigDict
 from pydantic import Field
 from pydantic import JsonValue
+from pydantic import model_serializer
 from pydantic import model_validator
 
 from modules.datagen.contracts.native import Contract
@@ -82,6 +83,19 @@ class LineageMeta(Contract):
     world_id: str | None = None
 
 
+class AsrTurnCase(Contract):
+
+
+    turn: str
+    assigned: str | None
+    assigned_kind: str | None
+    realised: str
+    kind: str | None
+    tries: int
+    fallback: bool
+    released: bool = False
+
+
 class RowMeta(Contract):
 
 
@@ -101,6 +115,15 @@ class RowMeta(Contract):
     renderer: str
     hard: bool = False
     lineage: LineageMeta
+    asr_cases: tuple[AsrTurnCase, ...] | None = None
+
+    @model_serializer(mode="wrap")
+    def _omit_unset_asr_cases(self, handler):
+
+        out = handler(self)
+        if isinstance(out, dict) and out.get("asr_cases") is None:
+            out.pop("asr_cases", None)
+        return out
 
 
 class SessionRow(Contract):

@@ -85,4 +85,10 @@ class RepairCompletionTests(unittest.TestCase):
     repair=LedgerTests.repair
 
 
+class SetUnknownTests(unittest.TestCase):
+    setUp=LedgerTests.setUp
+    tearDown=LedgerTests.tearDown
+    verdict=LedgerTests.verdict
+
+
 if __name__=='__main__':unittest.main()

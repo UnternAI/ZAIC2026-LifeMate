@@ -59,6 +59,62 @@ def english_sentences(thinking: str) -> list[str]:
 ENGLISH_MAX_VI_SHARE = 0.50
 
 
+_ENGLISH_TARGET = re.compile(r"(?:in|into)\s+english", re.I)
+
+
+_OUTPUT_SUBJECT = re.compile(
+    r"\b(?:translation|message|note|title|body|text|sentence|content|reply|response|argument)\b", re.I
+)
+_REASONING_INSTRUCTION = re.compile(
+    r"\b(?:think(?:ing)?|reason(?:ing)?|analysis|analy[sz]e|instructions?|rules?|prompt|hint|search|lookup)\b"
+    r"|\blook\s+up\b", re.I,
+)
+
+
+def _current_request_sources(last_user: str | None) -> tuple[str, ...]:
+
+    text = last_user.strip() if isinstance(last_user, str) else ""
+    if not text:
+        return ()
+    if "<" not in text and ">" not in text:
+        return (text,)
+    match = re.fullmatch(r'<user_speech(?: turn="current")?>\n([^<>]+)\n</user_speech>', text)
+    if match is None:
+        return ()
+    lines = match[1].splitlines()
+    if len(lines) == 1 and not re.match(r"(?:main|alt_\w+|diff|gipformer|whisper):", lines[0]):
+        return (lines[0],)
+    if len(lines) == 2 and lines[0].startswith("gipformer: ") and lines[1].startswith("whisper: "):
+        sources = (lines[0][11:], lines[1][9:])
+        return sources if all(value.strip() for value in sources) else ()
+    legacy = re.fullmatch(r"main: ([^\n]+)\n(?:alt_whisper: ([^\n]+)\n)?diff: [^\n]+", match[1])
+    return tuple(value for value in legacy.groups() if value is not None) if legacy else ()
+
+
+def language_talk(reasoning: str, visible: str, *, last_user: str | None) -> bool:
+
+    sources = _current_request_sources(last_user)
+    requested = bool(sources)
+    for source in sources:
+        request = _QUOTED_REQUEST.sub(" ", source)
+        requested = requested and bool(_REQUESTED_ENGLISH.search(request)) and not _NEGATED_TARGET.search(request)
+    text = reasoning or ""
+    for match in LANGUAGE_TALK.finditer(text):
+        phrase = match.group(0)
+        if _ENGLISH_TARGET.fullmatch(phrase):
+            start = max((text.rfind(mark, 0, match.start()) for mark in ".!?;\n"), default=-1) + 1
+            end = min((index for mark in ".!?;\n" if (index := text.find(mark, match.end())) >= 0), default=len(text))
+            clause = text[start:end]
+            if requested and _OUTPUT_SUBJECT.search(text[start:match.start()]) and not _REASONING_INSTRUCTION.search(clause):
+                continue
+            return True
+        if re.fullmatch(r"english\s+(?:thinking|reasoning)", phrase, re.I):
+            return True
+        if phrase.lower() not in (visible or "").lower():
+            return True
+    return False
+
+
 ENGLISH_MAX_CHARS = 1355
 
 

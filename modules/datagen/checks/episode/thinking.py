@@ -10,7 +10,6 @@ from typing import Mapping
 
 from modules.datagen.contracts.native import GateResult
 import modules.datagen.checks.thinking.language as L
-import modules.datagen.checks.thinking.step as S
 from modules.datagen.checks.thinking.language import (
     LANGUAGE_POLICY_VERSION,
     check_language,
@@ -59,6 +58,7 @@ class StepInfo:
     ]
     catalog_text: str
     call_name: str | None = None
+    last_user: str | None = None
 
 
 def english_frame(cfg: Any) -> bool:
@@ -120,6 +120,7 @@ def step_from_capture(
         frozenset(ids),
         catalog_text(tools),
         call_name,
+        next((m.get("content") for m in reversed(capture.messages) if m.get("role") == "user"), None),
     )
 
 
@@ -162,7 +163,7 @@ def core_register(s: StepInfo, ctx: GateCtx) -> str | None:
     if _english(ctx):
         if not L.is_english(s.note):
             return "not_english"
-        if S._talk(L.LANGUAGE_TALK, s.note, s.visible):
+        if L.language_talk(s.note, s.visible, last_user=s.last_user):
             return "language_talk"
         return None
     if check_language(s.note).status == "fail":

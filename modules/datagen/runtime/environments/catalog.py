@@ -8,6 +8,7 @@ from typing import Sequence
 from modules.datagen.contracts.episodes.work import LiveEnv
 from modules.datagen.runtime.environments import audit_guard
 from modules.datagen.world.appspec import AppSpec
+from modules.datagen.world.catalog_form import CatalogForm
 from modules.datagen.world.rename import AliasedSession, RenameMap
 from modules.datagen.world import scored_hash
 from modules.datagen.world.runtime import WorldRuntime
@@ -31,7 +32,7 @@ class CatalogRuntime(WorldRuntime):
         self.catalog = {
             "apps": [
                 *others,
-                *(app.catalog_entry for app in self._apps.values()),
+                *(self.catalog_entry(app) for app in self._apps.values()),
                 *system,
             ]
         }
@@ -79,6 +80,7 @@ class CatalogRuntime(WorldRuntime):
         session = self.zt.Session(
             sid, copy.deepcopy(world.entry(installed, tools)), catalog
         )
+        session._catalog_form = self.catalog_form
         if self.synth_hash != scored_hash.POLICY:
             return session
         free = scored_hash.free_text_by_app(
@@ -115,8 +117,8 @@ class TrainEnv:
 _runtime: CatalogRuntime | None = None
 
 
-def get_runtime() -> CatalogRuntime:
+def get_runtime(*, catalog_form: CatalogForm = "legacy") -> CatalogRuntime:
     global _runtime
-    if _runtime is None:
-        _runtime = CatalogRuntime()
+    if _runtime is None or _runtime.catalog_form != catalog_form:
+        _runtime = CatalogRuntime(catalog_form=catalog_form)
     return _runtime

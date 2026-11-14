@@ -105,7 +105,7 @@ def check_context(cfg: Any, out: Path, pack: AuthoredPack, notes: list[str]) -> 
     from modules.datagen.runtime.environments.catalog import CatalogRuntime
     from modules.datagen.runtime.storage.episode_store.blobs import BlobStore
 
-    rt = CatalogRuntime()
+    rt = CatalogRuntime(catalog_form=cfg.c2_authored_catalog_form)
     rt.synth_hash = cfg.gates.synth_hash
     rt.temporal_spoken = bool(cfg.gates.temporal_spoken)
     from modules.datagen.sources.asr.base import set_speech_format

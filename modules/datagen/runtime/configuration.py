@@ -240,6 +240,7 @@ class Config(_Cfg):
 
 
     c2_authored_tracks: Literal["text", "asr"] | None = None
+    c2_authored_catalog_form: Literal["legacy", "btc_v1"] = "legacy"
     case_kinds: tuple[Literal["c1", "c2", "c3", "c4", "c5"], ...] | None = None
     run: RunCfg
     pins: PinsCfg
@@ -304,6 +305,8 @@ class Config(_Cfg):
 
         out = handler(self)
         if isinstance(out, dict):
+            if out.get("c2_authored_catalog_form") == "legacy":
+                out.pop("c2_authored_catalog_form", None)
             for key in ("c2_authored_pack", "c2_authored_select", "c2_authored_distractors", "c2_authored_tracks"):
                 if out.get(key) is None:
                     out.pop(key, None)

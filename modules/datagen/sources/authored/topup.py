@@ -1,14 +1,17 @@
 from __future__ import annotations
 
 import dataclasses
+import json
 import re
 from collections import Counter
 from collections.abc import Iterable
 from collections.abc import Sequence
+from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import Any
 
 from modules.datagen.checks.episode.textutil import norm
+from modules.datagen.checks.episode.textutil import times_in_text
 from modules.datagen.sources.authored import known as known_tools
 from modules.datagen.sources.authored import lints
 from modules.datagen.sources.authored import tables
@@ -451,3 +454,135 @@ B6_NAMES = 2
 def _iso_time(value: Any) -> bool:
     m = lints._ISO_VALUE.fullmatch(value) if isinstance(value, str) else None
     return m is not None and m.group(4) is not None
+
+
+def _profile(world: Any) -> dict:
+
+    found = getattr(world, "user_profile", None)
+    if found is None:
+        found = (getattr(world, "context", None) or {}).get("user_profile")
+    return found if isinstance(found, dict) else {}
+
+
+def _instant(value: Any) -> Any:
+
+    if not isinstance(value, str) or lints._ISO_VALUE.fullmatch(value.strip()) is None:
+        return None
+    return known_tools._instant(value.strip())
+
+
+def _same_instant(a: Any, b: Any) -> bool:
+    try:
+        return a == b if (a.tzinfo is None) == (b.tzinfo is None) else a.date() == b.date() and a.time() == b.time()
+    except AttributeError:
+        return False
+
+
+def _minutes(a: Any, b: Any) -> int | None:
+
+    try:
+        return round((a - b).total_seconds() / 60)
+    except TypeError:
+        return None
+
+
+def _iso_leaves(obj: Any) -> list[tuple[str, Any]]:
+
+    return [(v, t) for v in lints._leaves(obj) if (t := _instant(v)) is not None]
+
+
+def _executed(session: dict | None, i: int, name: str) -> Any:
+    calls = (session or {}).get("calls", ())
+    args = calls[i].get("arguments") if i < len(calls) else None
+    return args.get(name) if isinstance(args, dict) else None
+
+
+def _carried(ref: Any, results: list | None) -> Any:
+
+    from modules.datagen.sources.curriculum.blueprint import get_path
+
+    if ref.kind != "free_text" or ref.step is None or not ref.path or results is None or not 0 <= ref.step < len(results):
+        return None
+    ok, value = get_path(results[ref.step], ref.path)
+    return value if ok and not isinstance(value, (dict, list)) else None
+
+
+def _acted_rows(bp: Any, results: list | None) -> list[tuple[int, dict]]:
+
+    from modules.datagen.sources.curriculum.blueprint import get_path
+
+    out, seen = [], set()
+    for c in bp.calls:
+        for r in c.args.values():
+            prefix = lints.row_prefix(r.path) if r.step is not None else None
+            if prefix is None or (r.step, prefix) in seen or results is None or not 0 <= r.step < len(results):
+                continue
+            seen.add((r.step, prefix))
+            ok, row = get_path(results[r.step], prefix)
+            if ok and isinstance(row, dict):
+                out.append((r.step, row))
+    return out
+
+
+def _name_masks(bp: Any, results: list | None) -> list[str]:
+
+    family = [r for c, r in zip(bp.calls, results or []) if not known_tools.is_t_tool(c.tool)]
+    texts = [m for m in bp.must_say if isinstance(m, str)] + [v for v in lints._leaves(family) if isinstance(v, str)]
+    return sorted({t for t in texts if any(ch.isupper() for ch in t) and _instant(t) is None}, key=len, reverse=True)
+
+
+def _field_description(pack: Any, tool: str, path: str | None) -> str:
+
+    field = (path or "").split(".")[-1]
+    for spec in pack.apps.values():
+        if spec.app_id != lints._app(tool):
+            continue
+        t = next((t for t in spec.tools if f"{spec.app_id}.{t.name}" == tool), None)
+        coll = next((c for c in spec.collections if t is not None and c.name == t.effect.collection), None)
+        f = next((f for f in (coll.fields if coll else ()) if f.name == field), None)
+        return str(getattr(f, "description", "") or "")
+    return ""
+
+
+def _temporal(tools: dict, call: Any, name: str) -> bool:
+
+    if known_tools.is_t_tool(call.tool):
+        tp = known_tools.T_TOOLS[call.tool].params.get(name)
+        return tp is not None and tp.kind in (known_tools.DATE_TIME, known_tools.DATE)
+    p = lints._param(tools[call.tool], name) if call.tool in tools else None
+    return p is not None and p.format in TEMPORAL_FORMATS
+
+
+def _row_times(bp: Any, session: dict | None, results: list | None) -> bool:
+
+    for i, c in enumerate(bp.calls):
+        if not known_tools.is_t_tool(c.tool):
+            continue
+        for name, ref in c.args.items():
+            tp = known_tools.T_TOOLS[c.tool].params.get(name)
+            if tp is None:
+                continue
+            if tp.kind == known_tools.FREE_TEXT and _instant(_carried(ref, results)) is not None:
+                return True
+            if tp.kind == known_tools.DATE_TIME and ref.kind in ("result", "calc") and ref.step is not None:
+                return True
+    return False
+
+
+def _session_dates(bp: Any, session: dict | None, results: list | None) -> list[Any]:
+
+    found = [t for c in (session or {}).get("calls", ()) for _, t in _iso_leaves(c.get("arguments"))]
+    found += [t for c in bp.calls for r in c.args.values() if (t := _instant(_carried(r, results))) is not None]
+    found += [t for _, row in _acted_rows(bp, results) for _, t in _iso_leaves(row)]
+    found += [t for c in bp.calls for r in c.args.values() if r.kind == "calc" and (m := lints._ISO_VALUE.search(str(r.expr or ""))) and (t := _instant(m.group(0))) is not None]
+    return found
+
+
+def _names_field(text: str, description: str, value: Any) -> bool:
+
+    m = lints._ISO_VALUE.fullmatch(str(value)) if isinstance(value, str) else None
+    words = (FIELD_WORDS_TIME if m.group(4) is not None else FIELD_WORDS_DATE) if m is not None else ()
+    if any(lints.contains_term(text, w) for w in words):
+        return True
+    head = norm(description).split()
+    return bool(head) and lints.contains_term(text, " ".join(head[:2]))

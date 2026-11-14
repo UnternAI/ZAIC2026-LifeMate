@@ -11,6 +11,8 @@ from typing import Any
 from modules.datagen.checks.episode.textutil import norm
 from modules.datagen.sources.authored import lints
 from modules.datagen.sources.authored import tables
+from modules.datagen.sources.authored.flows import uses_t
+from modules.datagen.sources.authored.known import collections as t_collections
 from modules.datagen.sources.authored.pack import AuthoredPack
 from modules.datagen.sources.authored.pack import PackIssue
 from modules.datagen.sources.authored.pack import is_topup_key
@@ -161,7 +163,7 @@ def target_of(state: CheckState, key: str) -> tuple[str, str] | None:
         return chain3_known_target(pack, doc)
     if doc is None or plan is None or "M" not in pack.apps:
         return None
-    tools, main, calls = lints._tools(pack.apps.values()), pack.apps["M"].app_id, doc.blueprint.calls
+    tools, main, calls = lints._flow_tools(doc, pack.apps), pack.apps["M"].app_id, doc.blueprint.calls
     last = next((i for i in reversed(range(len(calls))) if calls[i].tool in tools and tools[calls[i].tool].kind == "write" and lints._app(calls[i].tool) == main), None)
     if last is None:
         return None
@@ -415,7 +417,7 @@ def _id_like(p: Any) -> bool:
 
 def chain3_known_target(pack: AuthoredPack, doc: Any) -> tuple[str, str] | None:
 
-    tools, calls = lints._tools(pack.apps.values()), doc.blueprint.calls
+    tools, calls = lints._flow_tools(doc, pack.apps), doc.blueprint.calls
     found = [
         (c.tool, n)
         for i, c in enumerate(calls)
@@ -428,7 +430,7 @@ def chain3_known_target(pack: AuthoredPack, doc: Any) -> tuple[str, str] | None:
 
 def closing_texts(pack: AuthoredPack, doc: Any) -> list[tuple[int, str, Any]]:
 
-    tools, calls = lints._tools(pack.apps.values()), doc.blueprint.calls
+    tools, calls = lints._flow_tools(doc, pack.apps), doc.blueprint.calls
     if not calls or any(c.tool not in tools for c in calls) or tools[calls[-1].tool].kind != "write":
         return []
     if not any(tools[c.tool].kind == "read" for c in calls[:-1]):

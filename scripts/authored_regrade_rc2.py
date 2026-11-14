@@ -30,6 +30,22 @@ REPLY_MARK, REPLY_END = "\n</think>\n\n", "<|im_end|>"
 REPLY_SOURCE = "teacher_reply_pass"
 
 
+def is_masked(row: dict) -> bool:
+
+    segments = row["segments"]
+    return (len(segments) == 3 and [s[1] for s in segments] == [0, 0, 1]
+            and segments[0][0].endswith("<think>\n") and segments[1][0] == "\n</think>"
+            and segments[2][0].startswith("\n\n"))
+
+
+def filled_row(row: dict, thinking: str, group: str | None) -> dict:
+
+    if not group:
+        raise ValueError(f"{row['key']}: cannot restore full group; export manifest rows.group is missing")
+    prompt, close, action = row["segments"]
+    return {**row, "group": group, "segments": [list(prompt), [thinking + close[0] + action[0], action[1]]]}
+
+
 def single_period(prompt: str) -> tuple[str, int]:
 
     found = TOOLS.search(prompt)
@@ -124,14 +140,19 @@ def substitute_reply(row: dict, record: dict) -> tuple[dict, str]:
     return {**row, "segments": segments}, "substituted"
 
 
-def apply_sources(rows: list[dict], replies: list[Path] | None, thinking: list[Path] | None) -> tuple:
+def apply_sources(
+    rows: list[dict], replies: list[Path] | None, thinking: list[Path] | None, *,
+    native_keys: set[str] | None = None, full_group: str | None = None, pass_group: str | None = None,
+) -> tuple:
 
     original = rows
     reply_report = reply_sources = thinking_report = thinking_sources = None
     if replies:
         rows, reply_report, reply_sources = apply_replies(rows, replies)
     if thinking is not None:
-        fresh, thinking_report, thinking_sources = apply_thinking(original, thinking)
+        fresh, thinking_report, thinking_sources = apply_thinking(
+            original, thinking, native_keys=native_keys, full_group=full_group, pass_group=pass_group,
+        )
         merged = []
         reply_sources = reply_sources or {}
         for row, replacement in zip(rows, fresh):
@@ -140,6 +161,8 @@ def apply_sources(rows: list[dict], replies: list[Path] | None, thinking: list[P
                 merged.append(replacement)
                 if row["behaviour"] in REPLY_KINDS:
                     reply_sources[rid] = "teacher_think_pass"
+            elif thinking_sources[rid] == "teacher_native" or is_masked(replacement):
+                merged.append(row)
             else:
 
                 _, mark, action = row["segments"][-1][0].partition(REPLY_MARK)

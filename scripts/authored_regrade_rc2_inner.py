@@ -53,6 +53,13 @@ def closing_hints() -> tuple[str, ...]:
 
 
 def grade(row: dict, hints: tuple[str, ...], texts: list[str] | None = None) -> dict:
+
+    segments = row["segments"]
+    if (len(segments) == 3 and [s[1] for s in segments] == [0, 0, 1]
+            and segments[0][0].endswith("<think>\n") and segments[1][0] == "\n</think>"
+            and segments[2][0].startswith("\n\n")):
+        return {"key": row.get("key") or row["id"], "kind": row["behaviour"], "passed": None,
+                "reasons": [], "closing": "", "masked_at_solve": True}
     prompt, target = row["segments"][0][0], row["segments"][-1][0]
     reasoning, action = target.split(THINK_END, 1)
     action = action.replace("<|im_end|>", "").strip()
@@ -130,6 +137,9 @@ def main() -> int:
         if line.strip():
             row = json.loads(line)
             verdicts.append(grade(row, hints, reference.get(row.get("key") or row["id"])))
+    skipped = [v for v in verdicts if v.get("masked_at_solve")]
+    all_verdicts = verdicts
+    verdicts = [v for v in verdicts if not v.get("masked_at_solve")]
     total, passed, reasons = Counter(), Counter(), Counter()
     by_kind: dict[str, Counter] = {}
     examples: dict[str, list[str]] = {}
@@ -146,7 +156,7 @@ def main() -> int:
         "checker": getattr(TE, "CHECKER_ID", "?"),
         "language_policy": "english",
         "hint_texts": [p.name for p in args.prompt_file] + (["checker closing sentences"] if closing_hints() else []),
-        "rows": len(verdicts),
+        "rows": len(all_verdicts),
         "passed": sum(passed.values()),
         "failed": len(verdicts) - sum(passed.values()),
         "by_kind": {k: {"passed": passed[k], "rows": total[k]} for k in sorted(total)},
@@ -161,7 +171,20 @@ def main() -> int:
         "examples": examples,
         "thinking_chars": {k: quantiles([v["thinking_chars"] for v in verdicts if v["kind"] == k]) for k in sorted(total)},
     }
-    args.out.write_text("".join(json.dumps({k: v[k] for k in ("key", "kind", "passed", "reasons", "closing")}, ensure_ascii=False) + "\n" for v in verdicts), encoding="utf-8")
+    if skipped:
+        skipped_kinds = Counter(v["kind"] for v in skipped)
+        summary["masked_at_solve"] = {"rows": len(skipped), "by_kind": dict(skipped_kinds)}
+        for kind, count in skipped_kinds.items():
+            item = summary["by_kind"].setdefault(kind, {"passed": 0, "rows": 0})
+            item["rows"] += count
+            item["masked_at_solve"] = count
+    lines = []
+    for v in all_verdicts:
+        item = {k: v[k] for k in ("key", "kind", "passed", "reasons", "closing")}
+        if v.get("masked_at_solve"):
+            item["masked_at_solve"] = True
+        lines.append(json.dumps(item, ensure_ascii=False) + "\n")
+    args.out.write_text("".join(lines), encoding="utf-8")
     args.summary.write_text(json.dumps(summary, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     print(json.dumps({k: summary[k] for k in ("rows", "passed", "failed", "by_kind", "reasons")}, ensure_ascii=False))
     return 0

@@ -2,14 +2,19 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from itertools import combinations
+from typing import Any
 from typing import Literal
 
+from modules.datagen.sources.authored import known
 from modules.datagen.sources.authored.pack import FlowDoc
 from modules.datagen.sources.authored.pack import PackIssue
 
-RoleClass = Literal["M", "P", "H", "?"]
+RoleClass = Literal["M", "P", "H", "?", "T"]
 Kind = Literal["read", "write"]
 Step = tuple[RoleClass, Kind]
+
+
+T = "T"
 
 
 @dataclass(frozen=True)
@@ -40,6 +45,11 @@ class Flow:
         return self.apps >= 2
 
     @property
+    def calls_t(self) -> bool:
+
+        return any(role == T for role, _ in self.steps)
+
+    @property
     def shape(self) -> str:
 
         parts = []
@@ -68,6 +78,17 @@ B3_FLOWS = B3_FREE_FLOWS + ("K1p", "K1x", "K2p", "K2x", "K3m", "K3p", "K4h", "K4
 CHAIN3_FLOWS = ("F4", "F4c", "T3", "T3r", "T3q", "C5", "C5f", "R4", "R4c") + CHAIN3_ORDER_FLOWS
 
 
+def uses_t(doc: Any) -> bool:
+
+    flow = FLOWS.get(getattr(doc, "flow", None) or "")
+    return bool(flow and flow.calls_t)
+
+
+def kinds_for(doc: Any, tool_kinds: dict[str, str]) -> dict[str, str]:
+
+    return {**tool_kinds, **known.kinds()} if uses_t(doc) else tool_kinds
+
+
 def act_steps(flow: Flow) -> tuple[tuple[Step, ...], tuple[int, ...]]:
 
     if flow.twin and flow.ask_role:
@@ -92,6 +113,8 @@ def realise(flow: Flow, calls: list[tuple[str, Kind]]) -> dict[str, str] | None:
             return None
         role_class, kind = steps[i]
         role, ckind = calls[j]
+        if role_class == T or role == T:
+            return go(i + 1, j + 1, p) if (role_class, role, ckind) == (T, T, kind) else None
         if ckind != kind or role not in ROLE_CLASS:
             return None
         cls = ROLE_CLASS[role]
@@ -120,6 +143,8 @@ def _realise_free(steps: tuple[Step, ...], optional: tuple[int, ...], calls: lis
             return None
         letter, kind = steps[i]
         role, ckind = calls[j]
+        if letter == T or role == T:
+            return go(i + 1, j + 1, bound) if (letter, role, ckind) == (T, T, kind) else None
         if ckind != kind or role not in ROLE_CLASS:
             return None
         if letter in bound:

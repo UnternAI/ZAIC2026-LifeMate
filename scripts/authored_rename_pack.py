@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+from collections import Counter
 import datetime as dt
 import hashlib
 import json
@@ -154,6 +155,7 @@ class AppMap:
     collections: dict[str, str] = field(default_factory=dict)
     fields: dict[str, str] = field(default_factory=dict)
     enums: dict[str, str] = field(default_factory=dict)
+    enums_by: dict[str, dict[str, str]] = field(default_factory=dict)
 
     def tool(self, t: str) -> str:
         return self.tools.get(t, t)
@@ -167,27 +169,43 @@ class AppMap:
     def field_(self, f: str) -> str:
         return self.fields.get(f, f)
 
-    def inverse(self) -> AppMap:
-        return AppMap(
-            old=self.new,
-            new=self.old,
-            tools={v: k for k, v in self.tools.items()},
-            params={self.tool(t): {v: k for k, v in ps.items()} for t, ps in self.params.items()},
-            collections={v: k for k, v in self.collections.items()},
-            fields={v: k for k, v in self.fields.items()},
-            enums={v: k for k, v in self.enums.items()},
-        )
+    def value_map(self, owner: str | None) -> dict[str, str]:
 
-    def enum(self, values: Any, v: Any) -> Any:
+        return self.enums_by.get(owner, self.enums) if owner is not None else self.enums
 
-        if not values or not self.enums:
+    def enum(self, values: Any, v: Any, owner: str | None = None) -> Any:
+
+        table = self.value_map(owner)
+        if not values or not table:
             return v
         if isinstance(v, list):
-            return [self.enum(values, x) for x in v]
-        return self.enums.get(v, v) if isinstance(v, str) and v in values else v
+            return [self.enum(values, x, owner) for x in v]
+        return table.get(v, v) if isinstance(v, str) and v in values else v
+
+    def all_values(self) -> dict[str, str]:
+
+        seen: dict[str, set[str]] = {}
+        for table in (self.enums, *self.enums_by.values()):
+            for k, v in table.items():
+                seen.setdefault(k, set()).add(v)
+        return {k: next(iter(v)) for k, v in seen.items() if len(v) == 1}
 
     def renamed(self) -> bool:
-        return self.new != self.old or bool(self.tools or self.params or self.collections or self.fields or self.enums)
+        return self.new != self.old or bool(self.tools or self.params or self.collections or self.fields or self.enums or self.enums_by)
+
+
+def owner_enums(spec: dict) -> dict[str, set[str]]:
+
+    out: dict[str, set[str]] = {}
+    for c in spec["collections"]:
+        for f in c["fields"]:
+            if f.get("enum"):
+                out.setdefault(f["name"], set()).update(f["enum"])
+    for t in spec["tools"]:
+        for p in t["params"]:
+            if p.get("enum"):
+                out.setdefault(p["name"], set()).update(p["enum"])
+    return out
 
 
 def app_enums(spec: dict) -> list[tuple[str, ...]]:
@@ -263,7 +281,7 @@ class Names:
         self.ambiguous = {k: sorted(v) for k, v in table.items() if len(v) > 1}
         values: dict[str, set[str]] = {}
         for m in maps.values():
-            for old, new in m.enums.items():
+            for old, new in m.all_values().items():
                 values.setdefault(old, set()).add(new)
         self.enum_table = {k: next(iter(v)) for k, v in values.items() if len(v) == 1}
 
@@ -287,10 +305,25 @@ class Names:
 
     def enum_param(self, full: str, p: str, v: Any) -> Any:
         a, _ = self.split(full)
-        return self.maps[a].enum(self.param_enum(full, p), v) if a in self.maps else v
+        return self.maps[a].enum(self.param_enum(full, p), v, p) if a in self.maps else v
 
     def enum_field(self, a: str, f: str, v: Any, collection: str | None = None) -> Any:
-        return self.maps[a].enum(self.field_enum(a, f, collection), v) if a in self.maps else v
+        return self.maps[a].enum(self.field_enum(a, f, collection), v, f) if a in self.maps else v
+
+    def enum_prose(self, text: str, a: str, owner: str | None = None, values: Any = ()) -> str:
+
+        if not isinstance(text, str) or a not in self.maps:
+            return text
+        m = self.maps[a]
+        if owner is not None:
+            table = {k: v for k, v in m.value_map(owner).items() if k in set(values)}
+            return IDENT.sub(lambda x: table.get(x.group(0), x.group(0)), text) if table else text
+        table = m.all_values()
+        if not table:
+            return text
+
+
+        return IDENT.sub(tok, text)
 
 
     def app(self, a: str) -> str:
@@ -332,8 +365,6 @@ class Names:
 
         def tok(m: re.Match) -> str:
             w = m.group(0)
-            if app in self.maps and w in self.maps[app].enums:
-                return self.maps[app].enums[w]
             if "_" not in w and w not in self.maps:
                 return w
             if app in self.maps:
@@ -362,7 +393,7 @@ class Names:
         if not isinstance(text, str) or a not in self.maps:
             return text
         m = self.maps[a]
-        table = {**m.enums, **m.fields, **m.collections, **{k: v for ps in m.params.values() for k, v in ps.items()}, **m.tools}
+        table = {**m.all_values(), **m.fields, **m.collections, **{k: v for ps in m.params.values() for k, v in ps.items()}, **m.tools}
         return IDENT.sub(lambda x: table.get(x.group(0), x.group(0)), self.prose(text, a))
 
     def string(self, s: str) -> str:
@@ -388,32 +419,41 @@ def map_app(spec: dict, n: Names) -> dict:
     m = n.maps[a]
     out = copy.deepcopy(spec)
     out["app_id"] = m.new
-    for k in ("description",):
-        out[k] = n.prose(out[k], a)
+    def prose(text: str, owner: str | None = None, values: Any = ()) -> str:
+        text = n.prose(text, a)
+        return n.enum_prose(text, a, owner, values) if owner is not None else n.enum_prose(text, a)
+
+    out["description"] = prose(out["description"])
     for c in out["collections"]:
         c["name"] = m.collection(c["name"])
-        c["description"] = n.prose(c.get("description", ""), a)
+        c["description"] = prose(c.get("description", ""))
         for f in c["fields"]:
-            f["name"] = m.field_(f["name"])
+            old_f = f["name"]
+            f["name"] = m.field_(old_f)
             if f.get("enum"):
-                f["enum"] = [m.enums.get(v, v) for v in f["enum"]]
+                f["description"] = prose(f.get("description", ""), old_f, f["enum"])
+                f["enum"] = [m.value_map(old_f).get(v, v) for v in f["enum"]]
+            else:
+                f["description"] = prose(f.get("description", ""))
             if f.get("ref_collection"):
                 f["ref_collection"] = m.collection(f["ref_collection"])
-            f["description"] = n.prose(f.get("description", ""), a)
     for t in out["tools"]:
         old = t["name"]
         t["name"] = m.tool(old)
-        t["description"] = n.prose(t["description"], a)
-        t["returns"] = n.prose(t["returns"], a)
+        t["description"] = prose(t["description"])
+        t["returns"] = prose(t["returns"])
         names = {p["name"] for p in t["params"]}
         for p in t["params"]:
-            p["description"] = n.prose(p["description"], a)
+            old_p = p["name"]
+            if p.get("enum"):
+                p["description"] = prose(p["description"], old_p, p["enum"])
+                p["enum"] = [m.value_map(old_p).get(v, v) for v in p["enum"]]
+            else:
+                p["description"] = prose(p["description"])
             if p.get("x_ref_collection"):
                 p["x_ref_collection"] = m.collection(p["x_ref_collection"])
             if p.get("one_of_group") in names:
                 p["one_of_group"] = m.param(old, p["one_of_group"])
-            if p.get("enum"):
-                p["enum"] = [m.enums.get(v, v) for v in p["enum"]]
             p["name"] = m.param(old, p["name"])
         e = t["effect"]
         written = e.get("booking_collection") if e["kind"] == "book" else e.get("collection")
@@ -441,7 +481,15 @@ def _map_source(v: str, tool: str, fld: str, collection: str | None, a: str, n: 
 
     v = str(v)
     if v.startswith("@const:"):
-        return "@const:" + str(n.enum_field(a, fld, v[len("@const:") :], collection))
+        raw = v[len("@const:") :]
+        try:
+            value, quoted = json.loads(raw), True
+        except ValueError:
+            value, quoted = raw, False
+        mapped = n.enum_field(a, fld, value, collection)
+        if mapped == value:
+            return v
+        return "@const:" + (json.dumps(mapped, ensure_ascii=False) if quoted else str(mapped))
     return v if v.startswith("@") else n.maps[a].param(tool, v)
 
 
@@ -497,7 +545,7 @@ def map_world(doc: dict, n: Names) -> dict:
     return out
 
 
-def _map_calls(calls: list, n: Names, old_tools: list[str] | None = None) -> list:
+def _map_calls(calls: list, n: Names, old_tools: list[str] | None = None, codes: dict | None = None) -> list:
 
     old_tools = [c["tool"] for c in calls] if old_tools is None else old_tools
     out = []
@@ -510,7 +558,10 @@ def _map_calls(calls: list, n: Names, old_tools: list[str] | None = None) -> lis
             if ref.get("kind") != "context" and ref.get("path") and isinstance(step, int) and 0 <= step < len(old_tools):
                 ref["path"] = n.path(n.split(old_tools[step])[0], ref["path"])
             if "literal" in ref:
-                ref["literal"] = n.enum_param(c["tool"], k, ref["literal"])
+                new_lit = n.enum_param(c["tool"], k, ref["literal"])
+                if codes is not None and isinstance(ref["literal"], str) and new_lit != ref["literal"]:
+                    codes[ref["literal"]] = new_lit
+                ref["literal"] = new_lit
             args[n.param(c["tool"], k)] = ref
         c["args"] = args
         c["tool"] = n.full(c["tool"])
@@ -660,7 +711,7 @@ def _counts(maps: dict[str, AppMap]) -> dict[str, int]:
         "params": sum(len(ps) for m in maps.values() for ps in m.params.values()),
         "collections": sum(len(m.collections) for m in maps.values()),
         "fields": sum(len(m.fields) for m in maps.values()),
-        "enum_values": sum(len(m.enums) for m in maps.values()),
+        "enum_values": sum(len(m.all_values()) for m in maps.values()),
     }
 
 
@@ -703,6 +754,25 @@ def app_verdicts(names: dict[str, list[tuple[str, str]]]) -> dict[str, list[tupl
             if verdict != "en":
                 out[k].append((s, x, verdict, toks))
     return out
+
+
+def gap_english() -> Callable[[str], bool]:
+
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("authored_gap_report", Path(__file__).with_name("authored_gap_report.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.english_name
+
+
+def cmd_names(args: argparse.Namespace) -> int:
+    for root in args.root:
+        out, failing = names_measure(root.resolve(), args.families)
+        print(f"{root}: " + ", ".join(f"{k} {v['english']} % of {v['n']}" for k, v in out.items()))
+        if args.top:
+            print("  failing: " + ", ".join(f"{n} x{c}" for n, c in failing.most_common(args.top)))
+    return 0
 
 
 def map_result(res: Any, a: str, n: Names) -> Any:
@@ -800,8 +870,9 @@ def compare_slot(src: dict, dst: dict, fwd: Names, same: Names) -> tuple[bool, s
             return False, f"{k}: {src.get(k)!r} != {dst.get(k)!r}"
     calls = 0
     for i, (a, b) in enumerate(zip(ss, ds)):
-        want = map_session(a, fwd)
-        got = map_session(b, same)
+        renamed = frozenset(v for m in fwd.maps.values() for v in m.all_values().values())
+        want = map_session(a, fwd, renamed)
+        got = map_session(b, same, renamed)
         d = _first_diff(want, got, f"sessions[{i}]")
         if d:
             return False, d

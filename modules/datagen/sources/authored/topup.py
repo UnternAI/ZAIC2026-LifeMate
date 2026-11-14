@@ -611,10 +611,25 @@ def _const_value(src: Any) -> tuple[bool, Any]:
         return True, text
 
 
+def unsayable_param(p: dict) -> str | None:
+
+    kind = p.get("items_type") if p.get("type") == "array" else p.get("type")
+    if kind != "string" or p.get("enum") or p.get("format") or _row_value_param(p):
+        return None
+    text = f"{p['name'].replace('_', ' ')} {p.get('description') or ''}"
+    return "phone" if _PHONE.search(text) else "e-mail" if B7_EMAIL.search(text) else None
+
+
 def _row_value_param(p: dict) -> bool:
 
     plain = p.get("type") == "string" and not p.get("enum") and not p.get("format") and not p.get("fuzzy")
     return bool(p.get("x_ref_collection")) or (plain and code_like(p["name"], p.get("description") or ""))
+
+
+def pair_step_words(first: Any, second: Any) -> list[str]:
+
+    text = " ".join(" ".join(lints._name_tokens(d["name"])) + " " + (d.get("description") or "") for d in map(_as_dict, (first, second)))
+    return [*(w for w in B7_STEP_VOCAB if lints.contains_term(text, w)), *B7_COMMIT_WORDS]
 
 
 def _acts_on(tool: Any) -> set[str]:
@@ -622,3 +637,10 @@ def _acts_on(tool: Any) -> set[str]:
     e = tool.effect
     out = {e.collection} | ({e.booking_collection} if e.kind == "book" else set())
     return out | {p.x_ref_collection for p in tool.params if p.x_ref_collection}
+
+
+def _said_values(bp: Any) -> list[str]:
+
+    calls = [*bp.calls, *(c for turn in bp.history for c in turn.tool_calls)]
+    lits = {norm(r.literal) for c in calls for r in c.args.values() if isinstance(r.literal, str) and len(r.literal.split()) >= 2}
+    return sorted(lits, key=len, reverse=True)

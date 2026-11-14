@@ -78,6 +78,13 @@ def need_of(row: dict, meta: dict) -> str | None:
     return None if native else "solver_note"
 
 
+def pin_of(run: Path) -> str:
+
+    path = run / "launch_settings.txt"
+    headers = rp.settings_lines(path.read_text(encoding="utf-8"))[0] if path.is_file() else {}
+    return (headers.get("code") or "unknown")[:7]
+
+
 def run_of(key: str) -> str:
     parts = key.split(":")
     if len(parts) != 5 or parts[0] != "datagen":

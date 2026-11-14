@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import dataclasses
 from collections import Counter
 import json
 from pathlib import Path
@@ -12,7 +13,8 @@ from modules.datagen.sft.episodes import sql, write_jsonl, write_text
 from modules.datagen.sft.episodes.c3_compatibility import partition_catalogs
 from modules.datagen.sft.episodes.c3_reference import compare_attempt
 from modules.datagen.sft.episodes.split import _Split, _add_renamed_case
-from modules.datagen.sources.base import load_case
+from modules.datagen.sources.base import load_case, train_samples
+from modules.datagen.sft.episodes.renamed import source_ordered_public
 from modules.datagen.sources.curriculum.splits import read_id_list
 from modules.datagen.sources.synthetic.c3_selection import (
     load_train_catalog,

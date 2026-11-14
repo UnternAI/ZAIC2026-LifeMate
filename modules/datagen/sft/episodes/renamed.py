@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import dataclasses
 
 from modules.datagen.contracts.episodes.work import CaseSpec
 from modules.datagen.world.rename import RenameMap
@@ -91,3 +92,36 @@ def source_provenance(case: CaseSpec) -> dict:
         "source_audio_paths": sorted(speech),
         "source_speech_sha256": canonical_hash(speech),
     }
+
+
+def source_ordered_public(case: CaseSpec, rmap: RenameMap, sample: dict, catalog: dict):
+
+    from modules.datagen.sources.synthetic.renamed import shown_context, shown_history
+
+    if not one_sided(case) or sample["id"] != case.env.train_id:
+        raise ExportError("C3 source-order identity mismatch")
+    context = copy.deepcopy(sample["context"])
+    context["installed_apps"] = {
+        a: v for a, v in context["installed_apps"].items() if a in case.env.installed
+    }
+    context = shown_context(context, rmap)
+    history = shown_history(tuple(sample["history"]), rmap, project_text=True)
+    template = rmap.shown_catalog({"apps": [a for a in catalog["apps"]
+                                          if a["id"] in {*case.env.installed, "sys"}]})
+    by_id = {a["id"]: a for a in template["apps"]}
+    template["apps"] = [by_id[a["id"]] for a in case.public.catalog["apps"]]
+
+    def ordered_like(prototype, captured):
+        if isinstance(prototype, dict) and isinstance(captured, dict):
+            keys = [k for k in prototype if k in captured] + [k for k in captured if k not in prototype]
+            return {k: ordered_like(prototype.get(k), captured[k]) for k in keys}
+        if isinstance(prototype, list) and isinstance(captured, list) and len(prototype) == len(captured):
+            return [ordered_like(p, v) for p, v in zip(prototype, captured)]
+        return copy.deepcopy(captured)
+
+    shown_catalog = ordered_like(template, case.public.catalog)
+    if (canonical_hash(context) != canonical_hash(case.public.context)
+            or canonical_hash(history) != canonical_hash(case.public.history)
+            or canonical_hash(shown_catalog) != canonical_hash(case.public.catalog)):
+        raise ExportError("C3 source-order restoration would change a value")
+    return dataclasses.replace(case.public, context=context, history=history, catalog=shown_catalog)

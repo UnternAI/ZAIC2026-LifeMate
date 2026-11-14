@@ -81,21 +81,7 @@ TOPUP_DROP_ORDER["B3"] = tuple((B3_SCENARIOS[k],) for k in ("K6", "K4", "K3", "K
 B5_FIRST_INDEX = 20
 _B5_COMMON = "chain3_edge+needed_reads+write_args+optional_args+allow_digits+one_reference+plausible"
 _B5_LONG = f"chain3_apps+chain3_closing_text+{_B5_COMMON}"
-TOPUP_TABLES["B5"] = _rows(
-    0,
-    f"F4 2 2 none ~25-46 !chain3_fan_in+{_B5_LONG}"
-    f" | T3/T3r 0 3 none ~22-42 !chain3_three_orders+calc+{_B5_LONG}"
-    f" | C5 1 3 none ~30-52 !chain3_across+{_B5_LONG}"
-    f" | R4 2 2 none ~20-38 !chain3_recover+{_B5_LONG}",
-    B5_FIRST_INDEX,
-) + _rows(
-    1,
-    f"F4c 1 2 prior_task ~22-40 !chain3_known+derived+from_turn+shortest+{_B5_COMMON}"
-    f" | T3q 0 2 none ~18-34 !chain3_two_then_ask+{_B5_COMMON}"
-    f" | C5f 1 2 none ~28-45 !chain3_condition_false+condition+{_B5_COMMON}"
-    f" | R4c 1 2 none ~18-35 !chain3_found_first+{_B5_COMMON}",
-    B5_FIRST_INDEX,
-)
+_B5_ORDERS = f"chain3_apps+{_B5_COMMON}"
 
 
 TOPUP_STACKS = frozenset({"B5"})

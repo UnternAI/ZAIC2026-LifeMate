@@ -407,6 +407,12 @@ def _row_prefix(path: str | None) -> str | None:
     return None if at is None else ".".join(parts[: at + 1])
 
 
+def _id_like(p: Any) -> bool:
+
+    plain = p.type == "string" and not p.enum and not p.format and not p.fuzzy
+    return bool(p.x_ref_collection) or (plain and code_like(p.name, p.description))
+
+
 def chain3_known_target(pack: AuthoredPack, doc: Any) -> tuple[str, str] | None:
 
     tools, calls = lints._tools(pack.apps.values()), doc.blueprint.calls

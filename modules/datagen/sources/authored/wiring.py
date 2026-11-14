@@ -61,9 +61,11 @@ def _paired_asked(state: CheckState, key: str) -> tuple[str, str] | None:
 def _slot_plan(pack, key: str):
 
     try:
-        return tables.plan_for(pack.family.table, key, pack.family.wave, getattr(pack.family, "topup", None))
+        plan = tables.plan_for(pack.family.table, key, pack.family.wave, getattr(pack.family, "topup", None))
     except (KeyError, ValueError, AttributeError):
         return key
+    doc = (getattr(pack, "flows", None) or {}).get(key)
+    return tables.flow_plan(plan, doc.flow) if isinstance(plan, tables.SlotPlan) and doc is not None else plan
 
 
 def wave_voice_lint(state: CheckState) -> list[PackIssue]:

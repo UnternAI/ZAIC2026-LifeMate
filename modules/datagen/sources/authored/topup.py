@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from typing import Any
 
 from modules.datagen.checks.episode.textutil import norm
+from modules.datagen.sources.authored import known as known_tools
 from modules.datagen.sources.authored import lints
 from modules.datagen.sources.authored import tables
 from modules.datagen.sources.authored.flows import uses_t
@@ -437,3 +438,11 @@ def closing_texts(pack: AuthoredPack, doc: Any) -> list[tuple[int, str, Any]]:
         return []
     last = len(calls) - 1
     return [(last, n, r) for n, r in calls[last].args.items() if (p := lints._param(tools[calls[last].tool], n)) is not None and p.fuzzy]
+
+
+B6_NAMES = 2
+
+
+def _iso_time(value: Any) -> bool:
+    m = lints._ISO_VALUE.fullmatch(value) if isinstance(value, str) else None
+    return m is not None and m.group(4) is not None

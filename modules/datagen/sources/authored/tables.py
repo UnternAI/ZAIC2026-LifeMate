@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+import re
 from collections import Counter
+from collections.abc import Iterable
 from collections.abc import Sequence
 from dataclasses import dataclass
+from dataclasses import replace
+from typing import Any
 from typing import Literal
 
 from modules.datagen.sources.authored.flows import FLOWS
@@ -84,12 +88,47 @@ _B5_LONG = f"chain3_apps+chain3_closing_text+{_B5_COMMON}"
 _B5_ORDERS = f"chain3_apps+{_B5_COMMON}"
 
 
-TOPUP_STACKS = frozenset({"B5"})
+T_TIME_IN_TEXT = ("sms.send", "notes.create")
+
+B6_FIRST_INDEX = 25
+_B6_COMMON = "t_create_only+t_alone+t_history_done+say_names+optional_args+one_reference+plausible"
+_B6_READ = f"plain_read+needed_reads+same_quantity+{_B6_COMMON}"
+_B6_ACROSS = f"chain3_across+chain3_closing_text+chain3_apps+chain3_edge+needed_reads+same_quantity+{_B6_COMMON}"
+_B6_ORDERS = f"chain3_orders_lookup+chain3_apps+needed_reads+{_B6_COMMON}"
+
+
+TOPUP_STACKS = frozenset({"B5", "B6"})
+
+
+def flow_plan(plan: SlotPlan, flow: str | None) -> SlotPlan:
+
+    if flow in FLOW_RULES and plan.topup and flow in (plan.flow, *plan.alt_flows):
+        return replace(plan, rules=FLOW_RULES[flow])
+    return plan
+
+
+def _text_of(tool: Any) -> str:
+    name = tool["name"] if isinstance(tool, dict) else tool.name
+    desc = (tool.get("description") if isinstance(tool, dict) else tool.description) or ""
+    return f"{' '.join(re.findall(r'[a-z0-9]+', name.lower()))} {desc}"
+
+
+def t_overlap(specs: Iterable[Any], tool: str) -> list[str]:
+
+    pattern = T_JOB.get(tool)
+    out = []
+    for spec in specs:
+        app = spec["app_id"] if isinstance(spec, dict) else spec.app_id
+        for t in spec["tools"] if isinstance(spec, dict) else spec.tools:
+            kind = t["kind"] if isinstance(t, dict) else t.kind
+            if pattern is not None and kind == "write" and pattern.search(_text_of(t)):
+                out.append(f"{app}.{t['name'] if isinstance(t, dict) else t.name}")
+    return out
 
 
 def drop_order(topup: str) -> tuple[tuple[str, ...], ...]:
 
-    return CHAIN3_DROP_ORDER if topup == "B5" else TOPUP_DROP_ORDER.get(topup, ())
+    return CHAIN3_DROP_ORDER if topup == "B5" else B6_DROP_ORDER if topup == "B6" else TOPUP_DROP_ORDER.get(topup, ())
 
 
 def topup_plans(topup: str | None) -> tuple[SlotPlan, ...]:

@@ -3,6 +3,7 @@ from collections import Counter
 import json
 from pathlib import Path
 import statistics
+import re
 
 from modules.datagen.contracts.native import canonical_hash
 from modules.datagen.runtime.storage.episode_store.blobs import BlobStore

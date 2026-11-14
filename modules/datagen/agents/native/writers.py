@@ -87,14 +87,6 @@ def _apps_view(apps: Sequence[AppSpec]) -> list[dict]:
     ]
 
 
-async def restyle(
-    entry: dict, rmap: RenameMap, ctx: WriterCtx, feedback: Sequence[FeedbackIssue] = ()
-) -> RestyleGen:
-
-    packet = {"app": entry}
-    return await ask_json(ctx, RestyleGen, "restyle", packet, feedback, role="restyle")
-
-
 @dataclass(frozen=True)
 class AuthorRound:
     round_index: int

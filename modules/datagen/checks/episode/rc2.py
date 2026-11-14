@@ -30,7 +30,7 @@ def wire_name(note) -> str | None:
 
 
 def turn_rc2_thinking(ctx, decision):
-    verdict = grade(ctx.capture, decision, wire=wire_gate(ctx.gctx.cfg))
+    verdict = grade(ctx.capture, decision, wire=wire_gate(ctx.gctx.cfg), count_tokens=getattr(ctx.gctx, 'token_count', None))
     return make_result(ctx.gctx, 'RC2_THINKING', 'pass' if verdict.passed else 'fail',
                        verdict.reasons, {'verdict': verdict.model_dump(mode='json'),
                                         'input_hash': canonical_hash([ctx.capture.messages, ctx.capture.tools, decision.note, decision.call, decision.student_text])},
@@ -46,7 +46,7 @@ def turn_rc2_answer(ctx, decision):
                        {'round': ctx.capture.round, 'student_text': decision.student_text}, turn_rc2_answer)
 
 
-def select_masks(case, rollout, *, wire=False):
+def select_masks(case, rollout, *, wire=False, count_tokens=None):
 
     from dataclasses import replace
 
@@ -55,7 +55,8 @@ def select_masks(case, rollout, *, wire=False):
     for turn in rollout.turns:
         if turn.round >= rollout.prefix_rounds and turn.thinking_source == 'teacher_native':
             capture = captures[turn.round]
-            result = grade(capture, turn, hidden_words=hidden_words(case, capture, rollout.track), wire=wire)
+            result = grade(capture, turn, hidden_words=hidden_words(case, capture, rollout.track), wire=wire,
+                           count_tokens=count_tokens)
             turn = replace(turn, mask_thinking=not result.passed)
         turns.append(turn)
     return replace(rollout, turns=tuple(turns))

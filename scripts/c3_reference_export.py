@@ -1,0 +1,25 @@
+from __future__ import annotations
+
+import argparse
+from collections import Counter
+import json
+from pathlib import Path
+
+from modules.datagen.contracts.native import ArtifactRef, canonical_hash
+from modules.datagen.runtime.paths import run_layout
+from modules.datagen.runtime.storage.episode_store.blobs import BlobStore
+from modules.datagen.sft.episodes import sql, write_jsonl, write_text
+from modules.datagen.sft.episodes.c3_compatibility import partition_catalogs
+from modules.datagen.sft.episodes.c3_reference import compare_attempt
+from modules.datagen.sft.episodes.split import _Split, _add_renamed_case
+from modules.datagen.sources.base import load_case
+from modules.datagen.sources.curriculum.splits import read_id_list
+from modules.datagen.sources.synthetic.c3_selection import (
+    load_train_catalog,
+    protected_ids,
+)
+from modules.datagen.world.rename import RenameMap
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

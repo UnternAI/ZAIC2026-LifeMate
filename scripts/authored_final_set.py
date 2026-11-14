@@ -13,6 +13,7 @@ ASK = "sys.ask_missing_info"
 MASK_GROUPS = ("action_only", "response_only")
 
 ID_HEAD = "authored_"
+DROP_REASON = "masked call rows whose time was computed"
 
 
 def sha(path: Path) -> str:
@@ -62,6 +63,21 @@ def read_selection(path: Path, name: str) -> tuple[list[tuple[str, str]], list[s
         else:
             entries.append(("either", text))
     return entries, problems
+
+
+def read_keys(path: Path) -> tuple[set[str], list[str]]:
+
+    keys: set[str] = set()
+    problems: list[str] = []
+    for n, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        text = raw.strip()
+        if not text or text.startswith("#"):
+            continue
+        if re.search(r"\s", text):
+            problems.append(f"{path.name} line {n}: expected one row key per line")
+        else:
+            keys.add(text)
+    return keys, problems
 
 
 def read_e4(path: Path) -> tuple[dict, dict, list[str]]:

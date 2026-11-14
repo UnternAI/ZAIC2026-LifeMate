@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from functools import lru_cache
 
 from modules.datagen.contracts.native import canonical_hash
@@ -19,11 +20,12 @@ def wire_gate(cfg) -> bool:
     return bool(getattr(cfg, 'rc2_wire_gate', None))
 
 
+WIRE_SPELLING = re.compile(r'[A-Za-z0-9_]*[A-Za-z0-9]__[A-Za-z][A-Za-z0-9_]*')
+
+
 def wire_name(note) -> str | None:
 
-    from modules.datagen.checks.episode.thinking import WIRE_RE
-
-    match = WIRE_RE.search(note or '')
+    match = WIRE_SPELLING.search(note or '')
     return match.group(0) if match else None
 
 

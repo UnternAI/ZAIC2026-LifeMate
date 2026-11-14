@@ -91,13 +91,39 @@ def _current_request_sources(last_user: str | None) -> tuple[str, ...]:
     return tuple(value for value in legacy.groups() if value is not None) if legacy else ()
 
 
+def _requests_english_output(source: str) -> bool:
+
+    request = _QUOTED_REQUEST.sub(" ", source)
+    if not _REQUESTED_ENGLISH.search(request):
+        return False
+    for target in _REQUEST_TARGET.finditer(request):
+        sentence_start = max((request.rfind(mark, 0, target.start()) for mark in ".!?;\n"), default=-1) + 1
+        actions = list(_OUTPUT_ACTION.finditer(request, sentence_start, target.start()))
+        if not actions:
+            continue
+        action = actions[-1]
+        group_start = max((mark.end() for mark in _ACTION_BREAK.finditer(request, sentence_start, action.start())),
+                          default=sentence_start)
+        previous_end = group_start
+        for member in (item for item in actions if item.start() >= group_start):
+            prefix = request[previous_end:member.start()]
+
+
+            link_end = max((link.end() for link in _ACTION_LINK.finditer(prefix)), default=0)
+            if _NEGATED_TARGET.search(prefix[link_end:]):
+                return False
+            previous_end = member.end()
+        qualifier = request[action.end():target.start()]
+        if any(_LANGUAGE_QUALIFIER.fullmatch(qualifier[negative.end():])
+               for negative in _NEGATED_TARGET.finditer(qualifier)):
+            return False
+    return True
+
+
 def language_talk(reasoning: str, visible: str, *, last_user: str | None) -> bool:
 
     sources = _current_request_sources(last_user)
-    requested = bool(sources)
-    for source in sources:
-        request = _QUOTED_REQUEST.sub(" ", source)
-        requested = requested and bool(_REQUESTED_ENGLISH.search(request)) and not _NEGATED_TARGET.search(request)
+    requested = bool(sources) and all(_requests_english_output(source) for source in sources)
     text = reasoning or ""
     for match in LANGUAGE_TALK.finditer(text):
         phrase = match.group(0)

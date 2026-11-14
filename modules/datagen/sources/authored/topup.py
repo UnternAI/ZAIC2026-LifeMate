@@ -10,7 +10,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import Any
 
+from modules.datagen.checks.episode.textutil import _DIGITS
+from modules.datagen.checks.episode.textutil import digitize
 from modules.datagen.checks.episode.textutil import norm
+from modules.datagen.checks.episode.textutil import spoken_value_in
 from modules.datagen.checks.episode.textutil import times_in_text
 from modules.datagen.sources.authored import known as known_tools
 from modules.datagen.sources.authored import lints
@@ -593,6 +596,9 @@ B7_MAX_READS = 2
 B7_STEP_WORDS = 2
 
 
+B7_DIGIT_RUN = re.compile(rf"(?<!\w)(?:{'|'.join(_DIGITS)})(?:\s+(?:{'|'.join(_DIGITS)})){{6,}}(?!\w)")
+
+
 B7_OTHER_PARTY_NAME = frozenset({"approve", "approval", "accept", "reject", "decline", "review", "grant", "verify", "moderate", "duyet"})
 
 
@@ -620,6 +626,20 @@ def unsayable_param(p: dict) -> str | None:
     return "phone" if _PHONE.search(text) else "e-mail" if B7_EMAIL.search(text) else None
 
 
+def b7_context_values(profile: dict, kind: str) -> list[Any]:
+
+    pattern = _PHONE if kind == "phone" else B7_EMAIL
+    return [v for k, v in profile.items() if pattern.search(k.replace("_", " ")) and v]
+
+
+def b7_value_source(write: Any, param: str) -> tuple[str | None, str]:
+
+    effect = _as_dict(write).get("effect") or {}
+    coll = effect.get("booking_collection") if effect.get("kind") == "book" else effect.get("collection")
+    field = next((f for f, src in (effect.get("field_map") or {}).items() if src == param), param)
+    return coll, field
+
+
 def _row_value_param(p: dict) -> bool:
 
     plain = p.get("type") == "string" and not p.get("enum") and not p.get("format") and not p.get("fuzzy")
@@ -628,8 +648,22 @@ def _row_value_param(p: dict) -> bool:
 
 def pair_step_words(first: Any, second: Any) -> list[str]:
 
-    text = " ".join(" ".join(lints._name_tokens(d["name"])) + " " + (d.get("description") or "") for d in map(_as_dict, (first, second)))
-    return [*(w for w in B7_STEP_VOCAB if lints.contains_term(text, w)), *B7_COMMIT_WORDS]
+    text = f"{_b7_tool_text(first)} {_b7_tool_text(second)}"
+    head = _b7_first_action(_as_dict(first).get("description") or "")
+    action = [head] if head and not lints.contains_term(_b7_tool_text(second), head) else []
+    return list(dict.fromkeys([*(w for w in B7_STEP_VOCAB if lints.contains_term(text, w)), *action, *B7_COMMIT_WORDS]))
+
+
+def _b7_tool_text(tool: Any) -> str:
+    spec = _as_dict(tool)
+    return " ".join(lints._name_tokens(spec["name"])) + " " + (spec.get("description") or "")
+
+
+def _b7_first_action(text: str) -> str:
+
+    low = norm(text)
+    known = [v for v in B7_ORDER_VERBS if re.match(rf"{re.escape(v)}(?!\w)", low)]
+    return max(known, key=len) if known else next(iter(re.findall(r"\w+", low)), "")
 
 
 def _acts_on(tool: Any) -> set[str]:

@@ -124,6 +124,30 @@ def substitute_reply(row: dict, record: dict) -> tuple[dict, str]:
     return {**row, "segments": segments}, "substituted"
 
 
+def apply_sources(rows: list[dict], replies: list[Path] | None, thinking: list[Path] | None) -> tuple:
+
+    original = rows
+    reply_report = reply_sources = thinking_report = thinking_sources = None
+    if replies:
+        rows, reply_report, reply_sources = apply_replies(rows, replies)
+    if thinking is not None:
+        fresh, thinking_report, thinking_sources = apply_thinking(original, thinking)
+        merged = []
+        reply_sources = reply_sources or {}
+        for row, replacement in zip(rows, fresh):
+            rid = str(row.get("key") or row["id"])
+            if thinking_sources[rid] == "teacher_think_pass":
+                merged.append(replacement)
+                if row["behaviour"] in REPLY_KINDS:
+                    reply_sources[rid] = "teacher_think_pass"
+            else:
+
+                _, mark, action = row["segments"][-1][0].partition(REPLY_MARK)
+                merged.append({**replacement, "segments": [replacement["segments"][0], [mark + action, 1]]})
+        rows = merged
+    return rows, reply_report, reply_sources, thinking_report, thinking_sources
+
+
 def closing_key_of(verdict: dict) -> str:
 
     return STOCK_KEY if STOCK_CLOSING.search(verdict["closing"]) else verdict["closing"]

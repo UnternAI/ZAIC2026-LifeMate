@@ -71,7 +71,7 @@ _STYLE_TOPIC = re.compile(
 def _grounded_reply_content(sentence: str, last_user: str, results: list[str]) -> bool:
 
     match = _REPLY_CONTENT.search(sentence)
-    if match is None:
+    if match is None or _STYLE_TOPIC.search(match.group(0)):
         return False
 
     def words(text):
@@ -85,16 +85,12 @@ def _grounded_reply_content(sentence: str, last_user: str, results: list[str]) -
 
     clause = match.group("clause")
     if clause is not None:
-        if _STYLE_TOPIC.search(clause):
-            return False
         phrase = words(clause)
         anaphoric = phrase[:1] == ["it"]
         if anaphoric:
             phrase = phrase[1:]
         return len(phrase) >= (2 if anaphoric else 3) and any(contains(unit, phrase) for unit in units)
     topic = match.group("topic")
-    if _STYLE_TOPIC.search(topic):
-        return False
     anchors = set(words(_CLOSING_FILLER.sub(" ", topic)))
     value = words(match.group("value"))
     return bool(anchors) and any(anchors.intersection(unit) and contains(unit, value) for unit in units)

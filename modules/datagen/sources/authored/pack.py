@@ -41,7 +41,7 @@ WORLDS = (0, 1)
 WAVE_WORLDS = (2, 3)
 MANIFEST = "manifest.json"
 
-SLOT_INDEX = r"3[0-2]|[12]\d|\d"
+SLOT_INDEX = r"3\d|[12]\d|\d"
 SLOT_RE = re.compile(rf"^w([0-3])\.b({SLOT_INDEX})$")
 TOPUP_FIRST_INDEX = 8
 TOPUP_JOIN = "+"
@@ -142,7 +142,7 @@ class CellDoc(Contract):
     phenomena: tuple[str, ...] = ()
     history: Literal["none", "prior_task", "answer_question", "self_correction"]
     multi_app: bool
-    ask_kind: Literal["missing_value", "ambiguous_ref"] | None = None
+    ask_kind: Literal["missing_value", "ambiguous_ref", "not_found"] | None = None
     empty_kind: Literal["no_capability", "out_of_scope"] | None = None
 
     def to_cell(self) -> Cell:

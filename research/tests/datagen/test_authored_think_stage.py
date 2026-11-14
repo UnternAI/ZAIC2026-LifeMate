@@ -35,11 +35,29 @@ class FakeClock:
         self.now += seconds
 
 
+class Recorded:
+    def __init__(self, bodies):
+        self.bodies = bodies
+
+    def body(self, run, attempt_id, round_):
+        return self.bodies.get((run, attempt_id, round_))
+
+
+def test_the_plan_freezes_the_gate_and_the_history_order(tmp_path):
+    default = st.plan_options(run_args(tmp_path))
+    assert "--hidden-words" in default and default[-2:] == ["--history-order", "recorded"]
+    assert st.plan_options(run_args(tmp_path, "--no-hidden-words")) != default
+    assert st.plan_options(run_args(tmp_path, "--history-order", "canonical")) != default
+    assert st.plan_options(run_args(tmp_path, "--rate-retries", "2")) == default
+
+
 def test_width_is_one_flag_over_chunk_processes():
-    assert st.layout(16, 10) == (4, 4)
-    assert st.layout(16, 1) == (1, 16)
-    assert st.layout(5, 3) == (2, 3)
-    assert st.layout(1, 7) == (1, 1)
+    assert st.layout(16, 10) == [4, 4, 4, 4]
+    assert st.layout(16, 1) == [16]
+    assert st.layout(5, 3) == [3, 2]
+    assert st.layout(10, 7) == [4, 3, 3]
+    assert st.layout(1, 7) == [1] and st.layout(6, 7) == [3, 3] and st.layout(4, 0) == [4]
+    assert all(sum(st.layout(w, n)) == w for w in range(1, 40) for n in range(0, 12))
 
 
 def test_existing_pass_defaults_are_unchanged():

@@ -660,6 +660,7 @@ def _counts(maps: dict[str, AppMap]) -> dict[str, int]:
         "params": sum(len(ps) for m in maps.values() for ps in m.params.values()),
         "collections": sum(len(m.collections) for m in maps.values()),
         "fields": sum(len(m.fields) for m in maps.values()),
+        "enum_values": sum(len(m.enums) for m in maps.values()),
     }
 
 

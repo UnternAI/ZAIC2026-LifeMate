@@ -95,9 +95,10 @@ class State(TypedDict, total=False):
 
 
 class Batch(Workflow):
-    def __init__(self, apps, graph, out, width):
+    def __init__(self, apps, graph, out, width, seeds=None):
         super().__init__(timeout=None)
         self.apps, self.graph, self.out, self.width = apps, graph, out, width
+        self.seeds = seeds or {}
 
     @step
     async def run_apps(self, ctx: Context, ev: StartEvent) -> StopEvent:

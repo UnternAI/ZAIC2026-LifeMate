@@ -90,6 +90,7 @@ _B5_ORDERS = f"chain3_apps+{_B5_COMMON}"
 
 T_TIME_IN_TEXT = ("sms.send", "notes.create")
 
+
 B6_FIRST_INDEX = 25
 _B6_COMMON = "t_create_only+t_alone+t_history_done+say_names+optional_args+one_reference+plausible"
 _B6_READ = f"plain_read+needed_reads+same_quantity+{_B6_COMMON}"

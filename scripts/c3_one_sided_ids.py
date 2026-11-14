@@ -75,6 +75,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--history-first", type=int, default=0,
                         help="Take sessions with at least this many history items first.")
     parser.add_argument("--tool-distribution", choices=("balanced", "proportional"), default="balanced")
+    parser.add_argument("--alias-table", type=Path,
+                        help="Select only apps with fully approved, hash-verified semantic aliases.")
     args = parser.parse_args(argv)
     if args.n is not None and args.n < 0:
         parser.error("--n must be non-negative")
@@ -84,6 +86,13 @@ def main(argv: list[str] | None = None) -> int:
     for path in args.exclude:
         excluded.update(read_id_list(path))
     catalog, rows, rejected, long_history = load_train_catalog(), [], Counter(), set()
+    approved = None
+    if args.alias_table:
+        from modules.datagen.world.semantic_alias import load_profile
+        table = json.loads(args.alias_table.read_text())
+        approved = {k for k, v in table["apps"].items() if v["disposition"] == "approved"}
+        for app in approved:
+            load_profile(args.alias_table, catalog, app, 0)
     for sample in load_samples("train"):
         if sample["id"] in excluded:
             continue
@@ -91,6 +100,9 @@ def main(argv: list[str] | None = None) -> int:
         if isinstance(selection, Rejection):
             rejected.update(selection.reasons)
         else:
+            if approved is not None and selection.app not in approved:
+                rejected.update(["c3:semantic_profile_not_approved"])
+                continue
             rows.append((sample["id"], selection.shape, selection.last_write))
             if len(sample.get("history", [])) >= args.history_first:
                 long_history.add(sample["id"])

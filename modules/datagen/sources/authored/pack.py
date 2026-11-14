@@ -41,7 +41,7 @@ WORLDS = (0, 1)
 WAVE_WORLDS = (2, 3)
 MANIFEST = "manifest.json"
 
-SLOT_INDEX = r"[12]\d|\d"
+SLOT_INDEX = r"3[0-2]|[12]\d|\d"
 SLOT_RE = re.compile(rf"^w([0-3])\.b({SLOT_INDEX})$")
 TOPUP_FIRST_INDEX = 8
 TOPUP_JOIN = "+"
@@ -190,11 +190,16 @@ class FlowDoc(Contract):
 
     decided_by: SkipJsonSchema[DecidedByDoc | None] = None
 
+
+    not_called: SkipJsonSchema[str | None] = None
+
     @model_serializer(mode="wrap")
     def _dump_without_unset_decided_by(self, handler: SerializerFunctionWrapHandler) -> dict:
         out = handler(self)
         if out.get("decided_by") is None:
             out.pop("decided_by", None)
+        if out.get("not_called") is None:
+            out.pop("not_called", None)
         return out
 
 

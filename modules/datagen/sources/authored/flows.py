@@ -76,6 +76,7 @@ _ASK = dict(ask_role="M", twin=True)
 
 B3_FLOWS = B3_FREE_FLOWS + ("K1p", "K1x", "K2p", "K2x", "K3m", "K3p", "K4h", "K4p", "K5p", "K6p", "K6h", "K6x")
 CHAIN3_FLOWS = ("F4", "F4c", "T3", "T3r", "T3q", "C5", "C5f", "R4", "R4c") + CHAIN3_ORDER_FLOWS
+GOAL_FLOWS = ("G2",)
 
 
 def uses_t(doc: Any) -> bool:

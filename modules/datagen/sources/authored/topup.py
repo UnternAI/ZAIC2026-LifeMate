@@ -586,3 +586,39 @@ def _names_field(text: str, description: str, value: Any) -> bool:
         return True
     head = norm(description).split()
     return bool(head) and lints.contains_term(text, " ".join(head[:2]))
+
+
+B7_READ_ONLY = ("asks_not_orders", "puts_off")
+B7_MAX_READS = 2
+B7_STEP_WORDS = 2
+
+
+B7_OTHER_PARTY_NAME = frozenset({"approve", "approval", "accept", "reject", "decline", "review", "grant", "verify", "moderate", "duyet"})
+
+
+def _as_dict(spec: Any) -> dict:
+    return spec if isinstance(spec, dict) else spec.model_dump(mode="json")
+
+
+def _const_value(src: Any) -> tuple[bool, Any]:
+
+    if not isinstance(src, str) or not src.startswith("@const:"):
+        return False, None
+    text = src[len("@const:") :]
+    try:
+        return True, json.loads(text)
+    except ValueError:
+        return True, text
+
+
+def _row_value_param(p: dict) -> bool:
+
+    plain = p.get("type") == "string" and not p.get("enum") and not p.get("format") and not p.get("fuzzy")
+    return bool(p.get("x_ref_collection")) or (plain and code_like(p["name"], p.get("description") or ""))
+
+
+def _acts_on(tool: Any) -> set[str]:
+
+    e = tool.effect
+    out = {e.collection} | ({e.booking_collection} if e.kind == "book" else set())
+    return out | {p.x_ref_collection for p in tool.params if p.x_ref_collection}

@@ -98,6 +98,24 @@ _B6_ACROSS = f"chain3_across+chain3_closing_text+chain3_apps+chain3_edge+needed_
 _B6_ORDERS = f"chain3_orders_lookup+chain3_apps+needed_reads+{_B6_COMMON}"
 
 
+B7_FIRST_INDEX = 30
+_B7_CHAIN = "goal_chain+needed_reads+required_args+optional_args+one_reference+plausible"
+_B7_READ = "one_reference+plausible"
+TOPUP_TABLES["B7"] = _rows(
+    0,
+    f"S4/G2 1 2 none/prior_task ~12-28 !{_B7_CHAIN}"
+    f" | S4/G2 1 2 prior_task/none ~12-28 !{_B7_CHAIN}"
+    f" | S5 1 0 none/prior_task ~8-20 !asks_not_orders+{_B7_READ}",
+    B7_FIRST_INDEX,
+) + _rows(
+    1,
+    f"S4/G2 1 2 prior_task/none ~12-28 !{_B7_CHAIN}"
+    f" | S4/G2 1 2 none/prior_task ~12-28 !{_B7_CHAIN}"
+    f" | S5 1 0 prior_task/none ~10-22 T6 !puts_off+{_B7_READ}",
+    B7_FIRST_INDEX,
+)
+
+
 TOPUP_STACKS = frozenset({"B5", "B6"})
 
 
@@ -129,6 +147,8 @@ def t_overlap(specs: Iterable[Any], tool: str) -> list[str]:
 
 def drop_order(topup: str) -> tuple[tuple[str, ...], ...]:
 
+    if topup == "B7":
+        return B7_DROP_ORDER
     return CHAIN3_DROP_ORDER if topup == "B5" else B6_DROP_ORDER if topup == "B6" else TOPUP_DROP_ORDER.get(topup, ())
 
 

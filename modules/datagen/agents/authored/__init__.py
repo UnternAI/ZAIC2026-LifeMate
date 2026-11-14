@@ -284,6 +284,9 @@ def render(station: str, **values: Any) -> str:
         if isinstance(plan, dict) and plan.get("topup") == "B6":
             text = (PROMPTS / "topup_b6.md").read_text(encoding="utf-8")
             values["topup_plan"] = json.dumps(plan, ensure_ascii=False, indent=1)
+        if isinstance(plan, dict) and plan.get("topup") == "B7":
+            text = (PROMPTS / "topup_b7.md").read_text(encoding="utf-8")
+            values["topup_plan"] = json.dumps(plan, ensure_ascii=False, indent=1)
     need = placeholders(text)
     if "field_guide" in need and "field_guide" not in values:
         values["field_guide"] = field_guide(STATIONS[station])

@@ -214,6 +214,9 @@ class AsrCfg(_Cfg):
 
     case_mix: CaseMixCfg | None = None
 
+
+    seed_offset: int | None = Field(default=None, ge=0, le=99)
+
     @model_validator(mode="before")
     @classmethod
     def _case_mix_file(cls, data: Any) -> Any:
@@ -233,7 +236,7 @@ class AsrCfg(_Cfg):
 
         out = handler(self)
         if isinstance(out, dict):
-            for key in ("speech_format", "case_mix"):
+            for key in ("speech_format", "case_mix", "seed_offset"):
                 if out.get(key) is None:
                     out.pop(key, None)
         return out

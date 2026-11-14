@@ -281,9 +281,9 @@ class AskEvidence:
 TWIN_SEED_STEP = 104_729
 
 
-def speech_seed(slot_seed: int, role: str, k: int) -> int:
+def speech_seed(slot_seed: int, role: str, k: int, offset: int | None = None) -> int:
 
-    return slot_seed + k + (TWIN_SEED_STEP if role == "t" else 0)
+    return slot_seed + k + (TWIN_SEED_STEP if role == "t" else 0) + (offset or 0) * SEED_OFFSET_STEP
 
 
 @dataclass(frozen=True)

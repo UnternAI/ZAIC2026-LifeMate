@@ -228,7 +228,7 @@ class AuthoredFamiliesSource(SynthApps):
             return case
         channel = ctx.asr.get("noise")
         year = reference_year(case.public.context.get("current_time"))
-        first = speech_seed(slot.seed, a.role, k)
+        first = speech_seed(slot.seed, a.role, k, self.cfg.asr.seed_offset)
         mixed = getattr(channel, "case_mix", None) is not None
         used, release = first, False
         for j in range(1, NOISE_REDRAWS + 1):

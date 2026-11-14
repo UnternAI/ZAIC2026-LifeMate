@@ -188,6 +188,25 @@ def _lints(stage: str, state: CheckState) -> list[dict]:
     return out
 
 
+def _t_link_samples(state: CheckState, i: int, link: Any, entry: dict) -> list[dict]:
+
+    from modules.datagen.sources.authored import known
+
+    tool = known.T_TOOLS.get(link.target_tool)
+    tp = tool.params.get(link.target_param) if tool is not None else None
+    if tp is None:
+        return []
+    entry["t_kind"] = tp.kind
+    out = []
+    for w, values in sorted(entry["samples"].items()):
+        world = state.worlds.get(int(w[1:]))
+        for v in values:
+            why = known.value_issue(tp.kind, v, getattr(world, "current_time", None))
+            if why:
+                out.append(_issue("apps", f"links.json:[{i}]", "link_t_kind", f"{link.source_tool} {link.source_path!r} gives {v!r} in {w}, which {link.target_tool}.{link.target_param} ({tp.kind}) cannot take: {why}"))
+    return out
+
+
 def _session(a: Authored, world: WorldSpec, catalog: dict, tools: dict) -> dict:
 
     from modules.datagen.sources.synthetic.apps import _history

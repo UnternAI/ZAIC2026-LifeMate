@@ -10,6 +10,8 @@ from typing import Any
 import modules.datagen.runtime.identity as ids
 from modules.datagen.contracts.native import canonical_hash
 from modules.datagen.sources.authored import distractors
+from modules.datagen.sources.authored import flows as flow_lib
+from modules.datagen.sources.authored import known
 from modules.datagen.sources.authored import topup
 from modules.datagen.sources.authored.pack import ROLES
 from modules.datagen.sources.authored.pack import AuthoredPack
@@ -150,22 +152,49 @@ class AuthoredFamiliesSource(SynthApps):
 
         return cell
 
+    def t_apps(self, key: str) -> tuple[str, ...]:
+
+        doc = self.pack.flows.get(key)
+        return known.session_apps(doc) if doc is not None and flow_lib.uses_t(doc) else ()
+
     def _installed(self, ctx: RunCtx, slot: PlanRow, fam: Family) -> list[str]:
 
         own = super()._installed(ctx, slot, fam)
         key = slot_of(slot.source_ref)
         if getattr(self.cfg, "c2_authored_distractors", None) and key not in self.distractors:
             raise distractors.DistractorError(f"{slot.source_ref}: the distractor file has no entry for this slot")
-        extra = self.distractors.get(key, ())
-        if not extra:
+        called = self.t_apps(key)
+        extra = tuple(a for a in self.distractors.get(key, ()) if a not in called)
+        if not extra and not called:
             return own
-        distractors.check(extra, ctx.rt.train_app_ids, own, slot.source_ref, excluded=self._excluded_apps)
-        merged = [*own, *extra]
+        if extra:
+            distractors.check(extra, ctx.rt.train_app_ids, own, slot.source_ref, excluded=self._excluded_apps)
+        usable = [a for a in called if known.app_refusal(a, ctx.rt.train_app_ids, own, slot.source_ref, self._excluded_apps) is None]
+        merged = [*own, *extra, *usable]
         return [merged[i] for i in ids.rng_for(slot.plan_id, "installed_all").permutation(len(merged))]
 
     def app_of(self, fam: Family, role: str) -> str:
 
         return fam.apps[ROLES.index(role)].spec.id
+
+
+    def _t_issues(self, ctx: RunCtx, world: WorldSpec, installed: list[str], authored: list[Authored]) -> list[FeedbackIssue]:
+
+        from modules.datagen.sources.synthetic.apps import _history
+
+        tools = ctx.rt.tool_map(installed)
+        own = {a for a in installed if ctx.rt.spec_of(a) is not None}
+        out: list[FeedbackIssue] = []
+        for a in authored:
+            turns = _history(a.bp, a.answer, [t.text_en for t in a.bp.history], world, "t_check", tools)
+            history = [c for t in turns for c in t.get("tool_calls", ())]
+            for part, calls in (("history", history), ("calls", list(a.answer.calls))):
+                for i, call in enumerate(calls):
+                    name = call.get("name") or ""
+                    if name.startswith("sys.") or known.t_app(name) in own:
+                        continue
+                    out += [issue(code, msg, f"{part}[{i}]") for code, msg in known.call_issues(name, call.get("arguments") or {}, world.current_time)]
+        return out
 
 
     def _case(
@@ -233,7 +262,8 @@ class AuthoredFamiliesSource(SynthApps):
         key = slot_of(slot.source_ref)
         doc, sc = self.pack.flows.get(key), self.pack.scenarios.get(key)
         tags = {f"{ASR_TAG}{self.speech_choice(ctx, slot, a, k)}"}
-        tags |= {f"{distractors.TAG}{app}" for app in self.distractors.get(key, ())}
+        called = self.t_apps(key)
+        tags |= {f"{distractors.TAG}{app}" for app in self.distractors.get(key, ()) if app not in called}
         if doc is not None:
             tags.add(f"{FLOW_TAG}{doc.flow}")
         if sc is not None:

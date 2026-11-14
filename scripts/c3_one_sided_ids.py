@@ -42,6 +42,29 @@ def spread(
     return out
 
 
+def proportional(rows, n, seed):
+
+    if n is None or n >= len(rows):
+        return sorted(rows)
+    if not rows or n == 0:
+        return []
+    rng = random.Random(seed)
+    buckets = defaultdict(list)
+    for row in sorted(rows):
+        buckets[row[2]].append(row)
+    tools = sorted(buckets)
+    rng.shuffle(tools)
+    quotas = {t: n * len(buckets[t]) // len(rows) for t in tools}
+    ranked = sorted(tools, key=lambda t: -(n * len(buckets[t]) % len(rows)))
+    for t in ranked[:n - sum(quotas.values())]:
+        quotas[t] += 1
+    out = []
+    for t in tools:
+        rng.shuffle(buckets[t])
+        out.extend(buckets[t][:quotas[t]])
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--side", choices=("write_side", "read_side"), required=True)
@@ -49,13 +72,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--n", type=int)
     parser.add_argument("--seed", type=int, default=1611)
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--history-first", type=int, default=0,
+                        help="Take sessions with at least this many history items first.")
+    parser.add_argument("--tool-distribution", choices=("balanced", "proportional"), default="balanced")
     args = parser.parse_args(argv)
     if args.n is not None and args.n < 0:
         parser.error("--n must be non-negative")
+    if args.history_first < 0:
+        parser.error("--history-first must be non-negative")
     excluded = set(protected_ids())
     for path in args.exclude:
         excluded.update(read_id_list(path))
-    catalog, rows, rejected = load_train_catalog(), [], Counter()
+    catalog, rows, rejected, long_history = load_train_catalog(), [], Counter(), set()
     for sample in load_samples("train"):
         if sample["id"] in excluded:
             continue
@@ -64,7 +92,14 @@ def main(argv: list[str] | None = None) -> int:
             rejected.update(selection.reasons)
         else:
             rows.append((sample["id"], selection.shape, selection.last_write))
-    chosen = spread(rows, args.n, args.seed)
+            if len(sample.get("history", [])) >= args.history_first:
+                long_history.add(sample["id"])
+    sampler = proportional if args.tool_distribution == "proportional" else spread
+    preferred = [r for r in rows if r[0] in long_history]
+    rest = [r for r in rows if r[0] not in long_history]
+    chosen = sampler(preferred, args.n, args.seed)
+    remaining = None if args.n is None else max(0, args.n - len(chosen))
+    chosen += sampler(rest, remaining, args.seed)
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(
@@ -78,6 +113,9 @@ def main(argv: list[str] | None = None) -> int:
                 "side": args.side,
                 "eligible": len(rows),
                 "selected": len(chosen),
+                "selected_history_first": sum(r[0] in long_history for r in chosen),
+                "history_first_min_items": args.history_first,
+                "tool_distribution": args.tool_distribution,
                 "by_shape": dict(sorted(Counter(row[1] for row in rows).items())),
                 "rejected": dict(sorted(rejected.items())),
             }

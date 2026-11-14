@@ -5,10 +5,21 @@ import random
 from .audio import SAMPLE_RATE, safe_path
 
 
+PRECISIONS = {"bf16": "bfloat16", "bfloat16": "bfloat16", "fp32": "float32", "float32": "float32"}
+
+
+def whisper_precision(value=None) -> str:
+    """torch dtype name of the Whisper weights and features: the argument, else ASR_WHISPER_DTYPE, else bfloat16."""
+    v = str(value or os.environ.get("ASR_WHISPER_DTYPE") or "bf16").strip().lower()
+    if v not in PRECISIONS:
+        raise ValueError(f"Whisper precision must be one of {sorted(PRECISIONS)}, got {v!r}")
+    return PRECISIONS[v]
+
+
 class WhisperDecoder:
     seed = 20261106
 
-    def __init__(self, model_dir, batch_size=32, *, rule_safety=False):
+    def __init__(self, model_dir, batch_size=32, *, rule_safety=False, precision=None):
         if type(rule_safety) is not bool:
             raise ValueError("rule_safety must be a bool")
         self.rule_safety = rule_safety
@@ -18,6 +29,7 @@ class WhisperDecoder:
         if not safe_path(self.model_dir, "config.json").is_file():
             raise FileNotFoundError(self.model_dir / "config.json")
         self.batch_size = batch_size
+        self.precision = whisper_precision(precision)
         os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1",
                           CUBLAS_WORKSPACE_CONFIG=":4096:8", TOKENIZERS_PARALLELISM="false")
         import numpy as np
@@ -37,7 +49,7 @@ class WhisperDecoder:
         torch.backends.cudnn.allow_tf32 = False
         torch.use_deterministic_algorithms(True)
         self.model = WhisperForConditionalGeneration.from_pretrained(
-            self.model_dir, local_files_only=True, torch_dtype=torch.bfloat16).cuda().eval()
+            self.model_dir, local_files_only=True, torch_dtype=getattr(torch, self.precision)).cuda().eval()
         self.processor = WhisperProcessor.from_pretrained(self.model_dir, local_files_only=True)
         self.model.generation_config.forced_decoder_ids = None
 
@@ -66,11 +78,12 @@ class WhisperDecoder:
         result = []
         torch = self.torch
         prompt = self.prompt_ids(prompt_words) if prompt_words else None
+        dtype = getattr(torch, getattr(self, "precision", "bfloat16"))
         for start in range(0, len(waves), self.batch_size):
             features = self.processor.feature_extractor(waves[start:start + self.batch_size],
                 sampling_rate=SAMPLE_RATE, return_tensors="pt").input_features
             with torch.inference_mode():
-                kwargs = dict(input_features=features.to("cuda", torch.bfloat16), language="vi",
+                kwargs = dict(input_features=features.to("cuda", dtype), language="vi",
                     task="transcribe", num_beams=1, do_sample=False, max_new_tokens=225, return_timestamps=False)
                 if prompt is not None:
                     kwargs["prompt_ids"] = prompt
@@ -84,6 +97,7 @@ class WhisperDecoder:
         return result
 
     def settings(self):
-        return dict(model_dir=str(self.model_dir), batch_size=self.batch_size, seed=self.seed, precision="bfloat16",
+        return dict(model_dir=str(self.model_dir), batch_size=self.batch_size, seed=self.seed,
+                    precision=getattr(self, "precision", "bfloat16"),
                     method="greedy", num_beams=1, do_sample=False, max_new_tokens=225, language="vi",
                     task="transcribe", return_timestamps=False)

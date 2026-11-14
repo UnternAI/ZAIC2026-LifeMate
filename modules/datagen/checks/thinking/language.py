@@ -94,7 +94,7 @@ def _current_request_sources(last_user: str | None) -> tuple[str, ...]:
 def _requests_english_output(source: str) -> bool:
 
     request = _QUOTED_REQUEST.sub(" ", source)
-    if not _REQUESTED_ENGLISH.search(request):
+    if not _positive_english_directive(request):
         return False
     for target in _REQUEST_TARGET.finditer(request):
         sentence_start = max((request.rfind(mark, 0, target.start()) for mark in ".!?;\n"), default=-1) + 1

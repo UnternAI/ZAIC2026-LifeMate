@@ -23,5 +23,13 @@ from modules.datagen.sources.synthetic.c3_selection import (
 from modules.datagen.world.rename import RenameMap
 
 
+def missing_attempt_disposition(disposition):
+
+    return {
+        "rejected": "rejected", "unsent": "unsent",
+        "blocked_infra": "blocked_infra",
+    }.get(disposition, "unknown")
+
+
 if __name__ == "__main__":
     raise SystemExit(main())

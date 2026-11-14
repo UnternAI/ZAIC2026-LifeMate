@@ -5,8 +5,10 @@ from typing import Literal
 from pydantic import ConfigDict
 from pydantic import Field
 from pydantic import JsonValue
+from pydantic.json_schema import SkipJsonSchema
 
 from modules.datagen.contracts.native import Contract
+from modules.datagen.contracts.episodes.recovery import CounterRecovery
 
 JsonType = Literal["string", "integer", "number", "boolean", "array"]
 
@@ -158,6 +160,13 @@ class BlueprintGen(Contract):
     must_not_say: tuple[str, ...]
     derivations: tuple[DerivationGen, ...]
     phenomena: tuple[str, ...]
+    recovery: SkipJsonSchema[CounterRecovery | None] = Field(default=None, exclude_if=lambda value: value is None)
+
+
+class RecoveryBlueprintGen(BlueprintGen):
+
+
+    recovery: CounterRecovery
 
 
 class RequestVariantGen(Contract):

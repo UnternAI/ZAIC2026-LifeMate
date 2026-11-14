@@ -11,6 +11,7 @@ from contextvars import ContextVar
 from typing import Sequence
 
 from pydantic import JsonValue
+from pydantic import Field
 
 from modules.datagen.contracts.native import Contract
 from modules.datagen.contracts.native import canonical_bytes
@@ -18,6 +19,7 @@ from modules.datagen.sources.curriculum.calc import calc_value
 from modules.datagen.sources.curriculum.calc import fit_param_format
 from modules.datagen.sources.curriculum.calc import same_value
 from modules.datagen.contracts.episodes.gen import BlueprintGen
+from modules.datagen.contracts.episodes.recovery import CounterRecovery
 from modules.datagen.contracts.episodes.work import ASK_TOOL
 from modules.datagen.contracts.episodes.work import Behaviour
 from modules.datagen.world.scored_hash import changed_state_key
@@ -93,6 +95,7 @@ class Blueprint(Contract):
     derivations: tuple[Derivation, ...]
     phenomena: tuple[str, ...]
     cell_key: str
+    recovery: CounterRecovery | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @classmethod
     def from_gen(cls, gen: BlueprintGen, cell_key: str) -> Blueprint:
@@ -113,6 +116,7 @@ class Answer:
     provenance: dict[str, str]
     history_results: tuple[dict, ...]
     post_history_world: WorldSpec | None = None
+    recovery: CounterRecovery | None = None
 
 
 def read_is_empty(res: Any) -> bool:
@@ -212,6 +216,7 @@ class _Executor:
 
         self.spoken = bool(getattr(rt, "temporal_spoken", False))
         self._history_log: list[dict] = []
+        self._recovery_steps: list[dict] = []
 
     def issue(self, code: str, message: str, where: str | None = None) -> None:
         self.issues.append(FeedbackIssue(code=code, message=message, where=where))
@@ -219,6 +224,29 @@ class _Executor:
     def kind_of(self, tool: str) -> str | None:
         return self.tools.get(tool, {}).get("kind")
 
+
+    def _check_recovery(self) -> None:
+        from modules.datagen.world.counter_recovery import validate_counter_recovery
+
+        c = self.bp.recovery
+        try:
+            if self.bp.history or self.bp.ask or self.bp.empty or self.cell.behaviour != "act":
+                raise ValueError("recovery supports a history-free act only")
+            if self.installed != [c.tool.partition(".")[0]]:
+                raise ValueError("recovery supports one installed synthetic app")
+            spec = self.rt.spec_of(self.installed[0])
+            if spec is None:
+                raise ValueError("recovery requires a registered synthetic spec")
+
+            if self.bp.must_say.count(c.authorization_clause) != 1:
+                raise ValueError("missing exact user authorization in must_say")
+            validate_counter_recovery(spec, self.world, c, self._recovery_steps, c.authorization_clause)
+        except (ValueError, KeyError, TypeError, AttributeError) as e:
+            self.issue("recovery_invalid", str(e), "recovery")
+            return
+
+        self.issues = [i for i in self.issues if not
+                       (i.code == "noop_write" and i.where == f"calls[{c.failed_call_index}]")]
 
     def _shape(self) -> None:
 
@@ -310,7 +338,12 @@ class _Executor:
                 calls.append(call)
                 continue
             before = changed_state_key(self.env)
+            recovery_before = (self.env.get_state(), self.env.get_state_hash()) if self.bp.recovery and label == "calls" else None
             res = self.env.call(pc.tool, args)
+            if recovery_before is not None:
+                self._recovery_steps.append({"call": call, "validation": v, "result": res,
+                    "before_state": recovery_before[0], "before_hash": recovery_before[1],
+                    "after_state": self.env.get_state(), "after_hash": self.env.get_state_hash()})
             calls.append(call)
             results.append(res)
             self._after_call(pc, call, res, before, where, seen)

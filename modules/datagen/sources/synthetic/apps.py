@@ -665,6 +665,7 @@ def author_notes(
     return AuthorNotes(
         cell=a.cell.key(),
         blueprint=bp.model_dump(mode="json"),
+        business_recovery=a.answer.recovery,
         derivations=tuple(d.model_dump(mode="json") for d in bp.derivations),
         construction=construction,
         gold_only_strings=tuple(s for s in gold_only if s.strip()),

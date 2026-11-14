@@ -401,7 +401,7 @@ class RecipeIdentity(Contract):
         return canonical_hash(self)
 
 
-MAX_PLAN_CONCURRENCY = 64
+MAX_PLAN_CONCURRENCY = 1024
 
 
 class RunPlan(Contract):

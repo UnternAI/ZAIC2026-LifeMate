@@ -22,6 +22,8 @@ def cli() -> tuple[str | None, dict]:
     ap.add_argument("--out", type=Path)
     ap.add_argument("--max-len", type=int)
     ap.add_argument("--load-4bit", action="store_true", default=None, help="QLoRA (not advised for Qwen3.5)")
+    ap.add_argument("--grad-ckpt", choices=["unsloth", "true", "false"],
+                    help="gradient checkpointing (default unsloth); false = faster, more memory")
     ap.add_argument("--r", type=int)
     ap.add_argument("--alpha", type=int)
     ap.add_argument("--target", choices=sorted(C.TARGET_PRESETS))
@@ -189,9 +191,13 @@ def main():
     model = FastLanguageModel.get_peft_model(
         model, r=cfg["r"], lora_alpha=cfg["alpha"], lora_dropout=cfg["lora_dropout"], bias="none",
         target_modules=C.TARGET_PRESETS[cfg["target"]], use_rslora=cfg["use_rslora"],
-        use_gradient_checkpointing="unsloth", random_state=cfg["seed"])
+        use_gradient_checkpointing={"unsloth": "unsloth", "true": True, "false": False}[str(cfg["grad_ckpt"]).lower()],
+        random_state=cfg["seed"])
     lora = C.check_lora_pairs([n for n, _ in model.named_parameters()], cfg["target"])
     log(f"[lora] target {cfg['target']}: {lora}")
+    import importlib.util as _iu
+    log(f"[speed] grad_ckpt {cfg['grad_ckpt']}; kernels: causal_conv1d {bool(_iu.find_spec('causal_conv1d'))}, "
+        f"fla {bool(_iu.find_spec('fla'))}")
 
     resume = None
     if cfg["resume"] == "auto":

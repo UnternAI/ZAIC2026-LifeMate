@@ -1,6 +1,7 @@
 from importlib import import_module
 
-__all__ = ["ASRPipeline", "GipConfig", "GipDecoder", "WhisperDecoder", "transcriber_for_split", "EnsembleASRProvider"]
+
+__all__ = ["ASRPipeline", "GipConfig", "GipDecoder", "WhisperDecoder", "transcriber_for_split"]
 
 _EXPORTS = {"ASRPipeline": ".pipeline", "transcriber_for_split": ".pipeline",
             "GipConfig": ".gip", "GipDecoder": ".gip", "WhisperDecoder": ".whisper", "EnsembleASRProvider": ".provider"}
@@ -15,4 +16,4 @@ def __getattr__(name):
 
 
 def __dir__():
-    return sorted(set(globals()) | set(__all__))
+    return sorted(set(globals()) | set(_EXPORTS))

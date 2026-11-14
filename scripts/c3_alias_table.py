@@ -36,8 +36,9 @@ class DeliveryUnknown(RuntimeError):
 
 
 class AdaptiveWidth:
-    def __init__(self, cap, clock=time.monotonic):
+    def __init__(self, cap, clock=time.monotonic, *, threshold=3, recovery_seconds=60):
         self.maximum = self.cap = cap
+        self.threshold, self.recovery_seconds = threshold, recovery_seconds
         self.active = 0
         self.clock = clock
         self.last = clock()
@@ -50,7 +51,7 @@ class AdaptiveWidth:
             self.hits.append(now)
             while self.hits and self.hits[0] < now - 60:
                 self.hits.popleft()
-            if len(self.hits) >= 3:
+            if len(self.hits) >= self.threshold:
                 self.cap = max(1, self.cap // 2)
                 self.hits.clear()
             self.last = now
@@ -58,7 +59,7 @@ class AdaptiveWidth:
     def enter(self):
         with self.cv:
             while True:
-                if self.clock() - self.last >= 60:
+                if self.clock() - self.last >= self.recovery_seconds:
                     self.cap = min(self.maximum, self.cap + max(1, (self.cap + 3) // 4))
                     self.last = self.clock()
                 if self.active < self.cap:

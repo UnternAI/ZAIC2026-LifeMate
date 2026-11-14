@@ -98,3 +98,6 @@ def doc_of(prefix: str, change=None) -> FlowDoc:
     if change:
         change(doc["blueprint"]["calls"], doc)
     return FlowDoc.model_validate(doc)
+
+
+MSG_TOOL, MSG_TEXT = next((t, p) for t, p in known.MESSAGE_TEXTS if known.required(t) == {p})

@@ -37,6 +37,7 @@ class V9Config(ReactConfig):
     temporal_ir_spoken: bool = True
     temporal_ir_ext: bool = False
     temporal_ir_fix: bool = False
+    temporal_ir_more: bool = False
     date_check: bool = False
     number_check: bool = False
     read_retry: bool = False
@@ -73,7 +74,7 @@ class V9Config(ReactConfig):
 
         if e("V9_SPEECH_PLACEBO") is not None:
             c.speech_placebo = e("V9_SPEECH_PLACEBO") not in ("0", "off", "false")
-        for name in ("temporal_ir_ext", "temporal_ir_fix", "date_check", "number_check", "read_retry"):
+        for name in ("temporal_ir_ext", "temporal_ir_fix", "temporal_ir_more", "date_check", "number_check", "read_retry"):
             if e("V9_" + name.upper()) is not None:
                 setattr(c, name, e("V9_" + name.upper()) not in ("", "0", "off", "false"))
         c.apply_env("V9_")
@@ -198,7 +199,7 @@ class AgentContract:
         return msg
 
 
-def temporal_rewriter(spoken: bool, ext: bool = False, fix: bool = False):
+def temporal_rewriter(spoken: bool, ext: bool = False, fix: bool = False, more: bool = False):
     """rewriter_for(prompt) for MarkerResolver: resolve the last ⟦…⟧ against the prompt's "now" (spoken anchors).
     ``fix`` (V9_TEMPORAL_IR_FIX, default off): calendar rules of temporal_ir.fix_expr; "hôm đó" may reuse only a date this
     resolver itself returned during the same generation call (one list per call: no state across samples or rounds)."""
@@ -208,12 +209,12 @@ def temporal_rewriter(spoken: bool, ext: bool = False, fix: bool = False):
         now = now_from_prompt(prompt) if spoken else None
         if now is None:
             return lambda text: rewrite_last(text, resolve)
-        if not fix:
+        if not fix and not more:
             return lambda text: rewrite_last(text, lambda ex: resolve_ctx(ex, now, ext=ext))
         ref_dates: list = []
 
         def solver(ex: str):
-            res = resolve_ctx(ex, now, ext=ext, fix=True, ref_dates=ref_dates)
+            res = resolve_ctx(ex, now, ext=ext, fix=fix, ref_dates=ref_dates, more=more)
             m = re.match(r"(\d{4})-(\d{2})-(\d{2})T", res or "")
             if m:
                 ref_dates.append(date(int(m.group(1)), int(m.group(2)), int(m.group(3))))
@@ -227,7 +228,8 @@ def decoder(backend, cfg: V9Config):
     llm = backend
     if cfg.temporal_ir:
         llm = MarkerResolver(llm, temporal_rewriter(cfg.temporal_ir_spoken, cfg.temporal_ir_ext,
-                                                    getattr(cfg, "temporal_ir_fix", False)))
+                                                    getattr(cfg, "temporal_ir_fix", False),
+                                                    getattr(cfg, "temporal_ir_more", False)))
     if cfg.think_budget:
         llm = BudgetForcing(llm, cfg.think_budget, cfg.action_budget, loop=cfg.loop_detect)
     return llm

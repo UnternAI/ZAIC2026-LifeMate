@@ -72,6 +72,20 @@ def history_result_has(case: Any, value: Any) -> bool:
     return False
 
 
+def history_referenced(author: dict) -> list:
+
+    calls = (author.get("blueprint") or {}).get("calls") or ()
+    refs = [r for c in calls if isinstance(c, dict) for r in (c.get("args") or {}).values() if isinstance(r, dict)]
+    return [r["literal"] for r in refs if r.get("kind") == "history" and r.get("literal") is not None]
+
+
+def states_one(phrase: Any, values: list) -> bool:
+
+    from modules.datagen.sources.synthetic.apps import _states
+
+    return any(norm(phrase) == norm(v) or _states(str(phrase), v) for v in values)
+
+
 def must_say_gate(case: Any, rollout: Any, ctx: GateCtx) -> GateResult:
     name, author = "MUST_SAY", _author(case, ctx)
     if author is None:
@@ -210,10 +224,11 @@ def must_not_say_gate(case: Any, rollout: Any, ctx: GateCtx) -> GateResult:
         if contains_term(written, v) or contains_term(spoken, v)
     ]
     history = history_texts(case, ctx)
+    taken = history_referenced(author)
     reasons += [
         f"said_history:{i}"
         for i, v in enumerate(values)
-        if any(contains_term(h, v) for h in history) and not history_result_has(case, v)
+        if any(contains_term(h, v) for h in history) and not history_result_has(case, v) and not states_one(v, taken)
     ]
     return make_result(
         ctx,

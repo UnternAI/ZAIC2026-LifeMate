@@ -31,7 +31,7 @@ from modules.datagen.world.state import WorldSpec
 RECORD = "authored_candidate_export.v1"
 SET_NAME = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 
-SLOT_REF = re.compile(r"^(?P<family>[a-z][a-z0-9_]{2,40})\.(?P<slot>w[0-3]\.b\d)$")
+SLOT_REF = re.compile(r"^(?P<family>[a-z][a-z0-9_]{2,40})\.(?P<slot>w[0-3]\.b(?:3[0-4]|[12]\d|\d))$")
 TRACKS = ("text", "asr")
 SYS_APP = "sys"
 

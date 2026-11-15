@@ -282,9 +282,9 @@ class AskEvidence:
 TWIN_SEED_STEP = 104_729
 
 
-def speech_seed(slot_seed: int, role: str, k: int) -> int:
+def speech_seed(slot_seed: int, role: str, k: int, offset: int | None = None) -> int:
 
-    return slot_seed + k + (TWIN_SEED_STEP if role == "t" else 0)
+    return slot_seed + k + (TWIN_SEED_STEP if role == "t" else 0) + (offset or 0) * SEED_OFFSET_STEP
 
 
 @dataclass(frozen=True)
@@ -435,7 +435,7 @@ class SynthApps:
 
     def _speech_seed(self, ctx: RunCtx, slot: PlanRow, a: Authored, k: int) -> int:
 
-        return speech_seed(slot.seed, a.role, k)
+        return speech_seed(slot.seed, a.role, k, getattr(getattr(self.cfg, "asr", None), "seed_offset", None))
 
 
     async def repair_case(self, slot, case, tickets, ctx, *, round_index):
@@ -676,6 +676,7 @@ def author_notes(
     return AuthorNotes(
         cell=a.cell.key(),
         blueprint=bp.model_dump(mode="json"),
+        business_recovery=a.answer.recovery,
         derivations=tuple(d.model_dump(mode="json") for d in bp.derivations),
         construction=construction,
         gold_only_strings=tuple(s for s in gold_only if s.strip()),

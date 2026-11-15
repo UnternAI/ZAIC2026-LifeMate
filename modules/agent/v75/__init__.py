@@ -14,7 +14,8 @@ _warnings.warn(
 for _name in (
     "agent", "asr_post", "backend", "contract", "data", "decoding", "env",
     "execution", "harness", "llm", "local_eval", "prompt", "speech_placebo",
-    "spoken", "support", "temporal_ir", "textnorm", "timeutil", "toolcall",
+    "spoken", "support", "temporal_ir", "temporal_more", "temporal_more_calendar", "temporal_more_clock",
+    "temporal_more_duration", "temporal_more_life", "textnorm", "timeutil", "toolcall",
 ):
     _target = f"modules.agent.v9.{_name}"
     try:

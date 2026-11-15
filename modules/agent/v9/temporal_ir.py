@@ -675,9 +675,21 @@ def fix_expr(expr: str, now: datetime, ref_dates: list | None = None) -> tuple[b
 
 
 def resolve_ctx(expr: str, now: datetime | None, ext: bool = False, fix: bool = False,
-                ref_dates: list | None = None) -> str | None:
+                ref_dates: list | None = None, more: bool = False) -> str | None:
     """Như resolve_ctx_base; ``fix`` (V9_TEMPORAL_IR_FIX) chạy fix_expr trước. ref_dates: ngày (date) mà resolver đã giải
-    trong cùng lượt sinh (chỉ dùng cho "hôm đó")."""
+    trong cùng lượt sinh (chỉ dùng cho "hôm đó"). ``more`` (V9_TEMPORAL_IR_MORE, mặc định tắt): luật văn nói của
+    temporal_more.more_expr chạy trước; không luật nào khớp thì đi đúng đường cũ với chuỗi gốc."""
+    if more and now is not None:
+        from .temporal_more import more_expr
+        try:
+            kind, val = more_expr(expr, now, lambda ex: resolve_ctx(ex, now, ext=ext, fix=fix, ref_dates=ref_dates))
+        except (ValueError, OverflowError, KeyError, IndexError, TypeError, ZeroDivisionError):
+            return None
+        if kind == "none":
+            return None
+        if kind == "value":
+            return val
+        expr = val
     if fix and now is not None:
         try:
             handled, new = fix_expr(expr, now, ref_dates)

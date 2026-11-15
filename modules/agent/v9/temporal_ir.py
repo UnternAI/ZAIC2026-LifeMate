@@ -572,7 +572,123 @@ def now_from_prompt(text: str) -> datetime | None:
     return _dt(DT_RE.match(m.group(1))) if m else None
 
 
-def resolve_ctx(expr: str, now: datetime | None, ext: bool = False) -> str | None:
+_FX_WD = r"(?:thứ\s+(hai|ba|tư|bốn|năm|sáu|bảy)|(chủ\s+nhật))"
+_FX_ORD = {"đầu tiên": 1, "thứ nhất": 1, "thứ hai": 2, "thứ ba": 3, "thứ tư": 4, "cuối cùng": -1, "cuối": -1}
+_FX_MON = r"(?:\s+(này|sau|tới|trước|\d{1,2}))?"
+_FX_ORDINAL = re.compile(rf"\b{_FX_WD}\s+(đầu\s+tiên|thứ\s+nhất|thứ\s+hai|thứ\s+ba|thứ\s+tư|cuối\s+cùng|cuối)\s+(?:của\s+|trong\s+)?"
+                         rf"tháng{_FX_MON}\b")
+_FX_LASTDAY = re.compile(rf"\bngày\s+cuối(?:\s+cùng)?\s+(?:của\s+)?tháng{_FX_MON}\b")
+_FX_ENDMONTH = re.compile(r"\bcuối\s+tháng\b")
+_FX_WEEKSTART = re.compile(r"\bđầu\s+tuần\s+(này|sau|tới|trước)\b")
+_FX_MONSTART = re.compile(rf"\bđầu\s+tháng\s+(này|sau|tới|trước|\d{{1,2}})\b")
+_FX_WEEKEND = re.compile(r"\bcuối\s+tuần\b")
+_FX_WEEKREL = re.compile(r"\btuần\s+(?:sau|tới|trước)\b")
+_FX_MONREL = re.compile(r"\btháng\s+(?:sau|tới|trước)\b")
+_FX_THAT_DAY = re.compile(r"\b(?:ngày\s+)?(?:hôm|ngày)\s+(?:đó|ấy)\b")
+_FX_MIDNIGHT = re.compile(r"\bnửa\s+đêm\b")
+_FX_EXPLICIT_DAY = re.compile(r"\d{4}-\d{2}-\d{2}|\b\d{1,2}\s*/\s*\d{1,2}\b|\b(?:ngày|mùng|mồng)\s+\d{1,2}\b|\b\d{1,2}\s+tháng\b"
+                              r"|\b(?:hôm\s+nay|nay|mai|mốt|ngày\s+kia|hôm\s+qua|hôm\s+kia|qua)\b|" + _FX_WD)
+
+
+def _fx_month(now: datetime, mod: str | None) -> tuple[int, int, bool]:
+    """(năm, tháng, có_năm_rõ) của "tháng [này|sau|tới|trước|N]"; tháng N không nói năm: năm nay."""
+    y, mo = now.year, now.month
+    if mod in ("sau", "tới"):
+        y, mo = (y + 1, 1) if mo == 12 else (y, mo + 1)
+    elif mod == "trước":
+        y, mo = (y - 1, 12) if mo == 1 else (y, mo - 1)
+    elif mod and mod.isdigit():
+        if not 1 <= int(mod) <= 12:
+            raise ValueError("tháng ngoài 1..12")
+        return y, int(mod), False
+    return y, mo, True
+
+
+def _fx_month_len(y: int, mo: int) -> int:
+    nxt = datetime(y + 1, 1, 1) if mo == 12 else datetime(y, mo + 1, 1)
+    return (nxt - timedelta(days=1)).day
+
+
+def _fx_nth_weekday(y: int, mo: int, wd: int, n: int):
+    if n > 0:
+        first = datetime(y, mo, 1).date()
+        d = first + timedelta(days=(wd - first.weekday()) % 7 + 7 * (n - 1))
+        return d if d.month == mo else None
+    last = datetime(y, mo, _fx_month_len(y, mo)).date()
+    return last - timedelta(days=(last.weekday() - wd) % 7)
+
+
+def fix_expr(expr: str, now: datetime, ref_dates: list | None = None) -> tuple[bool, str | None]:
+    """Luật 1–5 ở trên. Trả (False, expr) khi không luật nào khớp (giữ đường cũ, từng byte), (True, None) khi phải trả None,
+    (True, <biểu thức mới>) khi đã thay cụm bằng ngày ISO để đường cũ đọc tiếp phần giờ."""
+    s = _words_to_digits(expr.strip().lower())
+    hit = False
+
+    def iso(d) -> str:
+        return f"{d.year:04d}-{d.month:02d}-{d.day:02d}"
+
+    m = _FX_ORDINAL.search(s)
+    if m:
+        wd = 6 if m.group(2) else _WDN[m.group(1)]
+        y, mo, explicit = _fx_month(now, m.group(4))
+        n = _FX_ORD[re.sub(r"\s+", " ", m.group(3))]
+        d = _fx_nth_weekday(y, mo, wd, n)
+        if d is not None and not explicit and d < now.date():
+            d = _fx_nth_weekday(y + 1, mo, wd, n)
+        if d is None:
+            return True, None
+        s, hit = s[:m.start()] + iso(d) + s[m.end():], True
+    m = _FX_LASTDAY.search(s)
+    if m:
+        y, mo, explicit = _fx_month(now, m.group(1))
+        d = datetime(y, mo, _fx_month_len(y, mo)).date()
+        if not explicit and d < now.date():
+            d = datetime(y + 1, mo, _fx_month_len(y + 1, mo)).date()
+        s, hit = s[:m.start()] + iso(d) + s[m.end():], True
+    if _FX_ENDMONTH.search(s):
+        return True, None
+    m = _FX_WEEKSTART.search(s)
+    if m:
+        mon = now.date() - timedelta(days=now.weekday())
+        mon += timedelta(days={"này": 0, "sau": 7, "tới": 7, "trước": -7}[m.group(1)])
+        s, hit = s[:m.start()] + iso(mon) + s[m.end():], True
+    m = _FX_MONSTART.search(s)
+    if m:
+        y, mo, explicit = _fx_month(now, m.group(1))
+        d = datetime(y, mo, 1).date()
+        if not explicit and datetime(y, mo, _fx_month_len(y, mo)).date() < now.date():
+            d = datetime(y + 1, mo, 1).date()
+        s, hit = s[:m.start()] + iso(d) + s[m.end():], True
+    rest = _FX_WEEKREL.sub(" ", _FX_MONREL.sub(" ", _FX_WEEKEND.sub(" ", s)))
+    has_day = bool(_FX_EXPLICIT_DAY.search(rest) or re.search(r"\b\d{1,2}\s+tháng\s+(?:sau|tới|này)\b", s))
+    if (_FX_WEEKEND.search(s) or _FX_WEEKREL.search(s) or _FX_MONREL.search(s)) and not has_day:
+        return True, None
+    m = _FX_THAT_DAY.search(s)
+    if m and not _FX_EXPLICIT_DAY.search(s[:m.start()] + " " + s[m.end():]):
+        days = sorted({d for d in (ref_dates or [])})
+        if len(days) != 1:
+            return True, None
+        s, hit = s[:m.start()] + iso(days[0]) + s[m.end():], True
+    if _FX_MIDNIGHT.search(s):
+        s, hit = _FX_MIDNIGHT.sub("12 giờ đêm", s), True
+    return (True, re.sub(r"\s+", " ", s).strip()) if hit else (False, expr)
+
+
+def resolve_ctx(expr: str, now: datetime | None, ext: bool = False, fix: bool = False,
+                ref_dates: list | None = None) -> str | None:
+    """Như resolve_ctx_base; ``fix`` (V9_TEMPORAL_IR_FIX) chạy fix_expr trước. ref_dates: ngày (date) mà resolver đã giải
+    trong cùng lượt sinh (chỉ dùng cho "hôm đó")."""
+    if fix and now is not None:
+        try:
+            handled, new = fix_expr(expr, now, ref_dates)
+        except (ValueError, OverflowError, KeyError):
+            return None
+        if handled:
+            return None if new is None else resolve_ctx_base(new, now, ext=ext)
+    return resolve_ctx_base(expr, now, ext=ext)
+
+
+def resolve_ctx_base(expr: str, now: datetime | None, ext: bool = False) -> str | None:
 
     offset = now.utcoffset() if now is not None else None
     if ext:

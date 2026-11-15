@@ -275,6 +275,20 @@ def render(station: str, **values: Any) -> str:
             text = (PROMPTS / "wave_w2.md").read_text(encoding="utf-8")
         elif isinstance(plan, dict) and plan.get("wave") == "W3C":
             text = (PROMPTS / "wave_w3c.md").read_text(encoding="utf-8")
+    if station == "topup":
+        plan = values.get("topup_plan")
+        if isinstance(plan, dict) and plan.get("topup") == "B3":
+            text = (PROMPTS / "topup_b3.md").read_text(encoding="utf-8")
+        if isinstance(plan, dict) and plan.get("topup") == "B5":
+            text = (PROMPTS / "topup_b5.md").read_text(encoding="utf-8")
+
+            values["topup_plan"] = json.dumps(plan, ensure_ascii=False, indent=1)
+        if isinstance(plan, dict) and plan.get("topup") == "B6":
+            text = (PROMPTS / "topup_b6.md").read_text(encoding="utf-8")
+            values["topup_plan"] = json.dumps(plan, ensure_ascii=False, indent=1)
+        if isinstance(plan, dict) and plan.get("topup") == "B7":
+            text = (PROMPTS / "topup_b7.md").read_text(encoding="utf-8")
+            values["topup_plan"] = json.dumps(plan, ensure_ascii=False, indent=1)
     need = placeholders(text)
     if "field_guide" in need and "field_guide" not in values:
         values["field_guide"] = field_guide(STATIONS[station])

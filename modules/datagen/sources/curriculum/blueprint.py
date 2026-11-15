@@ -7,9 +7,14 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from typing import Any
 from typing import Literal
+from contextvars import ContextVar
 from typing import Sequence
 
 from pydantic import JsonValue
+from pydantic import Field
+from pydantic import SerializerFunctionWrapHandler
+from pydantic import model_serializer
+from pydantic.json_schema import SkipJsonSchema
 
 from modules.datagen.contracts.native import Contract
 from modules.datagen.contracts.native import canonical_bytes
@@ -17,6 +22,8 @@ from modules.datagen.sources.curriculum.calc import calc_value
 from modules.datagen.sources.curriculum.calc import fit_param_format
 from modules.datagen.sources.curriculum.calc import same_value
 from modules.datagen.contracts.episodes.gen import BlueprintGen
+from modules.datagen.contracts.episodes.recovery import CounterRecovery
+from modules.datagen.contracts.episodes.gen import PublicRowSelectionGen
 from modules.datagen.contracts.episodes.work import ASK_TOOL
 from modules.datagen.contracts.episodes.work import Behaviour
 from modules.datagen.world.scored_hash import changed_state_key
@@ -41,6 +48,9 @@ class ValueRef(Contract):
     path: str | None = None
     expr: str | None = None
     literal: JsonValue | None = None
+    translated_from: SkipJsonSchema[str | None] = None
+
+    public_selection: PublicRowSelectionGen | None = None
 
 
 class PlannedCall(Contract):
@@ -92,6 +102,7 @@ class Blueprint(Contract):
     derivations: tuple[Derivation, ...]
     phenomena: tuple[str, ...]
     cell_key: str
+    recovery: CounterRecovery | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @classmethod
     def from_gen(cls, gen: BlueprintGen, cell_key: str) -> Blueprint:
@@ -112,6 +123,7 @@ class Answer:
     provenance: dict[str, str]
     history_results: tuple[dict, ...]
     post_history_world: WorldSpec | None = None
+    recovery: CounterRecovery | None = None
 
 
 def read_is_empty(res: Any) -> bool:
@@ -183,6 +195,10 @@ def _rows(state: dict) -> dict[str, dict[str, dict[str, dict]]]:
     }
 
 
+UNCAUSED_OK: ContextVar[frozenset[int]] = ContextVar("uncaused_ok", default=frozenset())
+REFUSED_WRITES: ContextVar[frozenset[int]] = ContextVar("refused_writes", default=frozenset())
+
+
 class _Executor:
     spoken = False
 
@@ -208,6 +224,7 @@ class _Executor:
 
         self.spoken = bool(getattr(rt, "temporal_spoken", False))
         self._history_log: list[dict] = []
+        self._recovery_steps: list[dict] = []
 
     def issue(self, code: str, message: str, where: str | None = None) -> None:
         self.issues.append(FeedbackIssue(code=code, message=message, where=where))
@@ -215,6 +232,29 @@ class _Executor:
     def kind_of(self, tool: str) -> str | None:
         return self.tools.get(tool, {}).get("kind")
 
+
+    def _check_recovery(self) -> None:
+        from modules.datagen.world.counter_recovery import validate_counter_recovery
+
+        c = self.bp.recovery
+        try:
+            if self.bp.history or self.bp.ask or self.bp.empty or self.cell.behaviour != "act":
+                raise ValueError("recovery supports a history-free act only")
+            if self.installed != [c.tool.partition(".")[0]]:
+                raise ValueError("recovery supports one installed synthetic app")
+            spec = self.rt.spec_of(self.installed[0])
+            if spec is None:
+                raise ValueError("recovery requires a registered synthetic spec")
+
+            if self.bp.must_say.count(c.authorization_clause) != 1:
+                raise ValueError("missing exact user authorization in must_say")
+            validate_counter_recovery(spec, self.world, c, self._recovery_steps, c.authorization_clause)
+        except (ValueError, KeyError, TypeError, AttributeError) as e:
+            self.issue("recovery_invalid", str(e), "recovery")
+            return
+
+        self.issues = [i for i in self.issues if not
+                       (i.code == "noop_write" and i.where == f"calls[{c.failed_call_index}]")]
 
     def _shape(self) -> None:
 
@@ -306,16 +346,27 @@ class _Executor:
                 calls.append(call)
                 continue
             before = changed_state_key(self.env)
+            recovery_before = (self.env.get_state(), self.env.get_state_hash()) if self.bp.recovery and label == "calls" else None
+
+            expected_refusal = label == "calls" and i in REFUSED_WRITES.get()
+            guard_refusal = self._guard_will_refuse(pc.tool, args) if expected_refusal else False
             res = self.env.call(pc.tool, args)
+            if expected_refusal and not (guard_refusal and res.get("ok") is True and res.get("done") is False and changed_state_key(self.env) == before):
+                self.issue("refusal_not_proven", "expected unchanged-state balance/capacity/bounds refusal was not observed", where)
+            if recovery_before is not None:
+                self._recovery_steps.append({"call": call, "validation": v, "result": res,
+                    "before_state": recovery_before[0], "before_hash": recovery_before[1],
+                    "after_state": self.env.get_state(), "after_hash": self.env.get_state_hash()})
             calls.append(call)
             results.append(res)
-            self._after_call(pc, call, res, before, where, seen)
+            self._after_call(pc, call, res, before, where, seen,
+                             allow_refusal=expected_refusal and guard_refusal)
             if record_provenance and self.kind_of(pc.tool) == "write":
                 provenance.update({f"call_{i}.{a}": r.kind for a, r in pc.args.items()})
             self._xref(pc, args, results[:i], where)
         if label == "calls" and self.cell.behaviour == "act":
             for i, pc in enumerate(planned):
-                if self.kind_of(pc.tool) == "read" and i not in used:
+                if self.kind_of(pc.tool) == "read" and i not in used and i not in UNCAUSED_OK.get():
                     self.issue(
                         "uncaused_read",
                         f"the read {pc.tool} is never used by a later call",
@@ -331,6 +382,7 @@ class _Executor:
         before: str,
         where: str,
         seen: set[bytes],
+        *, allow_refusal: bool = False,
     ) -> None:
         kind = self.kind_of(pc.tool)
         final_read = self.cell.ask_kind == "not_found" and where == (
@@ -349,12 +401,54 @@ class _Executor:
                     where,
                 )
             seen.add(key)
-            if res.get("done") is False or changed_state_key(self.env) == before:
+            if (res.get("done") is False or changed_state_key(self.env) == before) and not (
+                allow_refusal and res.get("ok") is True and res.get("done") is False
+                and changed_state_key(self.env) == before
+            ):
                 self.issue(
                     "noop_write",
                     f"{pc.tool} changed no state: {res.get('message', 'hash unchanged')}",
                     where,
                 )
+
+    def _guard_will_refuse(self, name: str, args: dict) -> bool:
+
+        app, _, tool_name = name.partition(".")
+        spec = self.rt.spec_of(app)
+        tool = next((t for t in spec.tools if t.name == tool_name), None) if spec else None
+        e = tool.effect if tool else None
+        if e is None:
+            return False
+        state = self.env.get_state().get(app, {})
+
+
+        for param in tool.params:
+            if param.x_ref_collection and args.get(param.name) is not None:
+                if not any(row.get("id") == args[param.name]
+                           for row in state.get(param.x_ref_collection, ())):
+                    return False
+        if e.kind == "patch_all" and e.payment:
+            g = e.payment
+            state = self.env.get_state().get(app, {})
+            from modules.datagen.world.compile import _args, patch_all_selection
+
+            matched, _ = patch_all_selection(e, state.get(e.collection, []), _args(tool, args), self.now)
+            account = next((r for r in state.get(g.collection, ()) if r.get("id") == args.get(g.id_param)), None)
+            balance, amount = account.get(g.balance_field) if account else None, args.get(g.amount_param)
+            return bool(matched) and all(not isinstance(v, bool) and isinstance(v, (int,float)) for v in (balance, amount)) and amount > 0 and balance < amount
+        if e.kind not in ("counter", "book"):
+            return False
+        row = next((r for r in self.env.get_state().get(app, {}).get(e.collection, ())
+                    if r.get("id") == args.get(e.id_param)), None)
+        if row is None:
+            return False
+        if e.kind == "book":
+            value = row.get(e.capacity_field)
+            return not isinstance(value, bool) and isinstance(value, (int, float)) and value <= 0
+        value, delta = row.get(e.counter_field, 0), args.get(e.delta_param)
+        if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in (value, delta)):
+            return False
+        return value + delta < e.bounds[0] or value + delta > e.bounds[1]
 
     def _resolve_args(
         self, pc: PlannedCall, idx: int, results: list[dict], where: str, used: set[int]
@@ -375,6 +469,8 @@ class _Executor:
                 ref, params.get(name, {}), idx, results, f"{where}.{name}"
             )
             if ok:
+                if pc.tool == "email.create_draft" and name == "to" and ref.kind == "result" and isinstance(value, str):
+                    value = [value]
                 out[name] = value
         return out
 

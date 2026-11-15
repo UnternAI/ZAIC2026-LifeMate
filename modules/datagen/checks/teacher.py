@@ -18,6 +18,7 @@ from modules.datagen.contracts.core import Nonempty
 from modules.datagen.contracts.core import canonical_bytes
 from modules.datagen.contracts.core import canonical_hash
 import modules.datagen.checks.thinking.fidelity as F
+import modules.datagen.checks.thinking.grounding as G
 import modules.datagen.checks.thinking.meta as M
 import modules.datagen.checks.thinking.step as S
 import modules.datagen.checks.thinking.temporal as T
@@ -58,6 +59,41 @@ def is_closing_template(sentence: str) -> bool:
     if not sentence or not _REPLY_WORD.search(sentence) or len(sentence) > 120:
         return False
     return len(_CLOSING_FILLER.sub(" ", sentence).split()) <= 2
+
+
+_REPLY_CONTENT = re.compile(r"\breply\s+(?:that\s+(?P<clause>.+)|with\s+(?P<topic>[^:]+):\s*(?P<value>.+))$", re.I)
+_CLOSING_WORD = re.compile(r"[^\W_]+")
+_STYLE_TOPIC = re.compile(
+    r"\b(?:tone|style|wording|phrasing|voice|language|manner|format|register|words|sentences?)\b", re.I
+)
+
+
+def _grounded_reply_content(sentence: str, last_user: str, results: list[str]) -> bool:
+
+    match = _REPLY_CONTENT.search(sentence)
+    if match is None or _STYLE_TOPIC.search(match.group(0)):
+        return False
+
+    def words(text):
+        return _CLOSING_WORD.findall(text.casefold())
+
+    sources = [last_user or "", *G.result_evidence(results)[2]]
+    units = [words(part) for source in sources for part in re.split(r"(?<=[.!?])\s+|\n+", source)]
+
+    def contains(unit, phrase):
+        return bool(phrase) and (" " + " ".join(phrase) + " ") in (" " + " ".join(unit) + " ")
+
+    clause = match.group("clause")
+    if clause is not None:
+        phrase = words(clause)
+        anaphoric = phrase[:1] == ["it"]
+        if anaphoric:
+            phrase = phrase[1:]
+        return len(phrase) >= (2 if anaphoric else 3) and any(contains(unit, phrase) for unit in units)
+    topic = match.group("topic")
+    anchors = set(words(_CLOSING_FILLER.sub(" ", topic)))
+    value = words(match.group("value"))
+    return bool(anchors) and any(anchors.intersection(unit) and contains(unit, value) for unit in units)
 
 
 def hint_talk(reasoning: str, visible: str) -> list[str]:

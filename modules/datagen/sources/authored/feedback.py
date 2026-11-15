@@ -13,7 +13,7 @@ from modules.datagen.evaluation import repair_triage as triage
 
 PAIR = "pair_partner_not_accepted"
 MAX_REPAIRS = 2
-SLOT_REF = re.compile(r"^(?P<family>[a-z][a-z0-9_]{2,40})\.(?P<slot>w[0-3]\.b\d)$")
+SLOT_REF = re.compile(r"^(?P<family>[a-z][a-z0-9_]{2,40})\.(?P<slot>w[0-3]\.b(?:4[01]|3\d|[12]\d|\d))$")
 RUN_VERSION = re.compile(r"_v(\d+)$")
 
 

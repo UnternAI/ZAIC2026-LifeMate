@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 RECIPE = "configs/datagen/recipes/syn_authored_qwen4.yaml"
-SLOT = re.compile(r"(w[0-3]\.b\d)")
+SLOT = re.compile(r"(w[0-3]\.b(?:4[01]|3\d|[12]\d|\d))")
 
 NEEDS_APPS = frozenset(
     {

@@ -93,7 +93,12 @@ def asr_channels(cfg: Config) -> dict[str, Any]:
         from modules.datagen.sources.asr.channels import noise_channel
 
         p = Path(cfg.asr.noise_model)
-        out["noise"] = noise_channel(p if p.is_absolute() else REPO / p)
+        if cfg.asr.case_mix is None:
+            out["noise"] = noise_channel(p if p.is_absolute() else REPO / p)
+        else:
+            from modules.datagen.sources.asr.case_mix import CaseMix
+
+            out["noise"] = noise_channel(p if p.is_absolute() else REPO / p, CaseMix.from_cfg(cfg.asr.case_mix))
     return out
 
 

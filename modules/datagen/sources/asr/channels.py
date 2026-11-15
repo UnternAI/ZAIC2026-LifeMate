@@ -107,7 +107,10 @@ class JointNoiseChannel:
         seed: int,
         *,
         history_audio: Sequence[str] = (),
+        mix_seed: int | None = None,
+        mix_release: bool = False,
     ) -> SpeechRender:
+
         scale = self.scale
         if scale > 0 and self.session_shape > 0:
             import numpy as np
@@ -115,6 +118,9 @@ class JointNoiseChannel:
 
             rng = np.random.Generator(np.random.PCG64(np.random.SeedSequence((seed, 0xD3))))
             scale *= float(rng.gamma(self.session_shape, 1.0 / self.session_shape))
+        if self.case_mix is not None:
+            ms = seed if mix_seed is None else mix_seed
+            return self._render_mixed(utt.audio_text, tuple(history_texts), seed, scale, ms, mix_release)
         hyps, clean = self._hyps(utt.audio_text, (seed, 0), scale)
         earlier = scale * self.history_scale
         hist = tuple(
@@ -123,14 +129,51 @@ class JointNoiseChannel:
         )
         return make_render(hyps, hist, clean)
 
+    def _render_mixed(
+        self, text: str, history_texts: tuple[str, ...], seed: int, scale: float, mix_seed: int, release: bool
+    ) -> SpeechRender:
 
-def noise_channel(path: Path):
+        from modules.datagen.sources.asr.case_mix import draw_turn
+
+        mix = self.case_mix
+        hyps, clean, final = draw_turn(mix, self._hyps, text, seed, 0, scale, "final", mix_seed, release=release)
+        earlier = scale * self.history_scale
+        hist, records = [], [final]
+        for k, t in enumerate(history_texts):
+            h, _, rec = draw_turn(mix, self._hyps, t, seed, k + 1, earlier, "history", mix_seed, release=release)
+            hist.append(render_block(h, history=True)[0])
+            records.append(rec)
+        self._records.put((text, history_texts, int(seed), int(mix_seed), bool(release)), tuple(records))
+        return make_render(hyps, tuple(hist), clean)
+
+    def records(
+        self,
+        utt: Utterance,
+        history_texts: Sequence[str],
+        seed: int,
+        *,
+        mix_seed: int | None = None,
+        mix_release: bool = False,
+    ) -> tuple:
+
+        if self.case_mix is None:
+            return ()
+        ms = seed if mix_seed is None else mix_seed
+        key = (utt.audio_text, tuple(history_texts), int(seed), int(ms), bool(mix_release))
+        if self._records.get(key) is None:
+            self.render(utt, history_texts, seed, mix_seed=ms, mix_release=mix_release)
+        return self._records.get(key)
+
+
+def noise_channel(path: Path, case_mix=None):
 
     doc = json.loads(Path(path).read_text(encoding="utf-8"))
     if doc.get("kind") == "joint":
         from modules.datagen.sources.asr.noise_joint import JointNoiseModel
 
-        return JointNoiseChannel(JointNoiseModel.from_json(doc))
+        return JointNoiseChannel(JointNoiseModel.from_json(doc), case_mix=case_mix)
+    if case_mix is not None:
+        raise AsrChannelError("asr.case_mix needs a joint noise model (`fit-noise` with options.joint)")
     return NoiseChannel(NoiseModel.from_json(doc))
 
 

@@ -135,19 +135,6 @@ class C2Cfg(_Cfg):
         return self
 
 
-class C3Cfg(_Cfg):
-    p_mask: float
-    styles: dict[str, float]
-    variants: int
-    restyle_desc: bool
-    shuffle_catalog: bool
-
-    @model_validator(mode="after")
-    def _sums(self) -> C3Cfg:
-        _sums_to_one("cases.c3.styles", self.styles)
-        return self
-
-
 class C4Cfg(_Cfg):
     enabled: bool
     packets: str | None = None
@@ -191,6 +178,16 @@ class RenderCfg(_Cfg):
     result_limit: int
 
 
+CaseType = Literal["agree", "gip_right", "whisper_right", "neither"]
+
+
+class WhisperDigitsCfg(_Cfg):
+
+
+    multi: float = Field(ge=0, le=1)
+    single: float = Field(ge=0, le=1)
+
+
 class AsrCfg(_Cfg):
     oof_block_cache: str | None = None
     oof_main: str | None = None
@@ -201,12 +198,34 @@ class AsrCfg(_Cfg):
 
     speech_format: Literal["diff_v1", "agree_or_dual_v1"] | None = None
 
+
+    case_mix: CaseMixCfg | None = None
+
+
+    seed_offset: int | None = Field(default=None, ge=0, le=99)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _case_mix_file(cls, data: Any) -> Any:
+        if isinstance(data, dict) and isinstance(data.get("case_mix"), str):
+            path = Path(data["case_mix"])
+            data = {**data, "case_mix": _read_config_layer(path if path.is_absolute() else REPO / path)}
+        return data
+
+    @model_validator(mode="after")
+    def _case_mix_needs_noise(self) -> AsrCfg:
+        if self.case_mix is not None and not self.noise_model:
+            raise ValueError("asr.case_mix draws from the joint noise model: set asr.noise_model as well")
+        return self
+
     @model_serializer(mode="wrap")
     def _omit_unset_speech_format(self, handler):
 
         out = handler(self)
-        if isinstance(out, dict) and out.get("speech_format") is None:
-            out.pop("speech_format", None)
+        if isinstance(out, dict):
+            for key in ("speech_format", "case_mix", "seed_offset"):
+                if out.get(key) is None:
+                    out.pop(key, None)
         return out
 
 
@@ -241,6 +260,7 @@ class Config(_Cfg):
 
     c2_authored_tracks: Literal["text", "asr"] | None = None
     c2_authored_noise_seed_mode: Literal["source_v1"] | None = None
+    c2_authored_catalog_form: Literal["legacy", "btc_v1"] = "legacy"
     case_kinds: tuple[Literal["c1", "c2", "c3", "c4", "c5"], ...] | None = None
     run: RunCfg
     pins: PinsCfg
@@ -305,6 +325,8 @@ class Config(_Cfg):
 
         out = handler(self)
         if isinstance(out, dict):
+            if out.get("c2_authored_catalog_form") == "legacy":
+                out.pop("c2_authored_catalog_form", None)
             for key in ("c2_authored_pack", "c2_authored_select", "c2_authored_distractors", "c2_authored_tracks", "c2_authored_noise_seed_mode"):
                 if out.get(key) is None:
                     out.pop(key, None)
@@ -312,6 +334,13 @@ class Config(_Cfg):
 
     def config_hash(self) -> str:
         value = self.model_dump(mode="json")
+        if self.cases.c3.ids_file:
+            from modules.datagen.sources.curriculum.splits import read_id_list
+
+            value = {"configuration": value, "c3_ids": sorted(set(read_id_list(self.cases.c3.ids_file)))}
+        if self.cases.c3.alias_table_file:
+            value = {"configuration": value, "c3_alias_table_sha256": hashlib.sha256(
+                Path(self.cases.c3.alias_table_file).read_bytes()).hexdigest()}
         if self.c2_source == "authored_families":
             from modules.datagen.sources.authored.pack import AuthoredPack
 

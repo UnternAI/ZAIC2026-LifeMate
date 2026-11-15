@@ -15,7 +15,7 @@ IDLIKE_RE = re.compile(
     r"\b(?=[A-Za-z0-9_\-]*[A-Za-z])(?=[A-Za-z0-9_\-]*\d)[A-Za-z][A-Za-z0-9]*(?:[_\-][A-Za-z0-9]+)+\b"
     r"|\b[a-z]+\d+[a-z0-9]*\b"
 )
-MAX_THINKING_TOKENS = 1024
+MAX_THINKING_TOKENS = 2048
 CHARS_PER_TOKEN = 3.5
 
 
@@ -87,10 +87,8 @@ def select_step(
         reasons.append("english_sentence")
     if english and not L.is_english(reasoning):
         reasons.append("not_english")
-    if english and _talk(L.LANGUAGE_TALK, reasoning, visible):
+    if english and L.language_talk(reasoning, visible, last_user=last_user):
         reasons.append("language_talk")
-    if english and len(reasoning) > L.ENGLISH_MAX_CHARS_BY_KIND.get(kind, L.ENGLISH_MAX_CHARS):
-        reasons.append("too_long_v75")
     n_tokens = (
         count_tokens(reasoning) if count_tokens else len(reasoning) / CHARS_PER_TOKEN
     )

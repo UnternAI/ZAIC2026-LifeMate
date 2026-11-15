@@ -26,6 +26,7 @@ from modules.datagen.sources.authored.source import slot_of
 from modules.datagen.sources.base import Rejection
 
 if TYPE_CHECKING:
+    from modules.datagen.sources.authored.lints import PublicSelectionAuthority
     from modules.datagen.contracts.episodes.work import CaseSpec
     from modules.datagen.sources.base import PlanRow
     from modules.datagen.sources.curriculum.blueprint import FeedbackIssue
@@ -99,13 +100,15 @@ class CheckState:
     links: list[dict] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
 
+    selection_authority: PublicSelectionAuthority | None = None
+
 
 def check_context(cfg: Any, out: Path, pack: AuthoredPack, notes: list[str]) -> CheckCtx:
 
     from modules.datagen.runtime.environments.catalog import CatalogRuntime
     from modules.datagen.runtime.storage.episode_store.blobs import BlobStore
 
-    rt = CatalogRuntime()
+    rt = CatalogRuntime(catalog_form=cfg.c2_authored_catalog_form)
     rt.synth_hash = cfg.gates.synth_hash
     rt.temporal_spoken = bool(cfg.gates.temporal_spoken)
     from modules.datagen.sources.asr.base import set_speech_format
@@ -185,6 +188,25 @@ def _lints(stage: str, state: CheckState) -> list[dict]:
             out.append(_issue(stage, "", "lint_error", f"{name}: {type(e).__name__}: {e}"))
             continue
         out += [_issue(stage, i.path, i.code, i.message) for i in found]
+    return out
+
+
+def _t_link_samples(state: CheckState, i: int, link: Any, entry: dict) -> list[dict]:
+
+    from modules.datagen.sources.authored import known
+
+    tool = known.T_TOOLS.get(link.target_tool)
+    tp = tool.params.get(link.target_param) if tool is not None else None
+    if tp is None:
+        return []
+    entry["t_kind"] = tp.kind
+    out = []
+    for w, values in sorted(entry["samples"].items()):
+        world = state.worlds.get(int(w[1:]))
+        for v in values:
+            why = known.value_issue(tp.kind, v, getattr(world, "current_time", None))
+            if why:
+                out.append(_issue("apps", f"links.json:[{i}]", "link_t_kind", f"{link.source_tool} {link.source_path!r} gives {v!r} in {w}, which {link.target_tool}.{link.target_param} ({tp.kind}) cannot take: {why}"))
     return out
 
 

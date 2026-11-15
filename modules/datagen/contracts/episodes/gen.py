@@ -1,12 +1,18 @@
 from __future__ import annotations
 
 from typing import Literal
+from typing import Annotated
 
 from pydantic import ConfigDict
 from pydantic import Field
 from pydantic import JsonValue
+from pydantic import SerializerFunctionWrapHandler
+from pydantic import model_serializer
+from pydantic.json_schema import SkipJsonSchema
+from pydantic import StrictBool, StrictFloat, StrictInt, StrictStr
 
 from modules.datagen.contracts.native import Contract
+from modules.datagen.contracts.episodes.recovery import CounterRecovery
 
 JsonType = Literal["string", "integer", "number", "boolean", "array"]
 
@@ -34,8 +40,15 @@ class ParamGen(Contract):
     one_of_group: str | None = None
 
 
+class BalanceGuardGen(Contract):
+    collection: str
+    id_param: str
+    balance_field: str
+    amount_param: str
+
+
 class EffectGen(Contract):
-    kind: Literal["list", "get", "create", "patch", "delete", "counter", "book"]
+    kind: Literal["list", "get", "create", "patch", "patch_all", "delete", "counter", "book"]
     collection: str
     id_param: str | None = None
     filters: tuple[FilterGen, ...] = ()
@@ -46,6 +59,14 @@ class EffectGen(Contract):
     bounds: tuple[float, float] | None = None
     booking_collection: str | None = None
     capacity_field: str | None = None
+    payment: BalanceGuardGen | None = None
+
+    @model_serializer(mode="wrap")
+    def _omit_unset_payment(self, handler):
+        out = handler(self)
+        if self.payment is None:
+            out.pop("payment", None)
+        return out
 
 
 class ToolGen(Contract):
@@ -100,6 +121,37 @@ class WorldGen(Contract):
     ]
 
 
+class PublicTextSpanGen(Contract):
+
+
+    start: Annotated[StrictInt, Field(ge=0)]
+    end: Annotated[StrictInt, Field(gt=0)]
+
+
+class PublicSelectorGen(Contract):
+    field: str = Field(min_length=1)
+    value: StrictStr | StrictInt | StrictFloat | StrictBool
+    request_span: PublicTextSpanGen
+    clause_span: PublicTextSpanGen
+
+
+class PublicSelectionVariantGen(Contract):
+    request_role: str = Field(min_length=1)
+    variant_index: Annotated[StrictInt, Field(ge=0)]
+    selector_conjunction: tuple[PublicSelectorGen, ...] = Field(min_length=1)
+    source_relation_span: PublicTextSpanGen
+
+
+class PublicRowSelectionGen(Contract):
+
+
+    source_step: Annotated[StrictInt, Field(ge=0)]
+    collection_path: str = Field(min_length=1)
+    selected_row_path: str = Field(min_length=1)
+    source_field: str = Field(min_length=1)
+    variants: tuple[PublicSelectionVariantGen, ...] = Field(min_length=1)
+
+
 class ValueRefGen(Contract):
     kind: Literal[
         "utterance", "result", "calc", "free_text", "enum", "history", "context"
@@ -108,6 +160,20 @@ class ValueRefGen(Contract):
     path: str | None = None
     expr: str | None = None
     literal: JsonValue | None = None
+
+
+    translated_from: SkipJsonSchema[str | None] = None
+
+    public_selection: PublicRowSelectionGen | None = None
+
+    @model_serializer(mode="wrap")
+    def _dump_without_unset_translation(self, handler: SerializerFunctionWrapHandler) -> dict:
+        out = handler(self)
+        if out.get("translated_from") is None:
+            out.pop("translated_from", None)
+        if out.get("public_selection") is None:
+            out.pop("public_selection", None)
+        return out
 
 
 class PlannedCallGen(Contract):
@@ -158,6 +224,13 @@ class BlueprintGen(Contract):
     must_not_say: tuple[str, ...]
     derivations: tuple[DerivationGen, ...]
     phenomena: tuple[str, ...]
+    recovery: SkipJsonSchema[CounterRecovery | None] = Field(default=None, exclude_if=lambda value: value is None)
+
+
+class RecoveryBlueprintGen(BlueprintGen):
+
+
+    recovery: CounterRecovery
 
 
 class RequestVariantGen(Contract):

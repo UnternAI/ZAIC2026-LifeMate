@@ -75,6 +75,10 @@ class GateCtx:
         default_factory=dict
     )
 
+    recovery_runtime: Any = None
+    recovery_world: Any = None
+    recovery_installed: tuple[str, ...] = ()
+
 
 @dataclass(frozen=True)
 class TurnCtx:

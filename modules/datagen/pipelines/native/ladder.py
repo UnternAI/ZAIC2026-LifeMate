@@ -101,33 +101,6 @@ def make_env(ctx: RunCtx, case: CaseSpec) -> LiveEnv:
     return ctx.rt.alias_env(e.train_id, RenameMap(**ctx.blobs.get_json(e.rename_sha)))
 
 
-def gate_ctx(ctx: RunCtx, case: CaseSpec, **extra: Any) -> GateCtx:
-
-    alias: dict[str, Any] = {}
-    if case.env.kind == "alias":
-        from modules.datagen.world.rename import RenameMap
-
-        rmap = RenameMap(**ctx.blobs.get_json(case.env.rename_sha))
-        alias = {
-            "to_real": rmap.to_real_view,
-            "real_catalog": ctx.rt.catalog_for(case.env.installed)
-            if case.env.installed
-            else ctx.rt.catalog,
-        }
-    return GateCtx(
-        **{
-            "cfg": ctx.cfg.gates,
-            "blobs": ctx.blobs,
-            "served_models": dict(ctx.recipe.served_models),
-            "token_count": ctx.renderer().count_tokens,
-            "deny": ctx.deny,
-            **ctx.gate_extra,
-            **alias,
-            **extra,
-        }
-    )
-
-
 def _solver_prompt(prompts: Any, track: Track) -> str:
 
     base = prompts["teacher_solver"]
@@ -238,11 +211,13 @@ async def run_attempt(
         prefix=prefix[0],
         prefix_sha1=prefix[1],
     )
-    from modules.datagen.checks.episode.rc2 import enabled, select_masks
+    from modules.datagen.checks.episode.rc2 import enabled, select_masks, wire_gate
 
     if enabled(ctx.cfg.gates):
-        rollout = select_masks(case, rollout)
-    gctx = gate_ctx(ctx, case, external=dict(external))
+        from modules.datagen.agents.prompts.router import routed_variant
+
+        rollout = select_masks(case, rollout, wire=wire_gate(ctx.cfg.gates), variant=routed_variant(ctx.prompts.get("teacher_solver")), count_tokens=ctx.renderer().count_tokens)
+    gctx = gate_ctx(ctx, case, external=dict(external), author_recovery=True)
     results = tuple(
         r for r in registry.evaluate(case, rollout, gctx) if r.name not in DEFERRED
     )

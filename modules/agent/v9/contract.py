@@ -36,7 +36,7 @@ class V9Config(ReactConfig):
     temporal_ir: bool = True
     temporal_ir_spoken: bool = True
     temporal_ir_ext: bool = False
-    temporal_ir_fix: bool = False
+    temporal_ir_fix: bool = True
     date_check: bool = False
     number_check: bool = False
     read_retry: bool = False
@@ -199,9 +199,7 @@ class AgentContract:
 
 
 def temporal_rewriter(spoken: bool, ext: bool = False, fix: bool = False):
-    """rewriter_for(prompt) for MarkerResolver: resolve the last ⟦…⟧ against the prompt's "now" (spoken anchors).
-    ``fix`` (V9_TEMPORAL_IR_FIX, default off): calendar rules of temporal_ir.fix_expr; "hôm đó" may reuse only a date this
-    resolver itself returned during the same generation call (one list per call: no state across samples or rounds)."""
+
     from .temporal_ir import now_from_prompt, resolve, resolve_ctx, rewrite_last
 
     def rewriter_for(prompt: str):
@@ -227,7 +225,7 @@ def decoder(backend, cfg: V9Config):
     llm = backend
     if cfg.temporal_ir:
         llm = MarkerResolver(llm, temporal_rewriter(cfg.temporal_ir_spoken, cfg.temporal_ir_ext,
-                                                    getattr(cfg, "temporal_ir_fix", False)))
+                                                    getattr(cfg, "temporal_ir_fix", True)))
     if cfg.think_budget:
         llm = BudgetForcing(llm, cfg.think_budget, cfg.action_budget, loop=cfg.loop_detect)
     return llm

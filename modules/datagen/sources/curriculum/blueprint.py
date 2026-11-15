@@ -23,6 +23,7 @@ from modules.datagen.sources.curriculum.calc import fit_param_format
 from modules.datagen.sources.curriculum.calc import same_value
 from modules.datagen.contracts.episodes.gen import BlueprintGen
 from modules.datagen.contracts.episodes.recovery import CounterRecovery
+from modules.datagen.contracts.episodes.gen import PublicRowSelectionGen
 from modules.datagen.contracts.episodes.work import ASK_TOOL
 from modules.datagen.contracts.episodes.work import Behaviour
 from modules.datagen.world.scored_hash import changed_state_key
@@ -49,12 +50,7 @@ class ValueRef(Contract):
     literal: JsonValue | None = None
     translated_from: SkipJsonSchema[str | None] = None
 
-    @model_serializer(mode="wrap")
-    def _dump_without_unset_translation(self, handler: SerializerFunctionWrapHandler) -> dict:
-        out = handler(self)
-        if out.get("translated_from") is None:
-            out.pop("translated_from", None)
-        return out
+    public_selection: PublicRowSelectionGen | None = None
 
 
 class PlannedCall(Contract):

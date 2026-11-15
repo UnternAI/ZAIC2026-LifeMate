@@ -87,7 +87,7 @@ def select_step(
         reasons.append("english_sentence")
     if english and not L.is_english(reasoning):
         reasons.append("not_english")
-    if english and _talk(L.LANGUAGE_TALK, reasoning, visible):
+    if english and L.language_talk(reasoning, visible, last_user=last_user):
         reasons.append("language_talk")
     if english and len(reasoning) > L.ENGLISH_MAX_CHARS_BY_KIND.get(kind, L.ENGLISH_MAX_CHARS):
         reasons.append("too_long_v75")

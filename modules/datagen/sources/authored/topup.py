@@ -18,6 +18,7 @@ from modules.datagen.checks.episode.textutil import times_in_text
 from modules.datagen.sources.authored import known as known_tools
 from modules.datagen.sources.authored import lints
 from modules.datagen.sources.authored import tables
+from modules.datagen.sources.authored import translation
 from modules.datagen.sources.authored.flows import uses_t
 from modules.datagen.sources.authored.known import collections as t_collections
 from modules.datagen.sources.authored.pack import AuthoredPack
@@ -527,11 +528,23 @@ def _acted_rows(bp: Any, results: list | None) -> list[tuple[int, dict]]:
     return out
 
 
+def _said_sentences(bp: Any) -> set[str]:
+
+    return {r.translated_from for c in bp.calls for r in c.args.values() if r.kind == "free_text" and r.translated_from}
+
+
+def _name_words(sentence: str) -> list[str]:
+
+    return translation.proper_names(sentence)
+
+
 def _name_masks(bp: Any, results: list | None) -> list[str]:
 
     family = [r for c, r in zip(bp.calls, results or []) if not known_tools.is_t_tool(c.tool)]
-    texts = [m for m in bp.must_say if isinstance(m, str)] + [v for v in lints._leaves(family) if isinstance(v, str)]
-    return sorted({t for t in texts if any(ch.isupper() for ch in t) and _instant(t) is None}, key=len, reverse=True)
+    said = _said_sentences(bp)
+    texts = [m for m in bp.must_say if isinstance(m, str) and m not in said] + [v for v in lints._leaves(family) if isinstance(v, str)]
+    names = {t for t in texts if any(ch.isupper() for ch in t) and _instant(t) is None}
+    return sorted(names | {w for sentence in said for w in _name_words(sentence)}, key=len, reverse=True)
 
 
 def _field_description(pack: Any, tool: str, path: str | None) -> str:
@@ -579,6 +592,34 @@ def _session_dates(bp: Any, session: dict | None, results: list | None) -> list[
     found += [t for _, row in _acted_rows(bp, results) for _, t in _iso_leaves(row)]
     found += [t for c in bp.calls for r in c.args.values() if r.kind == "calc" and (m := lints._ISO_VALUE.search(str(r.expr or ""))) and (t := _instant(m.group(0))) is not None]
     return found
+
+
+def _says_english(text: Any) -> bool:
+
+    return norm(translation.ENGLISH_WORDS_ASKED) in norm(text)
+
+
+def is_translation(pack: Any, key: str, index: int, name: str, ref: Any) -> bool:
+
+    doc = pack.flows.get(key)
+    if doc is None or plan_text_lang(pack, key) != "en" or not ref.translated_from or ref.kind != "free_text":
+        return False
+    if tables.B6_KINDS.get(key) not in ("m1", "m4", "m5", "m6") or index != len(doc.blueprint.calls) - 1:
+        return False
+    tool = doc.blueprint.calls[index].tool
+    prop = known_tools.catalog_tools().get(tool, {}).get("parameters", {}).get("properties", {}).get(name, {})
+    return known_tools.text_role(tool, name) == "message" and prop.get("x-match") == "fuzzy"
+
+
+def translated_texts(bp: Any) -> list[tuple[int, Any, str, Any]]:
+
+    return [
+        (i, c, n, r)
+        for i, c in enumerate(bp.calls)
+        if known_tools.is_t_tool(c.tool)
+        for n, r in c.args.items()
+        if r.kind == "free_text" and r.translated_from and known_tools.text_role(c.tool, n) == "message"
+    ]
 
 
 def _names_field(text: str, description: str, value: Any) -> bool:

@@ -39,6 +39,7 @@ if TYPE_CHECKING:
 
 MAX_SLOTS = 60
 FLOW_TAG = "flow:"
+TEXT_LANG_TAG = "text_lang:"
 STYLE_TAG = "style:"
 ASR_TAG = "asr:"
 AUTHORED = "authored"
@@ -209,7 +210,7 @@ class AuthoredFamiliesSource(SynthApps):
             "source_ref": slot.source_ref,
             "seed": self.cfg.run.seed,
         })
-        return speech_seed(int(key[:8], 16), a.role, k)
+        return speech_seed(int(key[:8], 16), a.role, k, self.cfg.asr.seed_offset)
 
     def _case(
         self,
@@ -293,6 +294,10 @@ class AuthoredFamiliesSource(SynthApps):
             tags.add(f"{FLOW_TAG}{doc.flow}")
         if sc is not None:
             tags.add(f"{STYLE_TAG}{sc.style}")
+        if (lang := topup.plan_text_lang(self.pack, key)) is not None and doc is not None and flow_lib.uses_t(doc):
+            tags.add(f"{TEXT_LANG_TAG}{lang}")
+            tags.update(f"translation:call_{i}.{n}" for i, c in enumerate(doc.blueprint.calls) for n, r in c.args.items()
+                        if topup.is_translation(self.pack, key, i, n, r))
         return frozenset(tags)
 
 

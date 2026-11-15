@@ -12,6 +12,9 @@ from typing import Sequence
 
 from pydantic import JsonValue
 from pydantic import Field
+from pydantic import SerializerFunctionWrapHandler
+from pydantic import model_serializer
+from pydantic.json_schema import SkipJsonSchema
 
 from modules.datagen.contracts.native import Contract
 from modules.datagen.contracts.native import canonical_bytes
@@ -44,6 +47,14 @@ class ValueRef(Contract):
     path: str | None = None
     expr: str | None = None
     literal: JsonValue | None = None
+    translated_from: SkipJsonSchema[str | None] = None
+
+    @model_serializer(mode="wrap")
+    def _dump_without_unset_translation(self, handler: SerializerFunctionWrapHandler) -> dict:
+        out = handler(self)
+        if out.get("translated_from") is None:
+            out.pop("translated_from", None)
+        return out
 
 
 class PlannedCall(Contract):
@@ -412,6 +423,8 @@ class _Executor:
                 ref, params.get(name, {}), idx, results, f"{where}.{name}"
             )
             if ok:
+                if pc.tool == "email.create_draft" and name == "to" and ref.kind == "result" and isinstance(value, str):
+                    value = [value]
                 out[name] = value
         return out
 

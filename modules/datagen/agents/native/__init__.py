@@ -20,8 +20,10 @@ _REQUIRED_BLIND_MODULES = frozenset(
 
 def solver_prompt(cfg) -> str:
 
+    from modules.datagen.agents.prompts.router import AOD_ROUTED
+
     name = getattr(cfg.roles, "solver_prompt", None) or "teacher_solver"
-    if name in ("asr_aod2", "en2_text_onecall_v1"):
+    if name in AOD_ROUTED or name == "en2_text_onecall_v1":
         return name
     base = load_prompt(name)
     if getattr(cfg.roles, "solver_format_hint", None):

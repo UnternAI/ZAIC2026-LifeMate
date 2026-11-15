@@ -32,7 +32,7 @@ from modules.datagen.sft.episodes.renamed import one_sided, shown_gold_label, sh
 RECORD = "authored_candidate_export.v1"
 SET_NAME = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 
-SLOT_REF = re.compile(r"^(?P<family>[a-z][a-z0-9_]{2,40})\.(?P<slot>w[0-3]\.b(?:3[0-4]|[12]\d|\d))$")
+SLOT_REF = re.compile(r"^(?P<family>[a-z][a-z0-9_]{2,40})\.(?P<slot>w[0-3]\.b(?:4[01]|3\d|[12]\d|\d))$")
 TRACKS = ("text", "asr")
 SYS_APP = "sys"
 

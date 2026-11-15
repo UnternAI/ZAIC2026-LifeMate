@@ -42,7 +42,7 @@ WORLDS = (0, 1)
 WAVE_WORLDS = (2, 3)
 MANIFEST = "manifest.json"
 
-SLOT_INDEX = r"3[0-4]|[12]\d|\d"
+SLOT_INDEX = r"4[01]|3\d|[12]\d|\d"
 SLOT_RE = re.compile(rf"^w([0-3])\.b({SLOT_INDEX})$")
 TOPUP_FIRST_INDEX = 8
 TOPUP_JOIN = "+"
@@ -110,10 +110,10 @@ class FamilyDoc(Contract):
             raise ValueError(f"topup_skip holds distinct top-up slot keys (w0 / w1, b{TOPUP_FIRST_INDEX} and above): {bad or self.topup_skip}")
         if self.authorization_pair is not None:
             pair = self.authorization_pair
-            if "B8" not in topup_names(self.topup) or pair.family != self.family_id or (pair.act_slot, pair.withdrawn_slot) != ("w1.b33", "w1.b34"):
-                raise ValueError("authorization_pair must bind this family's registered B8 slots")
+            if "B9" not in topup_names(self.topup) or pair.family != self.family_id or (pair.act_slot, pair.withdrawn_slot) != ("w1.b40", "w1.b41"):
+                raise ValueError("authorization_pair must bind this family's registered B9 slots")
             if pair.act_slot in self.topup_skip or pair.withdrawn_slot in self.topup_skip:
-                raise ValueError("B8 pair members cannot be individually skipped")
+                raise ValueError("B9 pair members cannot be individually skipped")
         return self
 
     @model_serializer(mode="wrap")

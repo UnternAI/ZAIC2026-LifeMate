@@ -32,7 +32,7 @@ class CLITests(unittest.TestCase):
                     and "__main__" in ast.unparse(node.test)
                 ):
                     guards.append(path.relative_to(ROOT / "modules/datagen").as_posix())
-        self.assertEqual(sorted(guards), ["__main__.py", "sources/asr_variants_packet.py"])
+        self.assertEqual(sorted(guards), ["__main__.py", "authored_batch.py", "authored_flow/__main__.py", "sources/trainfmt_packet.py"])
 
     def test_trusted_supported_composition_uses_actual_workflow_sdk_and_ledger(self):
         import asyncio

@@ -95,10 +95,17 @@ def _turn_message(turn: Turn, codec: ToolNameCodec) -> dict:
 def solver_system(system: str, rules: str) -> str:
 
     from modules.agent.v9.prompt import RULES_V2_EN2
+    from modules.agent.v9.prompt import RULES_V2_EN2_ONECALL_V1
     from modules.agent.v9.prompt import RULES_V2US_EN2
     from modules.agent.v9.prompt import RULES_V2US_EN2_AOD2
     from modules.agent.v9.prompt import english_system
 
+    onecall = rules == "en2_text_onecall_v1"
+    rendered_onecall = system.startswith(RULES_V2_EN2_ONECALL_V1)
+    if onecall or rendered_onecall:
+        if not (onecall and rendered_onecall):
+            raise ValueError("text onecall solver and rendered student rules must match exactly")
+        return system
     aod = rules == "en2_aod2"
     if system.startswith(RULES_V2US_EN2_AOD2):
         if not aod:

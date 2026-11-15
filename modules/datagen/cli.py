@@ -94,6 +94,10 @@ def main(
             read_application_recipe(args.recipe), args.overrides
         )
         recipe_type = raw["recipe_type"]
+        if recipe_type == "authored_pack_repair":
+            from .pipelines.pack_worker import execute_pack_repair
+
+            return execute_pack_repair(raw, args)
         if recipe_type == "prompt_improvement":
             if raw.get("strategy") == "textual_gradient":
                 from .pipelines.text_gradient import (

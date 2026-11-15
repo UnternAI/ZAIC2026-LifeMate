@@ -69,6 +69,8 @@ class WriterCtx:
     sent: int = field(default=0)
     last_content: str | None = None
     effort: str = "low"
+    recover_capture: bool = False
+    request_guard: Callable[[ChatRequest], None] | None = None
 
     def next_key(self) -> str:
         k = f"{self.key}/{self.sent}"

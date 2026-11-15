@@ -27,6 +27,7 @@ from modules.datagen.contracts.native import canonical_bytes
 from modules.datagen.contracts.native import canonical_hash
 from modules.datagen.sources.base import HARD
 from modules.datagen.sources.base import AuthorNotes
+from modules.datagen.sources.gold_strings import withheld_origins
 from modules.datagen.sources.base import PlanRow
 from modules.datagen.sources.base import Rejection
 from modules.datagen.sources.base import case_asr_gates
@@ -648,7 +649,13 @@ def author_notes(
     gold_only = [bp.intent_en, *(d.note for d in bp.derivations)]
     gold_only += [bp.ask.reason] if bp.ask else []
     gold_only += [bp.empty.reason] if bp.empty else []
-    gold_only += list(a.withheld) if a.cell.ask_kind == "missing_value" else []
+    origins = ()
+    if a.cell.ask_kind == "missing_value":
+        if bp.ask is not None:
+            origins = withheld_origins(catalog, bp.ask.tool, bp.ask.param, a.withheld)
+            gold_only += [origin.text for origin in origins if origin.visibility == "private"]
+        else:
+            gold_only += list(a.withheld)
     ref_match = None
     if target := a.reference_target:
         reads = []
@@ -672,6 +679,7 @@ def author_notes(
         derivations=tuple(d.model_dump(mode="json") for d in bp.derivations),
         construction=construction,
         gold_only_strings=tuple(s for s in gold_only if s.strip()),
+        gold_string_origins=origins,
         must_say=bp.must_say,
         must_not_say=tuple(
             dict.fromkeys([*bp.must_not_say, *a.withheld, *xref_ids, *tools])

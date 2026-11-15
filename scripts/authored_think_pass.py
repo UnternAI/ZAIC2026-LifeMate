@@ -122,21 +122,6 @@ def complete_record(rec: dict) -> dict:
     }
 
 
-async def solve_item(item: dict, backend: Any, grade: Callable, draws: int, state: dict,
-                     gate: Callable = explain) -> dict:
-
-    winner: dict = {}
-
-    def judge_one(decision: Any) -> tuple[str | None, dict]:
-        reply, verdict = judge(decision, item, grade, gate)
-        if not verdict["reasons"]:
-            winner.update(thinking=decision.reasoning, reply=reply)
-        return reply, verdict
-
-    rec = await rp.solve_item(item, backend, judge_one, draws, state)
-    return complete_record({**rec, **winner})
-
-
 def summary(records: list[dict], draws: int = 6) -> dict:
 
     def counts(group: list[dict]) -> dict:

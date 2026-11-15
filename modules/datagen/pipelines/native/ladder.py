@@ -216,7 +216,7 @@ async def run_attempt(
     if enabled(ctx.cfg.gates):
         from modules.datagen.agents.prompts.router import routed_variant
 
-        rollout = select_masks(case, rollout, wire=wire_gate(ctx.cfg.gates), variant=routed_variant(ctx.prompts.get("teacher_solver")))
+        rollout = select_masks(case, rollout, wire=wire_gate(ctx.cfg.gates), variant=routed_variant(ctx.prompts.get("teacher_solver")), count_tokens=ctx.renderer().count_tokens)
     gctx = gate_ctx(ctx, case, external=dict(external), author_recovery=True)
     results = tuple(
         r for r in registry.evaluate(case, rollout, gctx) if r.name not in DEFERRED

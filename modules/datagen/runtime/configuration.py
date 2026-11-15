@@ -135,19 +135,6 @@ class C2Cfg(_Cfg):
         return self
 
 
-class C3Cfg(_Cfg):
-    p_mask: float
-    styles: dict[str, float]
-    variants: int
-    restyle_desc: bool
-    shuffle_catalog: bool
-
-    @model_validator(mode="after")
-    def _sums(self) -> C3Cfg:
-        _sums_to_one("cases.c3.styles", self.styles)
-        return self
-
-
 class C4Cfg(_Cfg):
     enabled: bool
     packets: str | None = None
@@ -347,6 +334,13 @@ class Config(_Cfg):
 
     def config_hash(self) -> str:
         value = self.model_dump(mode="json")
+        if self.cases.c3.ids_file:
+            from modules.datagen.sources.curriculum.splits import read_id_list
+
+            value = {"configuration": value, "c3_ids": sorted(set(read_id_list(self.cases.c3.ids_file)))}
+        if self.cases.c3.alias_table_file:
+            value = {"configuration": value, "c3_alias_table_sha256": hashlib.sha256(
+                Path(self.cases.c3.alias_table_file).read_bytes()).hexdigest()}
         if self.c2_source == "authored_families":
             from modules.datagen.sources.authored.pack import AuthoredPack
 

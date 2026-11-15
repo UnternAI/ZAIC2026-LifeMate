@@ -113,6 +113,20 @@ class TrainEnv:
     def get_state_hash(self) -> str:
         return self._inner.get_state_hash()
 
+    def export_initial_entry(self) -> dict:
+
+        if self._inner.get_tool_calls():
+            raise ValueError("initial TRAIN snapshot requires a fresh environment")
+        return {
+            "_meta": {
+                "question_id": self._inner.sample_id,
+                "current_time": self._inner.now,
+                "tools": sorted(self._inner.allowed),
+                "source_initial_state_hash": self._inner.get_state_hash(),
+            },
+            **copy.deepcopy(self._inner.get_state()),
+        }
+
 
 _runtime: CatalogRuntime | None = None
 

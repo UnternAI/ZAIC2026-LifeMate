@@ -376,6 +376,16 @@ def reads_used_otherwise(pack: AuthoredPack, key: str) -> frozenset[int]:
     if doc is None or plan is None or not plan.topup or not doc.blueprint.calls:
         return frozenset()
     calls = doc.blueprint.calls
+    if doc.flow == "PY3" and "payment_retry" in plan.rules and len(calls) == 4:
+        checkout = next((t for app in pack.apps.values() for t in app.tools
+                         if f"{app.app_id}.{t.name}" == calls[2].tool), None)
+        basket_read = next((t for app in pack.apps.values() for t in app.tools
+                            if f"{app.app_id}.{t.name}" == calls[0].tool), None)
+        if (checkout is not None and checkout.effect.kind == "patch_all" and checkout.effect.payment
+                and basket_read is not None and basket_read.effect.kind == "list"
+                and calls[0].tool.partition(".")[0] == calls[2].tool.partition(".")[0]
+                and basket_read.effect.collection == checkout.effect.collection):
+            return frozenset({0})
     if "tell_found" in plan.rules and any(r.kind == "free_text" for c in calls[1:] for r in c.args.values()):
         return frozenset({0})
     if "pair_from_lookup" in plan.rules and doc.decided_by is not None and doc.decided_by.step == 0:

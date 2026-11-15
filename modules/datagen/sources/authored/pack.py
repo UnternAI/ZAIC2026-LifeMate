@@ -152,7 +152,7 @@ class CellDoc(Contract):
     phenomena: tuple[str, ...] = ()
     history: Literal["none", "prior_task", "answer_question", "self_correction"]
     multi_app: bool
-    ask_kind: Literal["missing_value", "ambiguous_ref"] | None = None
+    ask_kind: Literal["missing_value", "ambiguous_ref", "not_found"] | None = None
     empty_kind: Literal["no_capability", "out_of_scope"] | None = None
 
     def to_cell(self) -> Cell:

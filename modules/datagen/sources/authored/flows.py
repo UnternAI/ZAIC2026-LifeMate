@@ -24,7 +24,7 @@ class Flow:
     steps: tuple[Step, ...] = ()
     optional: tuple[int, ...] = ()
     ask_role: RoleClass | None = None
-    ask_kind: Literal["missing_value", "ambiguous_ref"] | None = None
+    ask_kind: Literal["missing_value", "ambiguous_ref", "not_found"] | None = None
     empty_kind: Literal["no_capability", "out_of_scope"] | None = None
     twin: bool = False
     note: str = ""

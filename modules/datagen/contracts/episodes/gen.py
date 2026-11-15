@@ -40,8 +40,15 @@ class ParamGen(Contract):
     one_of_group: str | None = None
 
 
+class BalanceGuardGen(Contract):
+    collection: str
+    id_param: str
+    balance_field: str
+    amount_param: str
+
+
 class EffectGen(Contract):
-    kind: Literal["list", "get", "create", "patch", "delete", "counter", "book"]
+    kind: Literal["list", "get", "create", "patch", "patch_all", "delete", "counter", "book"]
     collection: str
     id_param: str | None = None
     filters: tuple[FilterGen, ...] = ()
@@ -52,6 +59,14 @@ class EffectGen(Contract):
     bounds: tuple[float, float] | None = None
     booking_collection: str | None = None
     capacity_field: str | None = None
+    payment: BalanceGuardGen | None = None
+
+    @model_serializer(mode="wrap")
+    def _omit_unset_payment(self, handler):
+        out = handler(self)
+        if self.payment is None:
+            out.pop("payment", None)
+        return out
 
 
 class ToolGen(Contract):
@@ -156,7 +171,7 @@ class ValueRefGen(Contract):
         out = handler(self)
         if out.get("translated_from") is None:
             out.pop("translated_from", None)
-        if self.public_selection is None:
+        if out.get("public_selection") is None:
             out.pop("public_selection", None)
         return out
 

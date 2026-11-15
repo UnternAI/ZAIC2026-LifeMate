@@ -18,6 +18,7 @@ from modules.datagen.sources.authored.pack import AuthoredPack
 from modules.datagen.sources.authored.pack import PackError
 from modules.datagen.sources.base import Rejection
 from modules.datagen.sources.curriculum.blueprint import UNCAUSED_OK
+from modules.datagen.sources.curriculum.blueprint import REFUSED_WRITES
 from modules.datagen.sources.base import plan_row
 from modules.datagen.sources.synthetic.apps import Authored
 from modules.datagen.sources.synthetic.apps import Family
@@ -38,7 +39,7 @@ if TYPE_CHECKING:
     from modules.datagen.sources.curriculum.cells import Cell
     from modules.datagen.world.state import WorldSpec
 
-MAX_SLOTS = 60
+MAX_SLOTS = 80
 FLOW_TAG = "flow:"
 TEXT_LANG_TAG = "text_lang:"
 STYLE_TAG = "style:"

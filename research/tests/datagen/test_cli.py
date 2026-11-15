@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 class CLITests(unittest.TestCase):
 
 
-    def test_single_public_entrypoint_has_five_commands(self):
+    def test_public_entrypoint_has_five_commands_and_only_the_existing_packet_utility(self):
         result = subprocess.run(
             [sys.executable, "-m", "modules.datagen", "--help"],
             cwd=ROOT,
@@ -32,7 +32,7 @@ class CLITests(unittest.TestCase):
                     and "__main__" in ast.unparse(node.test)
                 ):
                     guards.append(path.relative_to(ROOT / "modules/datagen").as_posix())
-        self.assertEqual(guards, ["__main__.py"])
+        self.assertEqual(sorted(guards), ["__main__.py", "sources/asr_variants_packet.py"])
 
     def test_trusted_supported_composition_uses_actual_workflow_sdk_and_ledger(self):
         import asyncio

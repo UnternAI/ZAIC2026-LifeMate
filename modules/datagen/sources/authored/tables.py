@@ -136,6 +136,15 @@ TOPUP_TABLES["B7"] = _rows(
 TOPUP_STACKS = frozenset({"B5", "B6", "B9"})
 
 
+B8_FIRST_INDEX = 33
+
+
+TOPUP_TABLES["B8"] = _rows(0, _B8_ROWS, B8_FIRST_INDEX) + _rows(1, _B8_ROWS, B8_FIRST_INDEX)
+
+
+TOPUP_STACKS = frozenset({"B5", "B6", "B8", "B9"})
+
+
 def flow_plan(plan: SlotPlan, flow: str | None) -> SlotPlan:
 
     if flow in FLOW_RULES and plan.topup and flow in (plan.flow, *plan.alt_flows):

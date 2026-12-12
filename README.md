@@ -1,0 +1,63 @@
+# ZAIC 2026 · LifeMate Winner Solution
+
+**Fusion-in-Thought** · Team TrustedAI<br>
+Nguyễn Chí Nguyện · Võ Hoàng Minh Trí · Nguyễn Trung Hậu · Lê Văn Duy
+
+[Quick start](#quick-start) · [Models](docs/models/README.md) · [Architecture](docs/ARCHITECTURE.md) · [Training](training_code/README.md) · [Team history](docs/HISTORY.md)
+
+Two speech recognisers can disagree about a name and still give a phone assistant enough information to act. In **Fusion-in-Thought**, a single 4B agent checks the two readings against the conversation and the tools installed on the phone. It decides which details are supported, which ones need a lookup and when to ask the user.
+
+**82.76** on the Zalo AI Challenge 2026 LifeMate public leaderboard with cached ASR transcripts. Live decoding can change the result.
+
+[![LifeMate winner poster featuring a fictional study session and the dual-ASR agent](poster/poster.png)](poster/poster.png)
+
+## Quick start
+
+Use Python 3.12. Run the tests on CPU without a model, a token or a competition dataset.
+
+```bash
+git clone https://github.com/UnternAI/ZAIC2026-LifeMate.git
+cd ZAIC2026-LifeMate
+python -m unittest discover -s tests
+```
+
+To download the public weights and build the final text checkpoint, allow about 25 GB for caches and model files.
+
+```bash
+python -m pip install huggingface_hub torch safetensors
+python scripts/fetch_weights.py
+```
+
+| Model | Role | Download |
+|---|---|---|
+| Gipformer v3 | CPU speech recognition with contextual hotwords | [ONNX weights](https://huggingface.co/UnternAI/gipformer-v3-vi-zac2026) |
+| Whisper large-v3-turbo | Second transcript with English names and terms | [Transformers weights](https://huggingface.co/UnternAI/whisper-large-v3-turbo-LifeMate) |
+| Fusion-in-Thought | Qwen3.5-4B with the rank-96 `t_3m` adapter | [Rank-96 LoRA](https://huggingface.co/UnternAI/Qwen3.5-4B-LifeMate-t3m-LoRA) |
+
+The helper verifies hashes and merges the rank-96 adapter on CPU. [Run the offline container](docs/RUN.md) with one NVIDIA GPU and a separately authorised input package. The organisers’ training set, public and private tests, tools and reference outputs are excluded. Please keep them out of issues, pull requests and logs.
+
+## What moved the score
+
+| Step | Public score | Gain |
+|---|---:|---:|
+| No CoT, fine-tuned 4B | 62.15 | |
+| + teacher CoT (Efficient CoT) | 67.64 | +5.49 |
+| + CoT on ASR, budget-capped (Efficient CoT) | 70.43 | +2.79 |
+| + both ears, Whisper added (Fusion) | 72.63 | +2.20 |
+| + hard cases, free text (Efficient CoT) | 78.19 | +5.56 |
+| + guided CoT, notes and gates (Efficient CoT) | 80.20 | +2.01 |
+| + merge of 3 runs into 1 model (Merge) | **82.76** | +2.56 |
+
+The changes accumulated across submissions. A difference between rows can reflect several changes at once. For the final merge we combined three LoRA updates, so inference still runs one agent.
+
+## How we worked
+
+All four of us had full-time jobs. One evening we were looking at a score of **80.20** from cached transcripts. Running the same checkpoint on audio inside Docker gave us **78.19**. Before changing the agent, we needed to find out what it actually heard.
+
+**Hậu** traced the inputs through the container and compared them with the outputs **Nguyện** had saved. Gipformer was consistent. Whisper sometimes changed a word. That mattered most when the word was a name. Nguyện's [transcript renderer](https://github.com/UnternAI/ZAIC2026-LifeMate/pull/4) gave the model one line on agreement and two labelled lines otherwise. Hậu's [container work](https://github.com/UnternAI/ZAIC2026-LifeMate/pull/18) made the decoding settings explicit.
+
+**Trí** worked on the reasoning and the calendar rules. Even a clean transcript leaves a question like “next Monday” dependent on the phone's clock. The [time resolver](https://github.com/UnternAI/ZAIC2026-LifeMate/pull/15) let Python handle the arithmetic while the agent decided which date the user meant.
+
+**Duy** brought the speech and agent paths together and combined the three adapters into [the final checkpoint](https://github.com/UnternAI/ZAIC2026-LifeMate/pull/19). We kept cached and live results separate. Some predictions still changed even with matching transcripts, so blaming the entire gap on speech recognition would have been too easy.
+
+[Explore the contribution timeline](docs/HISTORY.md) · [Read the release notes](https://github.com/UnternAI/ZAIC2026-LifeMate/releases)

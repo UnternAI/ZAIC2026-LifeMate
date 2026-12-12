@@ -31,4 +31,4 @@ fi
 DATA_ROOT="$root" "${cmd[@]}"
 echo "total $(( $(date +%s) - start ))s"
 
-PYTHONPATH="$root/$split" "$PYTHON" -m zaic_tools --split "$split" --root "$root" --validate "$RESULT_DIR/submission.jsonl" || true
+PYTHONPATH="$root/$split" "$PYTHON" -m zaic_tools --split "$split" --root "$root" --validate "$RESULT_DIR/submission.jsonl"

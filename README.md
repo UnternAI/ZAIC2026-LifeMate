@@ -52,6 +52,8 @@ The changes accumulated across submissions. A difference between rows can reflec
 
 ## How we worked
 
+Four teammates, **21 days** from kickoff to submission, and **110 pull requests** during the competition. Three later poster revisions bring the [team timeline](docs/HISTORY.md) to 113 pull requests.
+
 All four of us had full-time jobs. One evening we were looking at a score of **80.20** from cached transcripts. Running the same checkpoint on audio inside Docker gave us **78.19**. Before changing the agent, we needed to find out what it actually heard.
 
 **Hậu** traced the inputs through the container and compared them with the outputs **Nguyện** had saved. Gipformer was consistent. Whisper sometimes changed a word. That mattered most when the word was a name. Nguyện's [transcript renderer](https://github.com/UnternAI/ZAIC2026-LifeMate/pull/4) gave the model one line on agreement and two labelled lines otherwise. Hậu's [container work](https://github.com/UnternAI/ZAIC2026-LifeMate/pull/18) made the decoding settings explicit.

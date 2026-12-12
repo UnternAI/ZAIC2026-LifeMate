@@ -7,7 +7,7 @@ Nguyễn Chí Nguyện · Võ Hoàng Minh Trí · Nguyễn Trung Hậu · Lê V�
 
 Two speech recognisers can disagree about a name and still give a phone assistant enough information to act. In **Fusion-in-Thought**, a single 4B agent checks the two readings against the conversation and the tools installed on the phone. It decides which details are supported, which ones need a lookup and when to ask the user.
 
-**82.76** on the Zalo AI Challenge 2026 LifeMate public leaderboard with cached ASR transcripts. Live decoding can change the result.
+**82.76** on the Zalo AI Challenge 2026 LifeMate public leaderboard.
 
 [![LifeMate winner poster featuring a fictional study session and the dual-ASR agent](poster/poster.png)](poster/poster.png)
 

@@ -88,3 +88,13 @@ class MergeT3MTests(unittest.TestCase):
             self.assertEqual(merge_t3m.snapshot("owner/repo", revision, {"config.json": ""}), self.base)
         download.assert_called_once_with(repo_id="owner/repo", revision=revision,
                                          allow_patterns=["config.json"], token=False)
+
+    def test_default_download_verifies_adapter_first(self):
+        self.adapter_file.write_bytes(b"wrong revision")
+        with patch.object(merge_t3m, "snapshot", return_value=self.adapter) as download:
+            with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+                merge_t3m.rebuild(None, None, self.output)
+        download.assert_called_once_with(merge_t3m.ADAPTER_REPO, merge_t3m.ADAPTER_REVISION,
+                                         merge_t3m.ADAPTER_SHA256)
+        self.assertRegex(merge_t3m.ADAPTER_REVISION, "^[0-9a-f]{40}$")
+        self.assertFalse(self.output.exists())

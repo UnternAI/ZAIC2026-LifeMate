@@ -13,6 +13,9 @@ ROOT = Path(__file__).resolve().parents[1]
 BASE_REPO = "unsloth/Qwen3.5-4B"
 BASE_REVISION = "3764fa359b9082ea5a1e4a5e3ac3aaf6e9671636"
 
+ADAPTER_REPO = "UnternAI/Qwen3.5-4B-LifeMate-t3m-LoRA"
+ADAPTER_REVISION = "863672bd60a462cfabfab7c61c1509130d45e18b"
+
 
 TOKENIZER_SHA256 = {
     "tokenizer.json": "87a7830d63fcf43bf241c3c5242e96e62dd3fdc29224ca26fed8ea333db72de4",
@@ -93,9 +96,7 @@ def rebuild(base, adapter, output):
         raise FileExistsError(f"Output already exists: {output}")
 
 
-    if adapter is None:
-        raise ValueError("Supply --adapter PATH to the final t_3m LoRA folder or use --asr-only with fetch_weights.py")
-    adapter = adapter.expanduser()
+    adapter = adapter.expanduser() if adapter else snapshot(ADAPTER_REPO, ADAPTER_REVISION, ADAPTER_SHA256)
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=".merge-t3m-", dir=output.parent) as directory:
         work = Path(directory)

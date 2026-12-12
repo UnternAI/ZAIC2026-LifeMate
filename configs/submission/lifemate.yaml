@@ -1,0 +1,12 @@
+model: unsloth/Qwen3.5-4B
+revision: 3764fa359b9082ea5a1e4a5e3ac3aaf6e9671636
+adapter: UnternAI/Qwen3.5-4B-LifeMate-t3m-LoRA
+adapter_revision: 863672bd60a462cfabfab7c61c1509130d45e18b
+adapter_sha256: a9f8050a5b4a47647118c32ff0e2c125fef14a74b74bc22dd34b11219ef245a9
+mixture: {r0: 0.4, e4: 0.4, r1m: 0.2}
+rank: 96
+alpha: 96
+context: 16384
+thinking_budget: 1024
+speech_format: agree_or_dual_v1
+whisper_precision: fp32

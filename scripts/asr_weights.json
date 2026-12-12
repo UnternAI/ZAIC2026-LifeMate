@@ -1,0 +1,32 @@
+{
+  "gipformer_v3_a7": {
+    "repo": "UnternAI/gipformer-v3-vi-zac2026",
+    "revision": "6059c4964efc7771699a13d0f26c07f26019201e",
+    "sha256": {
+      "SHA256SUMS.txt": "3d27e36ec782cd490f8be8c61c7402d60a8d2ea6d9d5cd01bc01652138c35ec6",
+      "bpe.model": "289dbb44527c13c419ae3a4d8ce6a349f01a97f8777e69934a77e3692d2f10db",
+      "bpe.vocab": "a0b4ecc182330110ab840bb9075fcc88d9a90493d889d418b158ea35b28c1c8c",
+      "decoder.onnx": "ca7a4942042f9877c71f0a5e6f03df064c194d3877adbef2caf59c5e1fe6e635",
+      "encoder.onnx": "21de314a950f53f84db3de9ddc4337a3819e093f0a0e1924ea04a79609de34ca",
+      "joiner.onnx": "3d730d54120215c422cb99a7c032a6dd09b74b5f66311ec460a63af9798f5f32",
+      "runtime_config.json": "8ae69554c57420d827416de1846d81add82c14a1843777b69d971a190f2d56ef",
+      "tokens.txt": "f536d03c2e95ebd2930cf0abec88e823bd17d3c1933da7ae6a82db3b80605e15"
+    }
+  },
+  "whisper_ft_all_v2_20261106": {
+    "repo": "UnternAI/whisper-large-v3-turbo-LifeMate",
+    "revision": "536539d45d68a5a19020ff3480cf91427ec2af24",
+    "sha256": {
+      "added_tokens.json": "3c51f66c4c21f9e126970078f11ae77a78c74aee8df606ee9daba86e467108e0",
+      "config.json": "e85563009875f7c5e205486d5db762507b3183738d4cf0f17997f4421bd4d395",
+      "generation_config.json": "0a2132dddc53f3f93ee8c4cfecb3942fe77271c42015d860c2c90397dc226980",
+      "merges.txt": "2df2990a395e35e8dfbc7511e08c12d56018d8d04691e0133e5d63b21e154dc6",
+      "model.safetensors": "2d22aa5fdacb53c85cdca2bd1d8841fbe8f594d90bf4154ae2489f5edf2b83dc",
+      "normalizer.json": "bf1c507dc8724ca9cf9903640dacfb69dae2f00edee4f21ceba106a7392f26dd",
+      "preprocessor_config.json": "7ccc62c6f2765af1f3b46c00c9b5894426835a05021c8b9c01eecb6dfb542711",
+      "special_tokens_map.json": "baea4ea09372eb4fca86b4e4346139fd73cb807d5087e9de0948e971739c3e74",
+      "tokenizer_config.json": "844b642c73a91359722f47b35705f7174686df33d252695d8572cf9ac03a6389",
+      "vocab.json": "e2aa043ef015641d363d8288e7c241c85e36a5c761fb303598e0710233344387"
+    }
+  }
+}

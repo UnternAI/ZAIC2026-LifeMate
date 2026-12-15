@@ -6,8 +6,8 @@
 
 
 ```bash
-git clone https://github.com/UnternAI/LifeMate-Winner.git
-cd LifeMate-Winner
+git clone https://github.com/UnternAI/ZAIC2026-LifeMate.git
+cd ZAIC2026-LifeMate
 python -m pip install huggingface_hub torch safetensors
 python scripts/fetch_weights.py
 ```

@@ -16,8 +16,8 @@ Two speech recognisers can disagree about a name and still give a phone assistan
 Use Python 3.12. Run the tests on CPU without a model, a token or a competition dataset.
 
 ```bash
-git clone https://github.com/UnternAI/LifeMate-Winner.git
-cd LifeMate-Winner
+git clone https://github.com/UnternAI/ZAIC2026-LifeMate.git
+cd ZAIC2026-LifeMate
 python -m unittest discover -s tests
 ```
 
@@ -54,10 +54,10 @@ The changes accumulated across submissions. A difference between rows can reflec
 
 All four of us had full-time jobs. One evening we were looking at a score of **80.20** from cached transcripts. Running the same checkpoint on audio inside Docker gave us **78.19**. Before changing the agent, we needed to find out what it actually heard.
 
-**Hậu** traced the inputs through the container and compared them with the outputs **Nguyện** had saved. Gipformer was consistent. Whisper sometimes changed a word. That mattered most when the word was a name. Nguyện's [transcript renderer](https://github.com/UnternAI/LifeMate-Winner/pull/4) gave the model one line on agreement and two labelled lines otherwise. Hậu's [container work](https://github.com/UnternAI/LifeMate-Winner/pull/18) made the decoding settings explicit.
+**Hậu** traced the inputs through the container and compared them with the outputs **Nguyện** had saved. Gipformer was consistent. Whisper sometimes changed a word. That mattered most when the word was a name. Nguyện's [transcript renderer](https://github.com/UnternAI/ZAIC2026-LifeMate/pull/4) gave the model one line on agreement and two labelled lines otherwise. Hậu's [container work](https://github.com/UnternAI/ZAIC2026-LifeMate/pull/18) made the decoding settings explicit.
 
-**Trí** worked on the reasoning and the calendar rules. Even a clean transcript leaves a question like “next Monday” dependent on the phone's clock. The [time resolver](https://github.com/UnternAI/LifeMate-Winner/pull/15) let Python handle the arithmetic while the agent decided which date the user meant.
+**Trí** worked on the reasoning and the calendar rules. Even a clean transcript leaves a question like “next Monday” dependent on the phone's clock. The [time resolver](https://github.com/UnternAI/ZAIC2026-LifeMate/pull/15) let Python handle the arithmetic while the agent decided which date the user meant.
 
-**Duy** brought the speech and agent paths together and combined the three adapters into [the final checkpoint](https://github.com/UnternAI/LifeMate-Winner/pull/19). We kept cached and live results separate. Some predictions still changed even with matching transcripts, so blaming the entire gap on speech recognition would have been too easy.
+**Duy** brought the speech and agent paths together and combined the three adapters into [the final checkpoint](https://github.com/UnternAI/ZAIC2026-LifeMate/pull/19). We kept cached and live results separate. Some predictions still changed even with matching transcripts, so blaming the entire gap on speech recognition would have been too easy.
 
-[Explore the contribution timeline](docs/HISTORY.md) · [Read the release notes](https://github.com/UnternAI/LifeMate-Winner/releases)
+[Explore the contribution timeline](docs/HISTORY.md) · [Read the release notes](https://github.com/UnternAI/ZAIC2026-LifeMate/releases)

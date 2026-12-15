@@ -1,0 +1,5 @@
+torch==2.10.0
+transformers==5.17.0
+unsloth==2026.11.3
+peft==0.21.2
+pyyaml==6.0.2

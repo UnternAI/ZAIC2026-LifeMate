@@ -7,7 +7,7 @@ submissions/
 adapters/
 checkpoints/
 logs/
-train/
+/train/
 public_test/
 private_test/
 *_environment/

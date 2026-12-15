@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -58,6 +59,8 @@ MERGED_SHA256 = {
 def snapshot(repo, revision, checksums):
     if not re.fullmatch(r"[0-9a-f]{40}", revision):
         raise ValueError(f"Set the full Hugging Face commit SHA for {repo} or supply a local path")
+
+    os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
     try:
         from huggingface_hub import snapshot_download
     except ImportError as exc:

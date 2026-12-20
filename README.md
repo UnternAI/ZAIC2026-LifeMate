@@ -63,3 +63,9 @@ All four of us had full-time jobs. One evening we were looking at a score of **8
 **Duy** brought the speech and agent paths together and combined the three adapters into [the final checkpoint](https://github.com/UnternAI/ZAIC2026-LifeMate/pull/19). We kept cached and live results separate. Some predictions still changed even with matching transcripts, so blaming the entire gap on speech recognition would have been too easy.
 
 [Explore the contribution timeline](docs/HISTORY.md) · [Read the release notes](https://github.com/UnternAI/ZAIC2026-LifeMate/releases)
+
+## Award ceremony
+
+![Team TrustedAI on stage with the winner’s plaque and USD 3,500 prize at Zalo AI Challenge 2026](poster/lifemate-winners.jpg)
+
+Team TrustedAI won first place in the LifeMate track at Zalo AI Challenge 2026. [Photo shared by Chí Nguyện](https://www.facebook.com/photo/?fbid=3559290587606559).

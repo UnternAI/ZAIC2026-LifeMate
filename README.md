@@ -70,28 +70,26 @@ All four of us had full-time jobs. One evening we were looking at a score of **8
 
 Team TrustedAI won first place in the LifeMate track at Zalo AI Challenge 2026. [Photo shared by Chí Nguyện](https://www.facebook.com/photo/?fbid=3559290587606559).
 
-<h3 align="center">CONGRATULATIONS TO THE WINNERS!</h3>
-
-<p align="center">
-  <strong>LifeMate</strong> - Agentic AI That Turns Your Voice Into Action<br>
-  <strong>DataMate</strong> - Talking To Your Data Through Agentic AI
+<div align="center">
+<h3>Congratulations to the winners!</h3>
+<p>
+  <strong>LifeMate</strong> · Agentic AI That Turns Your Voice Into Action<br>
+  <strong>DataMate</strong> · Talking To Your Data Through Agentic AI
 </p>
-
-<h4 align="center">Congratulations to the Top 2!</h4>
-
+<h4>LifeMate · Top 2</h4>
 <table>
   <tr>
-    <td align="center" valign="top" width="50%">
-      <img src="docs/archive/trusted-ai.png" width="48" alt="TrustedAI"><br>
-      <strong>🥇 TrustedAI</strong><br><br>
+    <td align="center" valign="top" width="360">
+      <img src="docs/archive/trusted-ai.png" height="48" alt="TrustedAI"><br>
+      <strong>🥇 TrustedAI</strong><br>
       Nguyễn Chí Nguyện<br>
       Lê Văn Duy<br>
       Nguyễn Trung Hậu<br>
       Võ Hoàng Minh Trí
     </td>
-    <td align="center" valign="top" width="50%">
-      <img src="docs/archive/oldschool.jpg" width="48" alt="Oldschool"><br>
-      <strong>🥈 Oldschool</strong><br><br>
+    <td align="center" valign="top" width="360">
+      <img src="docs/archive/oldschool.jpg" height="48" alt="Oldschool"><br>
+      <strong>🥈 Oldschool</strong><br>
       Đặng Phương Nam<br>
       Nguyễn Duy Dũng<br>
       Nguyễn Thị Uyên<br>
@@ -100,5 +98,8 @@ Team TrustedAI won first place in the LifeMate track at Zalo AI Challenge 2026. 
     </td>
   </tr>
 </table>
-
-[Zalo AI Challenge 2026](https://challenge.zalo.ai/#winners) · [Download the full homepage snapshot (HTML, 21 December 2026)](https://github.com/UnternAI/ZAIC2026-LifeMate/raw/main/docs/archive/zaic-2026-12-21.html)
+<p>
+  <a href="https://challenge.zalo.ai/#winners">Official results</a> ·
+  <a href="https://github.com/UnternAI/ZAIC2026-LifeMate/raw/main/docs/archive/zaic-2026-12-21.html">Download homepage snapshot (HTML, 21 Dec 2026)</a>
+</p>
+</div>

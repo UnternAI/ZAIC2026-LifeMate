@@ -54,6 +54,18 @@ The changes accumulated across submissions. A difference between rows can reflec
 
 Four teammates, **21 days** from kickoff to submission, and **110 pull requests** during the competition. Three later poster revisions bring the [team timeline](docs/HISTORY.md) to 113 pull requests.
 
+### Teaching a 4B model when to ask
+
+Imagine Gipformer hears “Lan” and Whisper hears “Lam”. A contact lookup returns both names. Which one should the assistant call? Unless the conversation settles it, the right next step is to ask.
+
+A frontier model can often work that out from a prompt. We wanted our 4B model to make the same call reliably, even when the transcripts were noisy. We used distillation. The part that saved us time was automating how we built and checked the examples.
+
+We put the [generation recipes](modules/datagen/contracts/recipes.py) in the repo. A larger model wrote a short explanation for each decision. Our [checks](modules/datagen/checks/teacher.py) flagged problems such as a detail that the user never supplied and no tool returned. We tracked where each example came from and could resume interrupted batches. When the same mistake kept turning up, we could write one check and run it across the batch.
+
+The teacher was only needed during data preparation. At inference time, the 4B model sees both transcripts and decides what to do next. The public repo includes the checks and [training code](training_code/README.md). The original examples, private prompts and teacher outputs are excluded.
+
+### Debugging the gap between text and audio
+
 All four of us had full-time jobs. One evening we were looking at a score of **80.20** from cached transcripts. Running the same checkpoint on audio inside Docker gave us **78.19**. Before changing the agent, we needed to find out what it actually heard.
 
 **Hậu** traced the inputs through the container and compared them with the outputs **Nguyện** had saved. Gipformer was consistent. Whisper sometimes changed a word. That mattered most when the word was a name. Nguyện's [transcript renderer](https://github.com/UnternAI/ZAIC2026-LifeMate/pull/4) gave the model one line on agreement and two labelled lines otherwise. Hậu's [container work](https://github.com/UnternAI/ZAIC2026-LifeMate/pull/18) made the decoding settings explicit.
